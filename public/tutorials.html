@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>墨色江湖教程中心</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d0b08;
+      --panel: rgba(29, 23, 16, 0.94);
+      --soft: rgba(255, 255, 255, 0.045);
+      --line: rgba(215, 170, 86, 0.24);
+      --gold: #d7aa56;
+      --gold-soft: rgba(215, 170, 86, 0.14);
+      --text: #f8eedc;
+      --muted: #cab897;
+      --cyan: #80e4d8;
+      --red: #ffb4a8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(128, 228, 216, 0.12), transparent 30%),
+        radial-gradient(circle at 86% 8%, rgba(215, 170, 86, 0.18), transparent 34%),
+        linear-gradient(180deg, #17120d 0%, #080706 100%);
+    }
+    .wrap { width: min(1080px, calc(100vw - 28px)); margin: 0 auto; padding: 34px 0 64px; }
+    .hero, .card {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.38);
+      backdrop-filter: blur(8px);
+    }
+    .hero { border-radius: 28px; padding: 28px; }
+    .badge {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      background: var(--gold-soft);
+      color: var(--gold);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      letter-spacing: 0.2em;
+    }
+    h1 { margin: 16px 0 10px; font-size: clamp(30px, 6vw, 48px); line-height: 1.16; }
+    h2 { margin: 0 0 14px; color: #ffe2a0; font-size: 24px; }
+    h3 { margin: 22px 0 10px; color: var(--cyan); font-size: 18px; }
+    p, li { color: var(--muted); font-size: 16px; line-height: 1.85; }
+    a { color: #9ff4e9; text-decoration: underline; text-underline-offset: 3px; }
+    code { border: 1px solid rgba(255,255,255,.1); background: rgba(0,0,0,.34); border-radius: 7px; padding: 2px 6px; color: #fff0bd; font-family: Consolas, monospace; }
+    pre { margin: 12px 0 0; padding: 14px; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 14px; border: 1px solid rgba(255,255,255,.1); background: rgba(0,0,0,.24); color: #f8f0df; line-height: 1.65; }
+    pre code { padding: 0; background: transparent; border: 0; white-space: inherit; overflow-wrap: inherit; }
+    .lead { margin: 0; max-width: 820px; font-size: 17px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+    .tab {
+      border: 1px solid var(--line);
+      background: rgba(215, 170, 86, 0.1);
+      color: #ffe2a0;
+      min-height: 42px;
+      padding: 9px 15px;
+      border-radius: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .tab[aria-selected="true"] { background: rgba(128, 228, 216, 0.14); border-color: rgba(128, 228, 216, 0.34); color: #dffdf9; }
+    .panel { display: none; margin-top: 18px; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+    #cnbmodel .grid { grid-template-columns: 1fr; }
+    .card { border-radius: 22px; padding: 22px; min-width: 0; }
+    .grid > * { min-width: 0; }
+    .wide { grid-column: 1 / -1; }
+    .steps { margin: 0; padding-left: 1.3em; }
+    .note { border: 1px solid rgba(128, 228, 216, 0.25); background: rgba(128, 228, 216, 0.08); border-radius: 18px; padding: 16px 18px; color: #dffdf9; }
+    .warn { border-color: rgba(255, 180, 168, 0.3); background: rgba(127, 29, 29, 0.28); color: #ffe5df; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+    .btn { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: rgba(215,170,86,.12); color: #ffe2a0; padding: 10px 16px; border-radius: 12px; text-decoration: none; font-weight: 800; }
+    .guide-image { display: block; width: 100%; max-width: 100%; margin-top: 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.2); }
+    footer { margin-top: 28px; color: rgba(248,238,220,.52); font-size: 13px; text-align: center; line-height: 1.8; }
+    @media (max-width: 760px) {
+      .wrap { width: min(100vw - 20px, 1080px); padding-top: 20px; }
+      .hero, .card { border-radius: 18px; padding: 18px; }
+      .grid { grid-template-columns: 1fr; }
+      .wide { grid-column: auto; }
+      h1 { font-size: 32px; }
+      p, li { font-size: 15px; }
+      .tab, .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <span class="badge">MO RAN JIANG HU GUIDE</span>
+      <h1>墨色江湖教程中心</h1>
+      <p class="lead">常用教程都放在这里。遇到”世界书导入后没反应””多端同步怎么配””ComfyUI 后端怎么启动””GPT Image2 怎么用 API Key 生图””预设图怎么反馈””DeepSeek 模式怎么选””GLM 模式怎么选”等问题，可以直接切换下面的选项卡查看。</p>
+      <div class="tabs" role="tablist" aria-label="教程分类">
+        <button class="tab" type="button" data-tab="worldbook" aria-selected="true">世界书导入</button>
+        <button class="tab" type="button" data-tab="aimode" aria-selected="false">AI模型模式</button>
+        <button class="tab" type="button" data-tab="sync" aria-selected="false">多端同步</button>
+        <button class="tab" type="button" data-tab="gptimage2" aria-selected="false">GPT Image2生图</button>
+        <button class="tab" type="button" data-tab="presetfeedback" aria-selected="false">预设图反馈</button>
+        <button class="tab" type="button" data-tab="comfy" aria-selected="false">云端 ComfyUI</button>
+        <button class="tab" type="button" data-tab="cnbmodel" aria-selected="false">CNB 模型贡献</button>
+      </div>
+    </section>
+
+    <section id="worldbook" class="panel active">
+      <div class="grid">
+        <article class="card wide">
+          <h2>怎么导入自己的世界书</h2>
+          <ol class="steps">
+            <li>回到首页，点击 <code>世界书管理</code>。</li>
+            <li>切换到 <code>附加世界书</code>，点击左侧 <code>导入</code>，选择自己的 JSON 文件。</li>
+            <li>导入后检查左侧是否出现新世界书，右侧是否有条目内容。</li>
+            <li>确认 <code>启用这本附加世界书</code> 是打开状态，条目内容不为空。</li>
+            <li>新手建议把条目设置为 <code>始终注入</code>，作用域勾选 <code>全部流程</code>。</li>
+            <li>最后一定要点右上角 <code>保存全部</code>。只导入不保存，刷新或重开后可能看起来像没生效。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>为什么添加了没反应</h2>
+          <p>常见原因不是坏了，而是没有满足注入条件。请逐项检查：世界书启用、条目启用、条目内容不为空、作用域包含当前流程、导入后点过保存。</p>
+          <p class="note">如果条目是 <code>关键词命中</code>，必须填写关键词，并且当前剧情、地点、NPC 或最近历史里出现关键词才会注入。想稳定生效请先改成 <code>始终注入</code>。</p>
+        </article>
+        <article class="card">
+          <h2>支持哪些格式</h2>
+          <p>支持本项目导出的 <code>extra-worldbooks.json</code>，也兼容 SillyTavern / 酒馆 World Info JSON。标准格式通常是顶层 <code>entries</code> 对象，条目里包含 <code>key</code>、<code>comment</code>、<code>content</code>、<code>constant</code>、<code>disable</code> 等字段。</p>
+          <p class="note">注意：常见 SillyTavern 角色卡是 PNG 图片或角色 JSON，不等同于世界书。当前入口用于导入世界书 JSON；如果拿到的是角色卡 PNG，请先在酒馆里导出/整理对应 World Info JSON。</p>
+          <p class="note warn">世界书不会直接改存档变量，也不会马上改变当前画面。它是在下一次生成正文、开局、变量生成、世界演变等请求时，作为提示词补充交给模型。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="aimode" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>主剧情消息模式怎么选</h2>
+          <p>主剧情消息模式决定”玩家本回合输入”和”游戏提示词”用什么方式发给 AI。不同模型的习惯不一样：Gemini 更适合原本的组包方式，GPT 系列更喜欢最后一条是真实 <code>user</code>，DeepSeek 则更容易遇到 reasoning 泄漏、格式漂移或标签缺失，GLM 与 <code>&lt;thinking&gt;</code> 标签冲突需要改用 HTML 注释思维链，所以各自有专门的稳定策略。</p>
+          <p class="note">如果你不知道该选什么：Gemini 选 <code>Gemini模式</code>，OpenAI/GPT 兼容站选 <code>GPT兼容</code>，DeepSeek 先选 <code>DeepSeek标准续聊</code>，格式老坏再试 <code>DeepSeek锁格式</code>，智谱 GLM 先选 <code>GLM标准</code>，格式老坏再试 <code>GLM锁格式</code>。</p>
+        </article>
+
+        <article class="card">
+          <h2>Gemini模式</h2>
+          <p>这是项目原本的默认组包方式，最适合 Gemini 系列模型。它会按游戏原有提示词结构组织上下文，不启用 DeepSeek 的 Prefix、锁格式和健康度策略。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>你使用 Gemini、Gemini Flash、Gemini Pro 等模型。</li>
+            <li>你刚开始玩，不确定要选哪个模式。</li>
+            <li>当前生成正常，没有标签缺失、正文跑偏等问题。</li>
+          </ol>
+          <p class="note">普通玩家首选这个。不是 DeepSeek 模型时，不建议为了“看起来高级”去开 DeepSeek 模式。</p>
+        </article>
+
+        <article class="card">
+          <h2>GPT兼容</h2>
+          <p>GPT兼容不是摆设，它会真正改变主剧情请求方式：最后一条消息会直接使用玩家本回合输入，让请求更接近常见 Chat Completions 对话格式。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>你使用 OpenAI、GPT、GPT 兼容接口或某些第三方 OpenAI 兼容站。</li>
+            <li>Gemini模式下模型不理解“开始任务”，或者经常忽略本回合玩家输入。</li>
+            <li>接口要求最后一条消息必须是 <code>user</code>。</li>
+          </ol>
+          <p class="note">GPT兼容没有 DeepSeek 专属 Prefix 或锁格式策略。它只是把主剧情消息结构改得更适合 GPT 类接口。</p>
+        </article>
+
+        <article class="card">
+          <h2>DeepSeek标准续聊</h2>
+          <p>这是 DeepSeek 推荐优先尝试的模式。它会使用真实玩家输入作为最后一条 <code>user</code>，默认关闭 COT 伪装注入，并注入 DeepSeek 专用稳定提示词，减少续聊污染和 reasoning 泄漏。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>你使用 DeepSeek Chat、DeepSeek Reasoner 或 DeepSeek 兼容接口。</li>
+            <li>你不确定当前接口是否支持 Prefix/Prefill。</li>
+            <li>你希望先保证兼容性，不想一上来就用实验性锁格式。</li>
+          </ol>
+          <p class="note">DeepSeek 玩家建议先用标准续聊。如果正文正常、标签完整，就不用切锁格式。</p>
+        </article>
+
+        <article class="card">
+          <h2>DeepSeek锁格式</h2>
+          <p>锁格式是 DeepSeek 的强约束模式。它会尝试用 Prefix/Prefill 让模型从固定标签开头继续写，从而减少“忘记输出标签”“乱加说明”“Markdown 包裹结果”等问题。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>DeepSeek标准续聊经常缺少 <code>&lt;正文&gt;</code>、<code>&lt;短期记忆&gt;</code> 或 <code>&lt;命令&gt;</code>。</li>
+            <li>模型内容能写好，但格式经常漂移。</li>
+            <li>你使用 DeepSeek 原生接口，或确认第三方兼容站支持 Prefix/Prefill。</li>
+          </ol>
+          <p class="note warn">锁格式不是”更聪明”模式，而是”更守格式”模式。如果接口不支持 Prefix，会自动降级为标准续聊；如果文风变硬或接口报错，可以切回标准续聊。</p>
+        </article>
+
+        <article class="card">
+          <h2>GLM标准</h2>
+          <p>这是智谱 GLM 推荐优先尝试的模式。它会使用真实玩家输入作为最后一条 <code>user</code>，默认关闭 COT 伪装注入，注入 GLM 专用稳定提示词，并自动处理 GLM 特有的 HTML 注释思维链。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>你使用智谱 GLM-4、GLM-4-Plus、GLM-4-Flash 或智谱兼容接口。</li>
+            <li>你不确定当前接口是否支持 Prefix/Prefill。</li>
+            <li>你希望先保证兼容性，不想一上来就用实验性锁格式。</li>
+          </ol>
+          <p class="note">智谱 GLM 玩家建议先用标准模式。如果正文正常、标签完整，就不用切锁格式。</p>
+        </article>
+
+        <article class="card">
+          <h2>GLM锁格式</h2>
+          <p>锁格式是 GLM 的强约束模式。它会尝试用 Prefix/Prefill 让模型从固定标签开头继续写，并使用 HTML 注释形式的思维链引导，从而减少”忘记输出标签””乱加说明””Markdown 包裹结果”等问题。</p>
+          <h3>什么时候用</h3>
+          <ol class="steps">
+            <li>GLM标准经常缺少 <code>&lt;正文&gt;</code>、<code>&lt;短期记忆&gt;</code> 或 <code>&lt;命令&gt;</code>。</li>
+            <li>模型内容能写好，但格式经常漂移。</li>
+            <li>你使用智谱原生接口，或确认第三方兼容站支持 Prefix/Prefill。</li>
+          </ol>
+          <p class="note warn">锁格式不是”更聪明”模式，而是”更守格式”模式。如果接口不支持 Prefix，会自动降级为标准模式；如果文风变硬或接口报错，可以切回GLM标准。</p>
+        </article>
+
+        <article class="card wide">
+          <h2>DeepSeek 主线稳定性策略详解</h2>
+          <p>这些选项只在 <code>DeepSeek标准续聊</code> 或 <code>DeepSeek锁格式</code> 下显示。新手可以保持默认；遇到格式问题时，再按下面说明调整。</p>
+        </article>
+
+        <article class="card">
+          <h2>开局策略</h2>
+          <p>开局策略控制第 0 回合，也就是新存档第一段剧情，是否直接使用 DeepSeek 的稳定模式。</p>
+          <h3>选项解释</h3>
+          <ol class="steps">
+            <li><code>禁止开局，稳定模型起盘后接管</code>：不让 DeepSeek 负责最复杂的开局起盘，适合追求稳定的新手。</li>
+            <li><code>标准开局</code>：开局也使用 DeepSeek 标准续聊方式。</li>
+            <li><code>锁头开局（实验）</code>：开局也尝试锁格式 Prefix，适合排查开局格式老坏的问题。</li>
+          </ol>
+          <p class="note">推荐默认使用“禁止开局”。开局要初始化角色、世界、第一幕，任务比普通续聊更复杂，稳定优先。</p>
+        </article>
+
+        <article class="card">
+          <h2>接管摘要</h2>
+          <p>接管摘要可以理解为“给后续救场和上下文清理准备一份干净摘要”。当 DeepSeek 输出被 reasoning、格式错误或多余解释污染时，系统可以用摘要帮助后续继续剧情，而不是把脏内容一直带下去。</p>
+          <h3>什么时候开</h3>
+          <ol class="steps">
+            <li>默认建议开启。</li>
+            <li>长存档、长上下文、剧情很多时尤其建议开启。</li>
+            <li>如果你发现后续回合总被前一轮坏格式影响，也建议开启。</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>Prefix能力探测</h2>
+          <p>Prefix/Prefill 是“先帮 AI 写好回复开头，让 AI 接着往下写”的能力。锁格式会依赖它来固定输出结构，例如先给模型一个 <code>&lt;thinking&gt;</code> 或固定标签开头，让它不要乱起头。</p>
+          <h3>为什么需要探测</h3>
+          <ol class="steps">
+            <li>DeepSeek 原生接口通常支持 Prefix，但需要走专门的 beta 接口。</li>
+            <li>很多第三方兼容站虽然模型名叫 DeepSeek，但不支持 Prefix 字段。</li>
+            <li>如果不探测就强行使用，接口可能直接报错。</li>
+          </ol>
+          <p class="note">建议一直开启。开启后，系统会尝试判断当前接口能不能用 Prefix；不能用时自动降级成标准续聊，避免玩家手动试错。</p>
+        </article>
+
+        <article class="card">
+          <h2>输出健康度检测</h2>
+          <p>输出健康度检测就是给 AI 本轮回复打一个“格式健康分”。它不是评价文笔好不好，而是检查这次输出能不能被游戏稳定解析。</p>
+          <h3>主要检查什么</h3>
+          <ol class="steps">
+            <li>有没有必需标签，例如 <code>&lt;正文&gt;</code>、<code>&lt;短期记忆&gt;</code>、<code>&lt;命令&gt;</code>。</li>
+            <li>正文是不是为空、太短或被说明文字污染。</li>
+            <li>有没有 Markdown 代码块、道歉、接口说明等不该出现的内容。</li>
+            <li>有没有 reasoning/thinking 思考内容泄漏到玩家可见文本里。</li>
+            <li>命令段是否明显无法解析。</li>
+          </ol>
+          <p class="note">建议 DeepSeek 用户开启。它可以帮助后续决定是否需要锁格式、重试或救场。</p>
+        </article>
+
+        <article class="card">
+          <h2>锁格式阈值</h2>
+          <p>锁格式阈值可以理解成“低于多少分就认为格式不够稳，需要更严格”。默认值通常是 <code>85</code>。</p>
+          <h3>怎么调</h3>
+          <ol class="steps">
+            <li>默认 <code>85</code>：适合大多数玩家。</li>
+            <li>调高：更严格，更容易触发锁格式，适合经常缺标签的情况。</li>
+            <li>调低：更宽松，适合只是偶尔小问题、不想频繁触发锁格式的情况。</li>
+          </ol>
+          <p class="note warn">不要一上来调到 100。太严格可能让系统把本来能用的回复也判成不稳定。</p>
+        </article>
+
+        <article class="card">
+          <h2>救场阈值</h2>
+          <p>救场阈值是“低于多少分就认为这次输出坏得比较严重，需要救场模型或更强修复”。默认值通常是 <code>60</code>。</p>
+          <h3>怎么调</h3>
+          <ol class="steps">
+            <li>默认 <code>60</code>：只在明显坏格式时救场。</li>
+            <li>调高：更容易救场，适合 DeepSeek 经常空回复、缺大段标签、命令段无法解析时。</li>
+            <li>调低：更少救场，适合想节省 API 调用次数的玩家。</li>
+          </ol>
+          <p class="note">救场通常会多消耗一次模型请求。如果只是偶尔缺一个小标签，优先调整锁格式阈值，不一定要频繁救场。</p>
+        </article>
+
+        <article class="card">
+          <h2>续聊Thinking / 开局Thinking</h2>
+          <p>DeepSeek Reasoner 这类模型可能输出 reasoning/thinking。Thinking 有时能增强推理，但也可能污染正文、让玩家看到思考过程，或者增加延迟。</p>
+          <h3>推荐设置</h3>
+          <ol class="steps">
+            <li>普通玩家建议关闭。</li>
+            <li>如果出现“思考内容混进正文”，必须关闭。</li>
+            <li>如果你使用 Reasoner，且想让开局或复杂剧情推理更充分，可以尝试开启，但要观察格式是否变差。</li>
+          </ol>
+          <p class="note">开局Thinking只影响第 0 回合；续聊Thinking影响后续正常游玩回合。</p>
+        </article>
+
+        <article class="card">
+          <h2>DeepSeek稳定救场模型</h2>
+          <p>稳定救场模型在“接口配置中心”里设置。它是备用模型：当 DeepSeek 主模型输出健康度太低时，用另一个模型帮忙修复或重写格式。</p>
+          <h3>怎么填</h3>
+          <ol class="steps">
+            <li>如果只填“稳定救场使用模型”，API 地址和密钥留空，会复用当前主接口。</li>
+            <li>如果你有另一个更稳定的接口，可以单独填写 API 地址和 API 密钥。</li>
+            <li>主模型用 <code>deepseek-reasoner</code> 时，救场模型可以先试 <code>deepseek-chat</code>。</li>
+          </ol>
+          <p class="note warn">救场模型不是必填。只有你经常遇到坏格式、空回复、标签缺失时，再开启它。</p>
+        </article>
+
+        <article class="card wide">
+          <h2>GLM 主线稳定性策略详解</h2>
+          <p>这些选项只在 <code>GLM标准</code> 或 <code>GLM锁格式</code> 下显示。新手可以保持默认；遇到格式问题时，再按下面说明调整。</p>
+        </article>
+
+        <article class="card">
+          <h2>HTML注释思维链</h2>
+          <p>GLM 模型与 <code>&lt;thinking&gt;</code> 标签存在冲突，会将其误认为 HTML 元素而拒绝输出或格式混乱。本策略改用 HTML 注释 <code>&lt;!-- ... --&gt;</code> 作为思维链容器，让 GLM 自然输出思考过程，系统在接收后自动转换回标准 <code>&lt;thinking&gt;</code> 格式供下游解析。</p>
+          <h3>推荐设置</h3>
+          <ol class="steps">
+            <li><strong>默认开启</strong>。GLM 模型建议始终启用 HTML 注释思维链。</li>
+            <li>如果你确认你的接口不是智谱 GLM 而是误选了 GLM 模式，可以关闭此选项，恢复使用标准 <code>&lt;thinking&gt;</code> 标签。</li>
+            <li>开启时锁格式会使用 <code>&lt;!--\n</code> 作为 Prefix 开头；关闭时退回 <code>&lt;thinking&gt;\n</code>。</li>
+          </ol>
+          <p class="note">这是 GLM 模式与 DeepSeek 模式的核心区别。DeepSeek 模型完全可以使用 <code>&lt;thinking&gt;</code> 标签，而 GLM 不能。</p>
+        </article>
+
+        <article class="card">
+          <h2>GLM 开局策略</h2>
+          <p>开局策略控制第 0 回合（新存档第一段剧情）是否直接使用 GLM 的稳定模式。</p>
+          <h3>选项解释</h3>
+          <ol class="steps">
+            <li><code>禁止开局，稳定模型起盘后接管</code>：不让 GLM 负责最复杂的开局起盘，适合追求稳定的新手。</li>
+            <li><code>标准开局</code>：开局也使用 GLM 标准方式。</li>
+            <li><code>锁头开局（实验）</code>：开局也尝试锁格式 Prefix，适合排查开局格式老坏的问题。</li>
+          </ol>
+          <p class="note">推荐默认使用"禁止开局"。开局要初始化角色、世界、第一幕，任务比普通续聊更复杂，稳定优先。</p>
+        </article>
+
+        <article class="card">
+          <h2>GLM Prefix能力探测</h2>
+          <p>与 DeepSeek 相同，GLM 锁格式也依赖 Prefix/Prefill 能力。智谱原生接口通常支持，但很多第三方兼容站虽然模型名叫 GLM，却不支持 Prefix 字段。</p>
+          <h3>建议</h3>
+          <ol class="steps">
+            <li>建议一直开启。开启后系统会尝试判断当前接口能不能用 Prefix。</li>
+            <li>不能用时自动降级成标准模式，避免玩家手动试错。</li>
+            <li>如果你确认接口支持 Prefix，开启可以避免多余探测请求。</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>输出健康度检测 / 阈值</h2>
+          <p>GLM 模式的输出健康度检测与 DeepSeek 共用同一套机制：检查必需标签是否存在、正文是否为空或被污染、命令段是否可解析等。</p>
+          <h3>阈值调节</h3>
+          <ol class="steps">
+            <li>锁格式阈值默认 <code>85</code>：低于此分会触发锁格式策略。</li>
+            <li>救场阈值默认 <code>60</code>：低于此分会调用 GLM 稳定救场模型重写。</li>
+            <li>调节逻辑与 DeepSeek 相同：锁格式阈值越高越严格，救场阈值越高越容易触发救场。</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>续聊Thinking / 开局Thinking</h2>
+          <p>GLM 模型的 Thinking 选项控制是否允许模型输出显式推理过程。开启时，GLM 会通过 HTML 注释思维链输出思考内容；关闭时，思维链会被禁用。</p>
+          <h3>推荐设置</h3>
+          <ol class="steps">
+            <li>普通玩家建议关闭。</li>
+            <li>如果出现"思考内容混进正文"，必须关闭。</li>
+            <li>如果你想让开局或复杂剧情推理更充分，可以尝试开启，但要观察格式是否变差。</li>
+          </ol>
+          <p class="note">开局Thinking只影响第 0 回合；续聊Thinking影响后续正常游玩回合。</p>
+        </article>
+
+        <article class="card">
+          <h2>GLM稳定救场模型</h2>
+          <p>稳定救场模型在"接口配置中心"里设置（绿色边框面板）。当 GLM 主模型输出健康度太低时，用另一个模型帮忙修复或重写格式。</p>
+          <h3>怎么填</h3>
+          <ol class="steps">
+            <li>如果只填"稳定救场使用模型"，API 地址和密钥留空，会复用当前主接口。</li>
+            <li>如果你有另一个更稳定的接口，可以单独填写 API 地址和 API 密钥。</li>
+            <li>主模型用 <code>glm-4-plus</code> 时，救场模型可以先试 <code>glm-4-flash</code>。</li>
+          </ol>
+          <p class="note warn">救场模型不是必填。只有你经常遇到坏格式、空回复、标签缺失时，再开启它。</p>
+        </article>
+
+        <article class="card wide">
+          <h2>玩家快速决策表</h2>
+          <ol class="steps">
+            <li>用 Gemini：选择 <code>Gemini模式</code>。</li>
+            <li>用 GPT 或普通 OpenAI 兼容站：选择 <code>GPT兼容</code>。</li>
+            <li>用 DeepSeek：先选择 <code>DeepSeek标准续聊</code>。</li>
+            <li>DeepSeek 经常缺标签或乱加说明：改成 <code>DeepSeek锁格式</code>，保持 <code>Prefix能力探测</code> 开启。</li>
+            <li>DeepSeek 输出经常坏到不能解析：开启 <code>输出健康度检测</code>，必要时配置 <code>稳定救场模型</code>。</li>
+            <li>看到思考过程混进正文：关闭 <code>续聊Thinking</code> 和 <code>开局Thinking</code>。</li>
+            <li>用智谱 GLM：先选择 <code>GLM标准</code>。</li>
+            <li>GLM 经常缺标签或格式混乱：改成 <code>GLM锁格式</code>，保持 <code>HTML注释思维链</code> 开启。</li>
+            <li>GLM 输出坏到不能解析：开启 <code>输出健康度检测</code>，必要时配置 <code>GLM稳定救场模型</code>。</li>
+            <li>GLM 思考内容混进正文：关闭 <code>续聊Thinking</code> 和 <code>开局Thinking</code>。</li>
+          </ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="gptimage2" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>GPT Image2 API 生图</h2>
+          <p>如果你想直接用 API Key 调用 GPT Image2 生图，可以使用自己信任的 API 服务。首页已撤下所有第三方站点入口，不再展示或推荐相关服务。</p>
+          <p class="note warn">请只使用自己确认可靠的 API 来源。填写 API Key 前，请先确认服务条款、价格、模型可用性和密钥安全风险。</p>
+        </article>
+        <article class="card">
+          <h2>怎么填到游戏里</h2>
+          <ol class="steps">
+            <li>在自己信任的 API 服务后台创建或复制自己的 API Key。</li>
+            <li>回到墨色江湖，打开 <code>设置</code> 或 <code>接口配置中心</code>。</li>
+            <li>进入 <code>文生图</code> 配置，把 API 地址、模型名称和 API Key 按站点说明填写进去。</li>
+            <li>保存后先生成一张测试图，确认额度、模型和图片返回都正常。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>适合哪些玩家</h2>
+          <ol class="steps">
+            <li>不想自己搭 ComfyUI 后端，只想直接填 Key 使用。</li>
+            <li>想用较低成本测试自动 NPC 生图、场景生图或物品图。</li>
+            <li>设备不方便长期挂本地生图环境。</li>
+          </ol>
+          <p class="note">如果你已经有稳定的本地 ComfyUI 或 Cloud Studio ComfyUI，可以继续使用原方案；API Key 方案更偏向“开箱即用”。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="presetfeedback" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>物品预设图反馈</h2>
+          <p>如果你发现某个物品预设图不贴合名称、类型或品质，可以打开反馈页面快速查看全量物品图，并把需要重做的条目记录下来。</p>
+          <div class="actions">
+            <a class="btn" href="https://msjh.bacon159.pp.ua/item-preset-feedback" target="_blank" rel="noreferrer">打开预设图反馈页</a>
+          </div>
+          <p class="note">反馈页会展示当前线上物品预设图，适合集中检查“图像是否像这个物品”“是否有文字水印”“是否人物入镜”“同类装备是否风格统一”等问题。</p>
+        </article>
+        <article class="card">
+          <h2>怎么反馈更有效</h2>
+          <ol class="steps">
+            <li>打开反馈页后，先按物品类型或名称找到有问题的图。</li>
+            <li>记录物品名称，并简单说明问题，例如“不像靴子”“有文字”“像武器不是材料”。</li>
+            <li>如果有多个问题图，可以按类型分组反馈，方便下一批集中重做。</li>
+            <li>反馈时尽量保留物品名称原文，避免同名简称导致定位错误。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>适合检查什么</h2>
+          <ol class="steps">
+            <li>武器、防具、秘籍、材料、饰品、杂物是否和名称一致。</li>
+            <li>图片是否出现人物、手、界面边框、文字、水印或多物品拼图。</li>
+            <li>同一系列物品是否明显跑偏，例如鞋子生成成护腿、地图生成成卷轴以外的杂物。</li>
+          </ol>
+          <p class="note warn">反馈页只用于查看和整理问题，不会直接修改你的存档。预设图修正会随后续版本统一发布。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="sync" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>多端同步教程</h2>
+          <p>推荐先在一台常用设备上完成云同步配置，再让其它设备登录同一个同步账号并拉取云端存档。</p>
+          <div class="actions">
+            <a class="btn" href="https://msjh.bacon159.pp.ua/">进入主站</a>
+            <a class="btn" href="https://msjh.bacon.de5.net/">进入备用站</a>
+            <a class="btn" href="https://msjh.bacon159.pp.ua/api/apk/latest.apk">下载最新版 APK</a>
+          </div>
+        </article>
+        <article class="card">
+          <h2>推荐方式：对象存储同步</h2>
+          <ol class="steps">
+            <li>在原设备打开“云端同步”。</li>
+            <li>选择“对象存储同步”，填写用户名、Access Key、Secret Key、Endpoint、Bucket 和同步前缀。</li>
+            <li>点击连接测试，通过后先执行“上传到云端”。</li>
+            <li>另一台设备填写同一套配置，再执行“从云端恢复”或“下载云端存档”。</li>
+          </ol>
+          <p class="note">没有对象存储账号也可以参考 hi168：无需实名，免费额度约 500G。参考帖：<a href="https://www.nodeseek.com/post-597296-1" target="_blank" rel="noreferrer">NodeSeek hi168 教程</a>，这个网址需要翻墙。</p>
+        </article>
+<article class="card">
+<h2>备用方式：GitHub 云同步</h2>
+<ol class="steps">
+<li>打开“云端同步”，选择 GitHub 同步。</li>
+<li>按页面提示登录 GitHub 并完成授权。</li>
+<li>在原设备上传云端存档。</li>
+<li>在新设备登录同一个 GitHub 账号，然后从云端恢复。</li>
+</ol>
+</article>
+<article class="card">
+<h2>两个按钮分别同步什么</h2>
+<p><code>上传到 GitHub 云端</code> / <code>下载并覆盖本地存档</code>：一次带走存档 + 提示词 + 世界书 + 设置 + 相关素材，适合换机搬家。世界书、世界书预设组、提示词池都在里面。</p>
+<p><code>只上传设置</code> / <code>只下载并覆盖本地设置</code>：只同步设置（同样包含提示词与世界书），完全不动存档。</p>
+<p class="note">界面视觉设置（字体、背景、时间显示等）按设备各自保留，不参与云端覆盖。旧版本上传的云端存档包里没有提示词和世界书，恢复这类旧备份时会保留你本机现有的内容，不会被清空。</p>
+</article>
+      </div>
+    </section>
+
+    <section id="comfy" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>如何构建自己的 Cloud Studio ComfyUI 后端</h2>
+          <p>打开 Cloud Studio 并登录，优先使用墨色江湖专用分享应用点击“复刻”，选择 GPU T4 和 VS Code 布局，进入工作区终端运行启动脚本，即可把自己的 8188 后端上报到墨色江湖。</p>
+          <p class="note warn">本教程只适用于墨色江湖 bacon159 二创版。主入口：<a href="https://msjh.bacon159.pp.ua/">https://msjh.bacon159.pp.ua/</a>；备用入口：<a href="https://msjh.bacon.de5.net/">https://msjh.bacon.de5.net/</a>。</p>
+        </article>
+        <article class="card">
+          <h2>一键复刻应用</h2>
+          <p><a href="https://cloudstudio.net/a/36536744045981696?channel=share&amp;sharetype=URL" target="_blank" rel="noreferrer"><img src="https://cs-res.codehub.cn/common/assets/icon-badge.svg" alt="Cloud Studio Template" /></a></p>
+          <ol class="steps">
+            <li>打开 <a href="https://cloudstudio.net/a/36536744045981696?channel=share&amp;sharetype=URL" target="_blank" rel="noreferrer">墨色江湖 Cloud Studio ComfyUI 分享应用</a>。</li>
+            <li>登录后点击页面里的“复刻”，把应用复制到自己的 Cloud Studio 账号下。</li>
+            <li>资源规格选择 GPU，默认建议 <code>T4</code>；编辑器布局选择 <code>VS Code</code>。</li>
+            <li>复刻完成后进入工作区，打开终端继续初始化。</li>
+            <li>如果分享页不可用，再手动从 Git 仓库导入：<code>https://github.com/ypq123456789/comfyui-cloudstudio-msjh.git</code>。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>核时成本</h2>
+          <ol class="steps">
+            <li>先打开 <a href="https://cloudstudio.net" target="_blank" rel="noreferrer">https://cloudstudio.net</a> 并登录。</li>
+            <li>初次绑定腾讯云账号通常可以获得 <code>20</code> 核时。</li>
+            <li>每天签到通常可以获得 <code>2</code> 核时。</li>
+            <li>最便宜的 GPU 规格建议选 <code>T4</code>，约 <code>1.2</code> 核时可运行 <code>1</code> 小时。</li>
+          </ol>
+          <p class="note">核时规则可能随 Cloud Studio 活动调整，创建前以页面实际显示为准。</p>
+        </article>
+        <article class="card">
+          <h2>第一次拉取仓库</h2>
+          <p>如果 Cloud Studio 打开后显示 <code>/workspace</code> 是空仓库，终端里执行下面命令，把 GitHub 的 main 分支切出来。</p>
+          <pre><code>cd /workspace
+git remote add origin https://github.com/ypq123456789/comfyui-cloudstudio-msjh.git 2&gt;/dev/null || git remote set-url origin https://github.com/ypq123456789/comfyui-cloudstudio-msjh.git
+git fetch origin main
+git checkout -B main FETCH_HEAD</code></pre>
+          <p class="note">如果后续 GitHub 仓库有更新，在同一个工作区执行 <code>git pull --ff-only origin main</code> 即可同步。</p>
+        </article>
+        <article class="card">
+          <h2>启动 ComfyUI</h2>
+          <ol class="steps">
+            <li>在 Cloud Studio 终端确认当前目录是 <code>/workspace</code>。</li>
+            <li>执行 <code>cd /workspace &amp;&amp; PORT=8188 bash cloudstudio_start.sh</code>。</li>
+            <li>等待终端出现 <code>Device: cuda:0 Tesla T4</code> 和 <code>To see the GUI go to: http://0.0.0.0:8188</code>。</li>
+            <li>脚本会自动启动注册表同步，看到 <code>Detected ComfyUI URL</code> 后说明已经识别 8188 公网预览地址。</li>
+            <li>在 Cloud Studio 端口预览里打开 <code>8188</code>，确认 ComfyUI 页面能访问。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h2>连接墨色江湖</h2>
+          <ol class="steps">
+            <li>终端会输出 <code>Copy this auto connect token into MoRanJiangHu settings</code>。</li>
+            <li>复制下一行的连接口令；默认会优先使用 Cloud Studio 的账号级标识，每个玩家应当不同。</li>
+            <li>回到墨色江湖，打开设置里的“云端 ComfyUI 后端”。</li>
+            <li>把连接口令填进去，点击刷新在线后端列表。</li>
+            <li>选中自己的 <code>cloudstudio</code> 后端后保存，后续生图会走这个 8188 地址。</li>
+          </ol>
+        </article>
+        <article class="card wide">
+          <h2>常见问题</h2>
+          <p>如果最后出现 <code>curl: (22) The requested URL returned error: 405</code>，通常是同步脚本访问时主站 Worker 还没有切到新版接口，或边缘节点仍是旧路由。ComfyUI 本身已经启动成功，稍等片刻后执行 <code>bash cloudstudio_sync.sh</code> 重新上报即可。</p>
+          <p>如果脚本没有自动识别预览地址，先在 Cloud Studio 打开 8188 预览，把浏览器里的公网地址复制出来，再执行：</p>
+          <pre><code>export CLOUDSTUDIO_IMAGE_BACKEND_URL="你的8188预览地址"
+bash cloudstudio_sync.sh</code></pre>
+          <p class="note">如果多名玩家复刻同一个仓库，不要共用连接口令。需要手动指定时，可以设置 <code>CLOUDSTUDIO_IMAGE_BACKEND_CONNECT_TOKEN</code> 为自己的短口令。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="cnbmodel" class="panel">
+      <div class="grid">
+        <article class="card wide">
+          <h2>CNB 模型贡献教程</h2>
+          <p>如果你发现某个 ComfyUI 工作流需要额外模型，可以把模型名称和下载地址贡献到 CNB 仓库。最简单的做法是：Fork 我的 CNB 仓库，按格式添加“模型名称 + 下载地址”，然后发起合并请求。</p>
+          <p class="note">适合贡献的内容包括 checkpoint、LoRA、VAE、ControlNet、放大模型、文本编码器、clip、unet、角色或风格专用模型等。不要上传无授权、禁止分发或来源不明的模型。</p>
+        </article>
+
+        <article class="card">
+          <h2>最简单贡献方式</h2>
+          <ol class="steps">
+            <li>打开本地或 CNB 上的 ComfyUI 仓库，找到仓库根目录里的 <code>自定义下载链接.yaml</code>。</li>
+            <li>这个文件一行就是一个模型，格式固定为 <code>模型保存路径: 下载链接</code>。</li>
+            <li>新增模型记录时，把左边写成模型要保存到 ComfyUI 的路径，右边写成可直接下载的链接。</li>
+            <li>下载地址可以是 HuggingFace、ModelScope、网盘直链、CNB 仓库文件链接，或你自己维护的公开模型链接。</li>
+            <li>Fork 我的 CNB 仓库，把修改提交到自己的 Fork；提交弹窗里可以直接提交到 <code>main</code>，也可以选择创建新分支。</li>
+            <li>提交成功后回到仓库首页，点击顶部提示里的 <code>创建合并请求</code>。</li>
+            <li>在合并请求说明里写清楚这个模型对应哪个工作流、放到哪个目录、用途是什么。</li>
+          </ol>
+          <p class="note">贡献清单时请尽量保留原始文件名，例如 <code>xxx.safetensors</code>。模型名称和下载后文件名最好一致，这样自动下载脚本更容易定位。</p>
+        </article>
+
+        <article class="card wide">
+          <h2>提交修改并创建合并请求</h2>
+          <ol class="steps">
+            <li>改完 <code>自定义下载链接.yaml</code> 后，点击页面底部或编辑器里的橙色 <code>提交</code>。</li>
+            <li>在提交弹窗里填写简短描述，例如 <code>编辑文件 自定义下载链接.yaml</code>；一般可以选择 <code>直接提交到 main 分支</code>。</li>
+            <li>提交完成后回到仓库代码页，顶部会提示“比上游分支多 1 次提交，可创建合并请求”。点击 <code>创建合并请求</code>。</li>
+            <li>合并请求标题建议写清楚模型或工作流名称，说明里补充模型来源、下载链接、保存目录和授权情况。</li>
+          </ol>
+          <img class="guide-image" src="assets/tutorial/cnb-model-commit-dialog.svg" alt="CNB 提交自定义下载链接.yaml 的弹窗示意图" />
+          <img class="guide-image" src="assets/tutorial/cnb-model-create-pr.svg" alt="CNB 仓库首页创建合并请求入口示意图" />
+        </article>
+
+        <article class="card">
+          <h2>推荐记录格式</h2>
+          <p><code>自定义下载链接.yaml</code> 不是 JSON，而是最简单的 YAML 映射：左边是模型路径，右边是下载链接。一个模型一行。</p>
+          <pre><code># 一个模型一行，如果模型路径中有空格，需要加英文双引号。自动按sha256或url去重（例如下面的例子，只会添加第一个文件）
+# 文件路径可以是绝对路径，也可以是相对于comfyui或comfyui/models的路径，会自动裁剪处理
+# 模型路径: 下载链接
+
+# /workspace/comfyui/models/checkpoints/majicmixRealistic_v7.safetensors: https://cnb.cool/ai-models/digiplay/majicMIX_realistic_v7/-/lfs/7c819b6d13663ed720c2254f4fe18373107dfef2448d337913c8fc545640881e
+# models/checkpoints/majicmixRealistic_v7.safetensors: https://cnb.cool/ai-models/digiplay/majicMIX_realistic_v7/-/lfs/7c819b6d13663ed720c2254f4fe18373107dfef2448d337913c8fc545640881e
+# "checkpoints/带有 空格 的路径/majicmixRealistic_v7.safetensors": https://cnb.cool/ai-models/digiplay/majicMIX_realistic_v7/-/lfs/7c819b6d13663ed720c2254f4fe18373107dfef2448d337913c8fc545640881e
+
+models/diffusion_models/mPMix_NSFW_V9_fp8.safetensors: https://cnb.cool/bacon159-2026/model/-/lfs/96b875e4e3904555688998a07c45166322f98bb566f870b7d7e7f86cb5aecf70
+models/text_encoders/qwen_3_4b.safetensors: https://cnb.cool/ai-models/Comfy-Org/z_image_turbo/-/lfs/6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a?name=qwen_3_4b.safetensors
+models/vae/ae.safetensors: https://cnb.cool/ai-models/Comfy-Org/z_image_turbo/-/lfs/afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38?name=ae.safetensors
+models/loras/Qwen-Image-2512-Lightning-4steps-V1.0-fp32.safetensors: https://cnb.cool/ai-models/lightx2v/Qwen-Image-2512-Lightning/-/lfs/ad12117461cb41e2ea637fec8df6392ce8e8550c47fbe2b829ed3deb98262066?name=Qwen-Image-2512-Lightning-4steps-V1.0-fp32.safetensors</code></pre>
+          <p>左边常用目录包括 <code>models/checkpoints</code>、<code>models/loras</code>、<code>models/vae</code>、<code>models/controlnet</code>、<code>models/upscale_models</code>、<code>models/text_encoders</code>、<code>models/clip</code>、<code>models/unet</code>、<code>models/diffusion_models</code>。如果你只写 <code>checkpoints/xxx.safetensors</code>，脚本也会自动裁剪并归到模型目录里。</p>
+          <p class="note">PR 时直接修改 <code>自定义下载链接.yaml</code>。如果是给某个工作流补模型，在合并请求说明里写清楚“哪个工作流需要这个模型、模型应该落到哪个路径、链接来源是什么”。</p>
+        </article>
+
+        <article class="card wide">
+          <h2>提高下载速度：用 CNB 仓库存模型</h2>
+          <p>如果模型从外网下载慢，可以自己创建一个公开 CNB 仓库来存模型文件。ComfyUI 运行在 CNB 时，用 CNB 仓库里的文件链接下载，通常会走 CNB 内网，速度会快很多。</p>
+          <p class="note warn">CNB 单个用户仓库对象存储上限约 100G。要传的模型总量超过 100G 时，可以分多个 CNB 账号放；一个手机号对应一个微信账号可以注册一个 CNB 账号，可以同一个实名。</p>
+        </article>
+
+        <article class="card">
+          <h2>创建公开 model 仓库</h2>
+          <ol class="steps">
+            <li>进入 CNB 个人主页，点击 <code>代码仓库</code>。</li>
+            <li>点击右侧橙色 <code>创建仓库</code>。</li>
+            <li>仓库名称填写 <code>model</code>。名字可以随便取，叫 model 只是方便理解。</li>
+            <li>公开性选择 <code>公开</code>，确保其他人和 CNB 工作区可以访问下载链接。</li>
+            <li>点击 <code>创建</code>。</li>
+            <li>进入新仓库后点击 <code>云原生开发</code>，再点击 <code>WebIDE</code> 进入 VSCode 界面。</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>上传模型文件</h2>
+          <ol class="steps">
+            <li>在 WebIDE / VSCode 左侧文件区创建合适目录，例如 <code>checkpoints</code>、<code>loras</code>、<code>vae</code>。</li>
+            <li>把本地模型文件直接拖到左侧文件区。</li>
+            <li>大模型一定要用 Git LFS 提交，否则普通 Git 很容易失败或仓库异常变大。</li>
+            <li>建议一个仓库只放一批相关模型，后续维护和复制链接更清楚。</li>
+          </ol>
+        </article>
+
+        <article class="card wide">
+          <h2>必须使用 Git LFS 提交</h2>
+          <p>需要安装并启用 Git LFS。先在 WebIDE 终端里执行 <code>git lfs install</code>；如果提示 <code>git: 'lfs' is not a git command</code> 或 <code>git-lfs: command not found</code>，说明当前环境还没装 Git LFS，需要先按 CNB / 镜像环境安装 <code>git-lfs</code> 后再继续。</p>
+          <p>安装可用后执行下面命令。文件名和目录按你的实际模型路径改。</p>
+          <pre><code>git lfs install
+git lfs track "*.safetensors"
+git lfs track "*.ckpt"
+git lfs track "*.bin"
+git lfs track "*.pth"
+git add .gitattributes
+git add checkpoints/你的模型.safetensors
+git commit -m "add model"
+git push origin main</code></pre>
+          <p class="note warn">这一步一定需要 Git LFS。不要只用普通 <code>git add</code> 硬传大模型。第一次 push 如果要求登录或授权，按 CNB 页面提示完成即可。</p>
+        </article>
+
+        <article class="card">
+          <h2>找到模型下载链接</h2>
+          <ol class="steps">
+            <li>push 成功后，回到 CNB 仓库的 <code>代码</code> 页面。</li>
+            <li>点进刚上传的模型文件，例如 <code>checkpoints/你的模型.safetensors</code>。</li>
+            <li>在文件页面复制下载链接或原始文件链接。</li>
+            <li>把这个链接填回 ComfyUI 仓库的自定义下载链接配置里。</li>
+            <li>用这个链接下载时，如果 ComfyUI 也跑在 CNB，通常会走 CNB 内网，速度会明显更快。</li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <h2>PR 时请写清楚</h2>
+          <ol class="steps">
+            <li>模型名称和文件名。</li>
+            <li>下载地址。</li>
+            <li>模型应该放到哪个目录，例如 <code>models/checkpoints</code> 或 <code>models/loras</code>。</li>
+            <li>对应哪个 ComfyUI 工作流，是否必需。</li>
+            <li>来源说明和授权情况。</li>
+          </ol>
+          <p class="note">如果模型很大，建议先自己用 CNB 工作区测试一次能否下载成功，再发 PR。</p>
+        </article>
+      </div>
+    </section>
+
+    <footer>本教程适用于墨色江湖 bacon159 二创版。遇到跨版本导入、同步或生图异常时，请先备份本地存档。</footer>
+  </main>
+  <script>
+    const tabs = Array.from(document.querySelectorAll('.tab'));
+    const panels = Array.from(document.querySelectorAll('.panel'));
+    const activate = (id) => {
+      tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === id)));
+      panels.forEach((panel) => panel.classList.toggle('active', panel.id === id));
+      if (location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
+    };
+    tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
+    const initial = (location.hash || '#worldbook').slice(1);
+    activate(['worldbook', 'aimode', 'sync', 'gptimage2', 'presetfeedback', 'comfy', 'cnbmodel'].includes(initial) ? initial : 'worldbook');
+  </script>
+</body>
+</html>

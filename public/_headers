@@ -1,0 +1,14 @@
+/assets/item-preset-feedback-data.json
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/item-preset-feedback-sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/assets/*
+  Access-Control-Allow-Origin: *
+
+/ui/*
+  Access-Control-Allow-Origin: *
+
+/favicon.ico
+  Access-Control-Allow-Origin: *
