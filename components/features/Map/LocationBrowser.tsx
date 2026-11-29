@@ -5,6 +5,10 @@ import { 构建地图人物标记, type 地图人物标记 } from '../../../util
 import RegionMap from './RegionMap';
 import { getRoomPassages } from '../../../utils/roomConnections';
 
+// socialList 缺省时必须是稳定引用：每次渲染新建 [] 会让 useMemo 里的地点树反复重建，
+// 聚焦 Effect 跟着反复重写 selection，形成重复渲染并覆盖玩家的手动选择。
+const 空社交列表: any[] = [];
+
 interface Props {
     world: 世界数据结构;
     env: 环境信息结构;
@@ -14,6 +18,7 @@ interface Props {
     socialList?: any[];
     playerName?: string;
     onInsertCommand?: (text: string) => void;
+    initialFocusLocation?: string;
 }
 
 const 层级标签: Record<string, string> = {
@@ -120,7 +125,7 @@ const LocationTreeItem: React.FC<{
     );
 };
 
-const LocationBrowser: React.FC<Props> = ({ world, env, onRegenerateMap, compact = false, rawResponse = '', socialList = [], playerName = '', onInsertCommand }) => {
+const LocationBrowser: React.FC<Props> = ({ world, env, onRegenerateMap, compact = false, rawResponse = '', socialList = 空社交列表, playerName = '', onInsertCommand, initialFocusLocation }) => {
     const tree = useMemo(() => 构建地点树(world, env, socialList), [world, env, socialList]);
     const [selection, setSelection] = useState<{ locationId: string; nodeId: string } | null>(null);
     const currentId = tree.当前节点?.ID || '';
@@ -139,20 +144,41 @@ const LocationBrowser: React.FC<Props> = ({ world, env, onRegenerateMap, compact
     // 诊断：检查数据是否到达
     const layerCount = Array.isArray((world as any)?.地图层级) ? (world as any).地图层级.length : 0;
 
-    // 当前所在位置的所有祖先ID，用于自动展开树
+    // 当前所在位置及当前聚焦节点的所有祖先ID，用于自动展开树
     const playerAncestorIds = useMemo(() => {
         const ids = new Set<string>();
-        let cursor = tree.当前节点;
-        const visited = new Set<string>();
-        while (cursor && !visited.has(cursor.ID)) {
-            ids.add(cursor.ID);
-            visited.add(cursor.ID);
-            cursor = cursor.父级ID ? (tree.节点映射.get(cursor.父级ID) || null) : null;
-        }
+        const collectAncestors = (startNode: 地点树节点 | null | undefined) => {
+            let cursor = startNode || null;
+            const visited = new Set<string>();
+            while (cursor && !visited.has(cursor.ID)) {
+                ids.add(cursor.ID);
+                visited.add(cursor.ID);
+                cursor = cursor.父级ID ? (tree.节点映射.get(cursor.父级ID) || null) : null;
+            }
+        };
+        collectAncestors(tree.当前节点);
+        collectAncestors(manualNode);
         return ids;
-    }, [tree.当前节点]);
+    }, [tree.当前节点, tree.节点映射, manualNode]);
 
     useEffect(() => { setSelection(null); }, [currentId]);
+
+    useEffect(() => {
+        const focus = typeof initialFocusLocation === 'string' ? initialFocusLocation.trim() : '';
+        if (!focus) return;
+        let target = tree.节点映射.get(focus) || null;
+        if (!target) {
+            for (const candidate of tree.节点映射.values()) {
+                if (typeof candidate?.名称 === 'string' && candidate.名称.trim() === focus) {
+                    target = candidate;
+                    break;
+                }
+            }
+        }
+        if (target) {
+            setSelection({ locationId: currentId, nodeId: target.ID });
+        }
+    }, [initialFocusLocation, tree, currentId]);
 
     const currentViewNode = selectedNode || tree.根节点;
     const childNodes = currentViewNode ? currentViewNode.子节点 : [];

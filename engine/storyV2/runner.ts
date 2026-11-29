@@ -2,6 +2,7 @@ import {
     创建开场基础状态,
     创建空剧情规划,
     创建空记忆系统,
+    合并世界基底到开场状态,
     规范化剧情状态
 } from '../../hooks/useGame/storyState';
 import { 环境时间转标准串 } from '../../hooks/useGame/timeUtils';
@@ -54,17 +55,24 @@ export const 初始化世界与圣经V2 = async (params: {
         config.gameConfig
     );
 
+    // 世界基底生成了纪年、且玩家未自定义开局时间时，把占位的 1 年替换成真实纪年年份。
+    const eraBaseState = 合并世界基底到开场状态(baseState, {
+        mapLayers: genRes.mapLayers,
+        factions,
+        世界纪年: genRes.世界纪年
+    });
+
     const world = {
-        ...baseState.世界,
+        ...eraBaseState.世界,
         地图层级: genRes.mapLayers,
         势力列表: factions,
         拍卖行待投放物品: []
     };
 
-    const initialTime = baseState.游戏初始时间 || 环境时间转标准串(baseState.环境) || '1:01:01:06:00';
+    const initialTime = eraBaseState.游戏初始时间 || 环境时间转标准串(eraBaseState.环境) || '1:01:01:06:00';
     const projected = 将导演圣经投影为剧情规划视图(
         genRes.directorBible,
-        规范化剧情状态(baseState.剧情),
+        规范化剧情状态(eraBaseState.剧情),
         创建空剧情规划(),
         undefined,
         [],
@@ -77,16 +85,16 @@ export const 初始化世界与圣经V2 = async (params: {
         gameInitialTime: initialTime,
         worldPrompt: genRes.worldPrompt,
         directorBible: genRes.directorBible,
-        角色: baseState.角色,
-        环境: baseState.环境,
-        社交: initialSocial.length > 0 ? initialSocial : baseState.社交,
+        角色: eraBaseState.角色,
+        环境: eraBaseState.环境,
+        社交: initialSocial.length > 0 ? initialSocial : eraBaseState.社交,
         世界: world,
         剧情: projected.story,
         剧情规划: projected.storyPlan,
         女主剧情规划: projected.heroinePlan,
         记忆系统: 创建空记忆系统(),
         历史记录: [],
-        任务列表: baseState.任务列表 || [],
+        任务列表: eraBaseState.任务列表 || [],
         世界大事: []
     };
 

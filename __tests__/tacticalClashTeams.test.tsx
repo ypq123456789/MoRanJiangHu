@@ -213,4 +213,44 @@ describe('战术交锋的实际出招入口', () => {
         expect(inputs.onCommitClash).toHaveBeenCalledTimes(1);
         expect(settle.disabled).toBe(true);
     });
+
+    it('空装备值为「无」时不显示伪加成，且按攻守敏拆分、提供悬浮提示与总体战斗说明', () => {
+        const diagRole = {
+            姓名: '杨培强',
+            境界: '炼气三层',
+            境界层级: 3,
+            敏捷: 5,
+            当前精力: 90,
+            当前内力: 71,
+            装备: { 主武器: '无', 副武器: '无', 暗器: '无', 盔甲: '无', 胸部: '洗白粗布外衫' },
+            物品列表: [{ 名称: '洗白粗布外衫', 品质: '凡品' }],
+            功法列表: [{ 名称: '青崖引气诀', 当前重数: 2 }]
+        } as unknown as 角色数据结构;
+        const diagNpc = npc('俞月荷', {
+            关系状态: '敌对',
+            境界: '炼气二层',
+            当前装备: { 主武器: '无', 服装: '浅青短衫' } as any
+        });
+
+        render(<TacticalClashModal {...props([diagNpc])} role={diagRole} />);
+
+        // 不应把“无”当成真实装备计入加成
+        expect(screen.queryByText(/《无》/)).toBeNull();
+        expect(screen.getByText(/护具《洗白粗布外衫》/)).toBeTruthy();
+        expect(screen.getByText(/护身甲衣《浅青短衫》/)).toBeTruthy();
+
+        // 攻 / 守 / 敏 悬浮提示与拆分展示
+        expect(screen.getAllByTitle(/提升途径：突破修为境界、研习提升主修功法重数/).length).toBeGreaterThanOrEqual(2);
+        expect(screen.getByTitle(/气力（上限 3 点）/)).toBeTruthy();
+        expect(screen.getByTitle(/胜势（-4 至 \+5）/)).toBeTruthy();
+        expect(screen.getAllByText('攻 8').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('守 5').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('敏 1').length).toBeGreaterThanOrEqual(1);
+
+        // 总体机制说明可查看
+        expect(screen.getByText(/交锋法则/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: '查看机制详解' }));
+        expect(screen.getByText(/怎么操作与获胜/)).toBeTruthy();
+        expect(screen.getByText(/气力、胜势与压制力/)).toBeTruthy();
+    });
 });

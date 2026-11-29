@@ -17,8 +17,14 @@ import {
     获取功法数值悬浮说明,
     研习功法一步,
     突破功法重数,
-    功法槽位上限
+    功法槽位上限,
+    纠正功法标准类型,
+    规范化功法传承来源,
+    规范化功法境界要求,
+    构建功法法门参数视图,
+    构建功法全层级路线图
 } from '../../../utils/cultivationSystem';
+import { 取题材专属功法类型 } from '../../../hooks/useGame/stateTransforms';
 
 interface Props {
     skills: 功法结构[];
@@ -71,11 +77,31 @@ const 获取功法文案 = (topicMode?: string, runtimeProfile?: ModeRuntimeProf
 
 const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, onClose, topicMode, runtimeProfile }) => {
     const 文案 = 获取功法文案(topicMode, runtimeProfile);
-    const safeSkills = useMemo(() => (Array.isArray(skills) ? skills : []), [skills]);
+    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || ''));
+    const safeSkills = useMemo(() => (
+        (Array.isArray(skills) ? skills : []).map((s) => {
+            const inferXianxia = isXianxiaTopic
+                || /灵|仙|真宫|剑宗|引气|炼气|筑基|法诀|术法|神通|遁法/u.test(`${s.名称 || ''} ${s.来源 || ''} ${s.消耗类型 || ''} ${s.类型 || ''}`);
+            // 题材专属能力类型（西幻「魔法」、现代「医疗」等）原样保留，不能被武学纠正规则改成「外功」
+            const genreType = 取题材专属功法类型(s.类型, { 题材: topicMode as 题材模式类型 | undefined, runtimeProfile });
+            const rawCorrected = genreType ?? 纠正功法标准类型(s.名称, s.类型, inferXianxia);
+            // 同题材下收束同义门类，避免右上角筛选同时出现「内功」和「法诀」两个重复的心法标签
+            const correctedType = genreType ?? (inferXianxia
+                ? (rawCorrected === '内功' ? '法诀' : rawCorrected === '轻功' ? '遁法' : rawCorrected)
+                : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected));
+            return {
+                ...s,
+                类型: correctedType,
+                来源: 规范化功法传承来源(s.来源),
+                境界限制: 规范化功法境界要求(s.境界限制, s.品质, inferXianxia)
+            };
+        })
+    ), [skills, isXianxiaTopic, topicMode, runtimeProfile]);
     const [selectedId, setSelectedId] = useState<string | null>(
         safeSkills.length > 0 ? safeSkills[0].ID : null
     );
     const [actionFeedback, setActionFeedback] = useState<string>('');
+    const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);
     const slots = useMemo(
         () => 规范化功法装配(safeSkills, character?.功法装配),
         [safeSkills, character?.功法装配]
@@ -95,6 +121,10 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
         () => safeSkills.find((s) => s.ID === selectedId) || null,
         [safeSkills, selectedId]
     );
+
+    useEffect(() => {
+        setInspectedStageLevel(null);
+    }, [currentSkill?.ID, currentSkill?.当前重数]);
 
     const StatBox: React.FC<{ label: string; value: string | number; sub?: string; icon?: React.ReactNode; tooltip?: string }> = ({ label, value, sub, icon, tooltip }) => (
         <div
@@ -181,7 +211,7 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                 <span>功法槽位装配</span>
                                 {totalPanel && (
                                     <span className="font-mono text-[10px] text-emerald-400">
-                                        攻+{totalPanel.拆解.功法攻击} 防+{totalPanel.拆解.功法防御} 灵+{totalPanel.灵力加成}
+                                        攻+{totalPanel.拆解.功法攻击} 防+{totalPanel.拆解.功法防御} 敏+{Math.max(0, totalPanel.身法 - Math.round(totalPanel.有效六维.敏捷 * 1.5 + Math.max(1, Number(character?.境界层级) || 1) * 3))} 灵+{totalPanel.灵力加成}
                                     </span>
                                 )}
                             </div>
@@ -314,364 +344,381 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                     </div>
                                 </div>
 
-                                {/* 功法造诣概览 */}
-                                <div className="bg-gradient-to-br from-black/60 to-black/30 border border-wuxia-gold/20 p-6 rounded-2xl shadow-[0_0_20px_rgba(0,0,0,0.5)]">
-                                    <div className="flex justify-between items-end mb-4 border-b border-wuxia-gold/10 pb-4">
-                                        <div className="flex items-center gap-3">
-                                            <IconYinYang size={24} className="text-wuxia-gold drop-shadow-md" />
-                                            <div>
-                                                <h4 className="text-wuxia-gold font-serif font-bold text-lg tracking-widest">{文案.masteryTitle}</h4>
-                                                <div className="text-[10px] text-gray-500 font-serif mt-1">{文案.levelText}：第 {currentSkill.当前重数} {文案.levelUnit}</div>
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <span className="text-3xl font-mono text-wuxia-gold font-bold drop-shadow-[0_0_8px_rgba(212,175,55,0.4)]">{currentSkill.当前熟练度}</span>
-                                            <span className="text-gray-500 font-mono text-lg ml-2">/ {currentSkill.升级经验}</span>
-                                            <div className="text-[10px] text-wuxia-gold/50 tracking-widest font-serif mt-1 border-t border-wuxia-gold/10 pt-1">{文案.masteryLabel}</div>
-                                        </div>
-                                    </div>
-                                    
-                                    <div className="w-full h-3 bg-black/80 rounded-full overflow-hidden border border-white/10 relative shadow-inner mb-4">
-                                        <div
-                                            className="h-full bg-gradient-to-r from-wuxia-gold-dark to-wuxia-gold shadow-[0_0_10px_rgba(212,175,55,0.6)] transition-all duration-1000 ease-out"
-                                            style={{ width: `${Math.min((currentSkill.当前熟练度 / Math.max(currentSkill.升级经验, 1)) * 100, 100)}%` }}
-                                        ></div>
-                                    </div>
+                                {/* 功法造诣概览：分段式全层级经验条 + 满级紫阶神通 */}
+                                {(() => {
+                                    const equippedSlot = 查询功法已装配槽位(slots, currentSkill);
+                                    const detail = 计算功法数值明细(currentSkill, equippedSlot);
+                                    const allowedSlots = 判定功法适用槽位(currentSkill);
+                                    const maxLv = Math.max(1, currentSkill.最高重数 || 10);
+                                    const canBreakthrough = currentSkill.当前熟练度 >= Math.max(currentSkill.升级经验 || 100, 1) && currentSkill.当前重数 < maxLv;
+                                    const roadmap = 构建功法全层级路线图(currentSkill, equippedSlot);
+                                    const activeStage = roadmap.find((s) => s.level === (inspectedStageLevel ?? currentSkill.当前重数))
+                                        || roadmap[Math.min(roadmap.length - 1, Math.max(0, (currentSkill.当前重数 || 1) - 1))]
+                                        || roadmap[0];
+                                    const maxStage = roadmap[roadmap.length - 1];
+                                    const paramView = 构建功法法门参数视图(currentSkill, character, equippedSlot);
 
-                                    {(() => {
-                                        const equippedSlot = 查询功法已装配槽位(slots, currentSkill);
-                                        const detail = 计算功法数值明细(currentSkill, equippedSlot);
-                                        const allowedSlots = 判定功法适用槽位(currentSkill);
-                                        const canBreakthrough = currentSkill.当前熟练度 >= Math.max(currentSkill.升级经验 || 100, 1) && currentSkill.当前重数 < (currentSkill.最高重数 || 10);
-                                        return (
-                                            <div className="mb-5 space-y-3">
-                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-wuxia-gold/15 bg-black/50 px-4 py-2.5">
-                                                    <div className="text-xs font-mono text-emerald-300 flex flex-wrap gap-x-3 gap-y-1">
-                                                        <span className="text-gray-400 font-serif">当前重数生效增益：</span>
-                                                        {detail.攻击力 > 0 && <span>攻击 +{detail.攻击力}</span>}
-                                                        {detail.防御力 > 0 && <span>防御 +{detail.防御力}</span>}
-                                                        {detail.身法 > 0 && <span>身法 +{detail.身法}</span>}
-                                                        {detail.气血上限 > 0 && <span>气血上限 +{detail.气血上限}</span>}
-                                                        {detail.灵力上限 > 0 && <span>灵力上限 +{detail.灵力上限}</span>}
-                                                        {detail.调息回复 > 0 && <span>调息 +{detail.调息回复}/息</span>}
-                                                        {detail.暴击率 > 0 && <span>暴击 +{detail.暴击率}%</span>}
-                                                        {detail.闪避率 > 0 && <span>闪避 +{detail.闪避率}%</span>}
+                                    return (
+                                        <>
+                                            <div className="bg-gradient-to-br from-black/60 to-black/30 border border-wuxia-gold/20 p-6 rounded-2xl shadow-[0_0_20px_rgba(0,0,0,0.5)]">
+                                                <div className="flex flex-wrap justify-between items-end gap-4 mb-4 border-b border-wuxia-gold/10 pb-4">
+                                                    <div className="flex items-center gap-3">
+                                                        <IconYinYang size={24} className="text-wuxia-gold drop-shadow-md" />
+                                                        <div>
+                                                            <h4 className="text-wuxia-gold font-serif font-bold text-lg tracking-widest">{文案.masteryTitle}</h4>
+                                                            <div className="text-[11px] text-gray-400 font-serif mt-1">
+                                                                {文案.levelText}：第 {currentSkill.当前重数} / {maxLv} {文案.levelUnit}（悬停或点击下方任意层级分段可查看对应经验与增益）
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    {character && onUpdateCharacter && (
-                                                        <div className="flex flex-wrap items-center gap-2">
-                                                            {equippedSlot ? (
+                                                    <div className="text-right">
+                                                        <span className="text-3xl font-mono text-wuxia-gold font-bold drop-shadow-[0_0_8px_rgba(212,175,55,0.4)]">{currentSkill.当前熟练度}</span>
+                                                        <span className="text-gray-500 font-mono text-lg ml-2">/ {currentSkill.升级经验}</span>
+                                                        <div className="text-[10px] text-wuxia-gold/50 tracking-widest font-serif mt-1 border-t border-wuxia-gold/10 pt-1">本层{文案.masteryLabel}</div>
+                                                    </div>
+                                                </div>
+
+                                                {/* 按各层级所需经验划分的分段式火候经验条（满级继承紫色神通样式） */}
+                                                <div className="mb-4 space-y-1.5" role="group" aria-label="全层级修行火候分段条">
+                                                    <div className="flex w-full items-stretch gap-1">
+                                                        {roadmap.map((seg) => {
+                                                            const isInspected = activeStage?.level === seg.level;
+                                                            const segTooltip = `第 ${seg.level} 层${seg.isMaxStage ? '（圆满·紫阶神通）' : ''}｜突破需 ${seg.expRequired} 熟练度｜本层增益：${seg.gainsSummary}${seg.purpleSpecialBonus ? `｜${seg.purpleSpecialBonus}` : ''}`;
+                                                            return (
                                                                 <button
+                                                                    key={`seg-${seg.level}`}
                                                                     type="button"
-                                                                    onClick={() => {
-                                                                        const nextSlots = 卸下功法槽位(slots, currentSkill);
-                                                                        const msg = `已从「${equippedSlot}」卸下「${currentSkill.名称}」。`;
-                                                                        setActionFeedback(msg);
-                                                                        onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
-                                                                    }}
-                                                                    className="rounded border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs font-serif text-amber-200 hover:bg-amber-900/50"
+                                                                    title={segTooltip}
+                                                                    onMouseEnter={() => setInspectedStageLevel(seg.level)}
+                                                                    onClick={() => setInspectedStageLevel(seg.level)}
+                                                                    style={{ width: `${seg.widthPercent}%` }}
+                                                                    className={`group/seg relative flex flex-col justify-between rounded-lg border px-1.5 py-1.5 text-left transition-all cursor-pointer min-w-[38px] ${
+                                                                        seg.isMaxStage
+                                                                            ? isInspected
+                                                                                ? "border-purple-400 bg-purple-950/50 ring-1 ring-purple-400/60 [html[data-theme='day']_&]:border-purple-600 [html[data-theme='day']_&]:bg-purple-100/90"
+                                                                                : "border-purple-500/45 bg-purple-950/30 hover:border-purple-400/80 [html[data-theme='day']_&]:border-purple-400/60 [html[data-theme='day']_&]:bg-purple-50/85"
+                                                                            : isInspected
+                                                                                ? 'border-wuxia-gold bg-wuxia-gold/15 ring-1 ring-wuxia-gold/40'
+                                                                                : seg.status === 'completed'
+                                                                                    ? 'border-wuxia-gold/40 bg-wuxia-gold/10 hover:border-wuxia-gold/70'
+                                                                                    : 'border-gray-700/70 bg-black/45 hover:border-wuxia-gold/40'
+                                                                    }`}
                                                                 >
-                                                                    卸下（{equippedSlot}）
+                                                                    <div className="flex items-center justify-between gap-0.5 text-[10px] font-mono leading-none">
+                                                                        <span className={`font-bold truncate ${
+                                                                            seg.isMaxStage
+                                                                                ? "text-purple-300 [html[data-theme='day']_&]:text-purple-800"
+                                                                                : seg.status !== 'locked'
+                                                                                    ? 'text-wuxia-gold'
+                                                                                    : 'text-gray-400'
+                                                                        }`}>
+                                                                            {seg.level}{文案.levelUnit}{seg.isMaxStage ? '·极' : ''}
+                                                                        </span>
+                                                                        <span className={`hidden sm:inline text-[9px] ${
+                                                                            seg.isMaxStage
+                                                                                ? "text-purple-300/80 [html[data-theme='day']_&]:text-purple-700"
+                                                                                : 'text-gray-500'
+                                                                        }`}>
+                                                                            {seg.expRequired}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="mt-1.5 h-2 w-full rounded-full bg-black/70 overflow-hidden border border-white/5">
+                                                                        <div
+                                                                            className={`h-full transition-all duration-500 ${
+                                                                                seg.isMaxStage
+                                                                                    ? 'bg-gradient-to-r from-purple-600 to-fuchsia-400 shadow-[0_0_8px_rgba(168,85,247,0.75)]'
+                                                                                    : 'bg-gradient-to-r from-wuxia-gold-dark to-wuxia-gold shadow-[0_0_6px_rgba(212,175,55,0.55)]'
+                                                                            }`}
+                                                                            style={{ width: `${seg.fillPercent}%` }}
+                                                                        />
+                                                                    </div>
                                                                 </button>
-                                                            ) : (
-                                                                allowedSlots.map((slotName) => (
-                                                                    <button
-                                                                        key={slotName}
-                                                                        type="button"
-                                                                        onClick={() => {
-                                                                            const res = 装配功法到槽位(safeSkills, slots, currentSkill, slotName);
-                                                                            setActionFeedback(res.message);
-                                                                            onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
-                                                                        }}
-                                                                        className="rounded border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-serif text-emerald-200 hover:bg-emerald-900/50"
-                                                                    >
-                                                                        装配到{slotName}
-                                                                    </button>
-                                                                ))
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    const res = 研习功法一步(character, currentSkill.ID || currentSkill.名称);
-                                                                    setActionFeedback(res.message);
-                                                                    if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
-                                                                }}
-                                                                className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-3 py-1 text-xs font-serif text-wuxia-gold hover:bg-wuxia-gold/25"
-                                                            >
-                                                                研习修炼（-10精力）
-                                                            </button>
-                                                            {canBreakthrough && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const res = 突破功法重数(character, currentSkill.ID || currentSkill.名称);
-                                                                        setActionFeedback(res.message);
-                                                                        if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
-                                                                    }}
-                                                                    className="rounded border border-purple-400/50 bg-purple-950/60 px-3 py-1 text-xs font-serif text-purple-200 hover:bg-purple-900/70"
-                                                                >
-                                                                    突破第 {currentSkill.当前重数 + 1} 层
-                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+
+                                                    {/* 选中/悬停层级的预设增益与口诀明细 + 满级紫阶神通固定预览 */}
+                                                    {activeStage && (
+                                                        <div className={`rounded-xl border px-4 py-3 text-xs transition-colors ${
+                                                            activeStage.isMaxStage
+                                                                ? "border-purple-500/45 bg-purple-950/25 text-purple-100 [html[data-theme='day']_&]:border-purple-400/60 [html[data-theme='day']_&]:bg-purple-50/90 [html[data-theme='day']_&]:text-purple-950"
+                                                                : 'border-wuxia-gold/20 bg-black/45 text-gray-200'
+                                                        }`}>
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    <span className={`font-serif font-bold ${
+                                                                        activeStage.isMaxStage
+                                                                            ? "text-purple-300 [html[data-theme='day']_&]:text-purple-800"
+                                                                            : 'text-wuxia-gold'
+                                                                    }`}>
+                                                                        第 {activeStage.level} {文案.levelUnit}{activeStage.isMaxStage ? '（圆满紫阶）' : activeStage.level === currentSkill.当前重数 ? '（当前所处）' : activeStage.status === 'completed' ? '（已修成）' : '（待突破预览）'}
+                                                                    </span>
+                                                                    <span className="font-mono text-[11px] text-gray-400">
+                                                                        本层满熟练度：{activeStage.expRequired}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                                                                    {activeStage.gainsBadges.map((b, i) => (
+                                                                        <span
+                                                                            key={`ag-${i}`}
+                                                                            className={`rounded px-2 py-0.5 border ${
+                                                                                activeStage.isMaxStage
+                                                                                    ? "border-purple-400/45 bg-purple-900/40 text-purple-200 [html[data-theme='day']_&]:border-purple-500/45 [html[data-theme='day']_&]:bg-purple-100 [html[data-theme='day']_&]:text-purple-900"
+                                                                                    : 'border-emerald-600/35 bg-emerald-950/35 text-emerald-300'
+                                                                            }`}
+                                                                        >
+                                                                            {b}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                            <div className="mt-1.5 text-[11px] text-gray-400 font-serif">
+                                                                火候纲要：{activeStage.stageDesc}
+                                                            </div>
+                                                            {activeStage.isMaxStage && activeStage.purpleSpecialBonus && (
+                                                                <div className="mt-1.5 text-[11px] font-semibold text-purple-300 [html[data-theme='day']_&]:text-purple-800">
+                                                                    ★ {activeStage.purpleSpecialTitle} — {activeStage.purpleSpecialBonus}
+                                                                </div>
                                                             )}
                                                         </div>
                                                     )}
-                                                </div>
-                                                {actionFeedback && (
-                                                    <div className="text-xs font-serif text-wuxia-cyan px-1">{actionFeedback}</div>
-                                                )}
-                                            </div>
-                                        );
-                                    })()}
 
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <div className="flex bg-black/40 border border-wuxia-gold/10 rounded-xl overflow-hidden shadow-inner">
-                                            <div className="bg-gradient-to-b from-gray-900 to-black p-3 flex flex-col items-center justify-center border-r border-wuxia-gold/10 shrink-0 w-24">
-                                                <span className="text-gray-500 text-[10px] font-serif tracking-widest mb-1">{文案.limit}</span>
-                                                <IconLock size={14} className="text-wuxia-gold/60" />
-                                            </div>
-                                            <div className="p-3 flex items-center text-sm font-serif text-gray-300 flex-1 pl-4">
-                                                {currentSkill.境界限制 ? currentSkill.境界限制 : <span className="text-gray-600 italic">{文案.limitFallback}</span>}
-                                            </div>
-                                        </div>
-                                        <div className="flex bg-black/40 border border-wuxia-gold/10 rounded-xl overflow-hidden shadow-inner">
-                                            <div className="bg-gradient-to-b from-gray-900 to-black p-3 flex flex-col items-center justify-center border-r border-wuxia-gold/10 shrink-0 w-24">
-                                                <span className="text-gray-500 text-[10px] font-serif tracking-widest mb-1">{文案.breakthrough}</span>
-                                                <IconSparkles size={14} className="text-wuxia-gold/60" />
-                                            </div>
-                                            <div className="p-3 flex items-center text-sm font-serif text-gray-300 flex-1 pl-4 leading-relaxed">
-                                                {currentSkill.突破条件 ? currentSkill.突破条件 : <span className="text-gray-600 italic">{文案.breakthroughFallback}</span>}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
+                                                    {maxStage && (!activeStage || !activeStage.isMaxStage) && maxStage.purpleSpecialBonus && (
+                                                        <div className="rounded-xl border border-purple-500/35 bg-purple-950/20 px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 [html[data-theme='day']_&]:border-purple-400/55 [html[data-theme='day']_&]:bg-purple-50/85">
+                                                            <span className="font-serif font-bold text-purple-300 [html[data-theme='day']_&]:text-purple-800">
+                                                                ★ 第 {maxStage.level} {文案.levelUnit}圆满 · {maxStage.purpleSpecialTitle}
+                                                            </span>
+                                                            <span className="font-mono text-[11px] text-purple-200 [html[data-theme='day']_&]:text-purple-900">
+                                                                {maxStage.purpleSpecialBonus}（满级总增益：{maxStage.gainsSummary}）
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
 
-                                {/* 武道参数 */}
-                                <div>
-                                    <div className="flex items-center gap-2 mb-4 border-b border-wuxia-gold/20 pb-2">
-                                        <span className="w-1.5 h-1.5 rotate-45 bg-wuxia-gold/50"></span>
-                                        <div className="text-base text-wuxia-gold/90 font-serif tracking-widest font-bold">{文案.truth}</div>
-                                    </div>
-                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                                        <StatBox 
-                                            label={文案.baseValue} value={currentSkill.基础伤害 || 0} sub={currentSkill.伤害类型 || '无属性'} 
-                                            tooltip={获取功法数值悬浮说明('基础伤害', currentSkill, character)}
-                                            icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>}
-                                        />
-                                        <StatBox 
-                                            label={文案.bonusValue} value={`x${currentSkill.加成系数 || 0}`} sub={currentSkill.加成属性 || '无加成'} 
-                                            tooltip={获取功法数值悬浮说明('属性加成', currentSkill, character)}
-                                            icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>}
-                                        />
-                                        <StatBox 
-                                            label={文案.energyFactor} value={`x${currentSkill.内力系数 || 0}`} sub={currentSkill.消耗类型 || '能量'}
-                                            tooltip={获取功法数值悬浮说明('灵力系数', currentSkill, character)}
-                                            icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5" /></svg>}
-                                        />
-                                        
-                                        <div className="col-span-2 grid grid-rows-2 gap-3">
-                                            <div className="bg-black/40 border border-gray-800 rounded-lg flex items-center px-4 hover:border-wuxia-gold/30 transition-colors">
-                                                <div
-                                                    title={获取功法数值悬浮说明('施展耗时', currentSkill, character)}
-                                                    className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5 cursor-help"
-                                                >
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.castTime} ?</span>
-                                                    <span className="font-mono text-gray-300 font-bold">{currentSkill.施展耗时 || 1}</span>
+                                                <div className="mb-5 space-y-3">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-wuxia-gold/15 bg-black/50 px-4 py-2.5">
+                                                        <div className="text-xs font-mono text-emerald-300 flex flex-wrap gap-x-3 gap-y-1">
+                                                            <span className="text-gray-400 font-serif">当前第 {currentSkill.当前重数} {文案.levelUnit}生效增益：</span>
+                                                            {detail.攻击力 > 0 && <span>攻击 +{detail.攻击力}</span>}
+                                                            {detail.防御力 > 0 && <span>防御 +{detail.防御力}</span>}
+                                                            {detail.身法 > 0 && <span>身法 +{detail.身法}</span>}
+                                                            {detail.气血上限 > 0 && <span>气血上限 +{detail.气血上限}</span>}
+                                                            {detail.灵力上限 > 0 && <span>灵力上限 +{detail.灵力上限}</span>}
+                                                            {detail.调息回复 > 0 && <span>调息 +{detail.调息回复}/息</span>}
+                                                            {detail.暴击率 > 0 && <span>暴击 +{detail.暴击率}%</span>}
+                                                            {detail.闪避率 > 0 && <span>闪避 +{detail.闪避率}%</span>}
+                                                        </div>
+                                                        {character && onUpdateCharacter && (
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                {equippedSlot ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const nextSlots = 卸下功法槽位(slots, currentSkill);
+                                                                            const msg = `已从「${equippedSlot}」卸下「${currentSkill.名称}」。`;
+                                                                            setActionFeedback(msg);
+                                                                            onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
+                                                                        }}
+                                                                        className="rounded border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs font-serif text-amber-200 hover:bg-amber-900/50"
+                                                                    >
+                                                                        卸下（{equippedSlot}）
+                                                                    </button>
+                                                                ) : (
+                                                                    allowedSlots.map((slotName) => (
+                                                                        <button
+                                                                            key={slotName}
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                const res = 装配功法到槽位(safeSkills, slots, currentSkill, slotName);
+                                                                                setActionFeedback(res.message);
+                                                                                onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                            }}
+                                                                            className="rounded border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-serif text-emerald-200 hover:bg-emerald-900/50"
+                                                                        >
+                                                                            装配到{slotName}
+                                                                        </button>
+                                                                    ))
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const res = 研习功法一步(character, currentSkill.ID || currentSkill.名称);
+                                                                        setActionFeedback(res.message);
+                                                                        if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                                    }}
+                                                                    className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-3 py-1 text-xs font-serif text-wuxia-gold hover:bg-wuxia-gold/25"
+                                                                >
+                                                                    研习修炼（-10精力）
+                                                                </button>
+                                                                {canBreakthrough && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const res = 突破功法重数(character, currentSkill.ID || currentSkill.名称);
+                                                                            setActionFeedback(res.message);
+                                                                            if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                                        }}
+                                                                        className="rounded border border-purple-400/50 bg-purple-950/60 px-3 py-1 text-xs font-serif text-purple-200 hover:bg-purple-900/70"
+                                                                    >
+                                                                        突破第 {currentSkill.当前重数 + 1} 层
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    {actionFeedback && (
+                                                        <div className="text-xs font-serif text-wuxia-cyan px-1">{actionFeedback}</div>
+                                                    )}
                                                 </div>
-                                                <div
-                                                    title={获取功法数值悬浮说明('冷却时间', currentSkill, character)}
-                                                    className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5 ml-4 pl-4 cursor-help"
-                                                >
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.cooldown} ?</span>
-                                                    <span className="font-mono text-gray-300 font-bold">{currentSkill.冷却时间 || 0}</span>
+
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                    <div className="flex bg-black/40 border border-wuxia-gold/10 rounded-xl overflow-hidden shadow-inner">
+                                                        <div className="bg-gradient-to-b from-gray-900 to-black p-3 flex flex-col items-center justify-center border-r border-wuxia-gold/10 shrink-0 w-24">
+                                                            <span className="text-gray-500 text-[10px] font-serif tracking-widest mb-1">{文案.limit}</span>
+                                                            <IconLock size={14} className="text-wuxia-gold/60" />
+                                                        </div>
+                                                        <div className="p-3 flex items-center text-sm font-serif text-gray-300 flex-1 pl-4">
+                                                            {currentSkill.境界限制 ? currentSkill.境界限制 : <span className="text-gray-600 italic">{文案.limitFallback}</span>}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex bg-black/40 border border-wuxia-gold/10 rounded-xl overflow-hidden shadow-inner">
+                                                        <div className="bg-gradient-to-b from-gray-900 to-black p-3 flex flex-col items-center justify-center border-r border-wuxia-gold/10 shrink-0 w-24">
+                                                            <span className="text-gray-500 text-[10px] font-serif tracking-widest mb-1">{文案.breakthrough}</span>
+                                                            <IconSparkles size={14} className="text-wuxia-gold/60" />
+                                                        </div>
+                                                        <div className="p-3 flex items-center text-sm font-serif text-gray-300 flex-1 pl-4 leading-relaxed">
+                                                            {currentSkill.突破条件 ? currentSkill.突破条件 : <span className="text-gray-600 italic">{文案.breakthroughFallback}</span>}
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                                <div className="flex-1 flex justify-end gap-2 items-center min-w-0">
-                                                    <span
-                                                        title={获取功法数值悬浮说明('消耗数值', currentSkill, character)}
-                                                        className="font-serif text-red-400 font-bold bg-red-950/30 px-2 py-0.5 rounded border border-red-900/40 truncate cursor-help"
-                                                    >
-                                                        {文案.cost} {currentSkill.消耗数值 || 0} {currentSkill.消耗类型 || '精力'} ?
+                                            </div>
+
+                                            {/* 差异化法门参数与最终折算结果 */}
+                                            <div>
+                                                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-wuxia-gold/20 pb-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="w-1.5 h-1.5 rotate-45 bg-wuxia-gold/50"></span>
+                                                        <div className="text-base text-wuxia-gold/90 font-serif tracking-widest font-bold">{文案.truth}</div>
+                                                    </div>
+                                                    <span className="text-xs font-serif px-2.5 py-0.5 rounded border border-wuxia-gold/30 bg-wuxia-gold/10 text-wuxia-gold">
+                                                        {paramView.archetypeBadge}
                                                     </span>
                                                 </div>
-                                            </div>
-                                            <div className="bg-black/40 border border-gray-800 rounded-lg flex items-center justify-between px-4 hover:border-wuxia-gold/30 transition-colors">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif">{文案.range}</span>
-                                                </div>
-                                                <span className="text-gray-300 font-serif text-sm bg-black/50 px-3 py-1 rounded shadow-inner border border-white/5">
-                                                    {currentSkill.目标类型 || '单体'} · 最多 <span className="text-wuxia-gold font-mono font-bold mx-1">{currentSkill.最大目标数 || 1}</span> 目标
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 pt-4">
-                                    {/* 左半区：效果与被动 */}
-                                    <div className="space-y-8">
-                                        {currentSkill.附带效果 && currentSkill.附带效果.length > 0 && (
-                                            <div>
-                                                <div className="flex items-center gap-2 mb-4 border-b border-cyan-900/30 pb-2">
-                                                    <span className="w-1 h-3 bg-cyan-600/70 rounded-full"></span>
-                                                    <div className="text-sm text-cyan-400/90 font-serif tracking-widest font-bold">{文案.effects}</div>
-                                                </div>
-                                                <div className="space-y-3">
-                                                    {currentSkill.附带效果.map((eff, i) => (
-                                                        <div key={`eff-${i}`} className="bg-gradient-to-r from-cyan-950/20 to-black border border-cyan-900/30 p-4 rounded-xl shadow-inner hover:border-cyan-700/50 transition-colors group">
-                                                            <div className="flex justify-between items-center mb-3">
-                                                                <span className="text-cyan-300 font-serif font-bold text-lg drop-shadow-[0_0_5px_rgba(34,211,238,0.3)]">{eff.名称}</span>
-                                                                <span className="text-[10px] text-cyan-200/60 font-mono bg-cyan-950/50 border border-cyan-900/50 px-2 py-0.5 rounded uppercase tracking-widest">
-                                                                    触发机率: {eff.触发概率}
-                                                                </span>
-                                                            </div>
-                                                            <div className="bg-black/50 border border-cyan-900/20 rounded p-2.5 flex items-center justify-between text-xs font-mono text-gray-400">
-                                                                <div className="flex flex-col items-center flex-1 border-r border-cyan-900/20 last:border-0">
-                                                                    <span className="mb-0.5 text-cyan-500/50 font-serif">持续一遭</span>
-                                                                    <span className="text-cyan-100 font-bold">{eff.持续时间}息</span>
-                                                                </div>
-                                                                <div className="flex flex-col items-center flex-1 border-r border-cyan-900/20 last:border-0">
-                                                                    <span className="mb-0.5 text-cyan-500/50 font-serif">流转间隔</span>
-                                                                    <span className="text-cyan-100 font-bold">{eff.生效间隔}息</span>
-                                                                </div>
-                                                                <div className="flex flex-col items-center flex-1">
-                                                                    <span className="mb-0.5 text-cyan-500/50 font-serif">参数</span>
-                                                                    <span className="text-cyan-400 font-bold text-sm bg-cyan-900/30 px-2 rounded">{eff.数值参数 || 0}</span>
-                                                                </div>
-                                                            </div>
-                                                        </div>
+                                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                                                    {paramView.cards.map((card, idx) => (
+                                                        <StatBox
+                                                            key={`pcard-${idx}`}
+                                                            label={card.label}
+                                                            value={card.value}
+                                                            sub={card.sub}
+                                                            tooltip={card.tooltip}
+                                                        />
                                                     ))}
                                                 </div>
-                                            </div>
-                                        )}
 
-                                        {currentSkill.被动修正 && currentSkill.被动修正.length > 0 && (
-                                            <div>
-                                                <div className="flex items-center gap-2 mb-4 border-b border-emerald-900/30 pb-2">
-                                                    <span className="w-1 h-3 bg-emerald-600/70 rounded-full"></span>
-                                                    <div className="text-sm text-emerald-400/90 font-serif tracking-widest font-bold">{文案.passive}</div>
-                                                </div>
-                                                <div className="bg-gradient-to-br from-black/40 to-black/80 border border-emerald-900/20 p-4 rounded-xl shadow-inner divide-y divide-emerald-900/20">
-                                                    {currentSkill.被动修正.map((mod, i) => (
+                                                <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                                                    {paramView.cadenceItems.map((cItem, idx) => (
                                                         <div
-                                                            key={`mod-${i}`}
-                                                            title={获取功法数值悬浮说明('被动修正', currentSkill, character, mod)}
-                                                            className="flex justify-between items-center text-sm py-2.5 first:pt-0 last:pb-0 hover:bg-emerald-950/10 px-2 -mx-2 rounded transition-colors group cursor-help"
+                                                            key={`cad-${idx}`}
+                                                            title={cItem.tooltip}
+                                                            className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 cursor-help ${
+                                                                cItem.tone === 'cost'
+                                                                    ? 'border-red-900/45 bg-red-950/25 text-red-300'
+                                                                    : cItem.tone === 'emerald'
+                                                                        ? 'border-emerald-800/45 bg-emerald-950/25 text-emerald-300'
+                                                                        : 'border-gray-800 bg-black/40 text-gray-300'
+                                                            }`}
                                                         >
-                                                            <span className="text-gray-300 font-serif flex items-center gap-2">
-                                                                <span className="w-1 h-1 rounded-full bg-emerald-500/30 group-hover:bg-emerald-500 transition-colors"></span>
-                                                                {mod.属性名}
-                                                                <span className="text-[10px] text-emerald-500/70">(悬浮说明)</span>
-                                                            </span>
-                                                            <span className="text-emerald-400 font-mono font-bold bg-emerald-950/40 border border-emerald-900/30 px-2 py-0.5 rounded shadow-[0_0_5px_rgba(52,211,153,0.1)]">
-                                                                {mod.数值 > 0 ? '+' : ''}{mod.数值}{mod.类型 === '百分比' ? '%' : ''}
-                                                            </span>
+                                                            <span className="text-gray-400 font-serif">{cItem.label}：</span>
+                                                            <span className="font-mono font-bold">{cItem.value}</span>
+                                                            <span className="text-[10px] opacity-65">?</span>
                                                         </div>
                                                     ))}
                                                 </div>
-                                            </div>
-                                        )}
-                                    </div>
 
-                                    {/* 右半区：重数、特效与大成 */}
-                                    <div className="space-y-8">
-                                        {currentSkill.重数描述映射 && currentSkill.重数描述映射.length > 0 && (
-                                            <div>
-                                                <div className="flex items-center gap-2 mb-4 border-b border-wuxia-gold/20 pb-2">
-                                                    <span className="w-1.5 h-1.5 rotate-45 bg-amber-500/70"></span>
-                                                    <div className="text-sm text-wuxia-gold/90 font-serif tracking-widest font-bold">{文案.stages}</div>
-                                                </div>
-                                                <div className="space-y-3 relative left-2 border-l-2 border-gray-800 ml-2 pl-4">
-                                                    {currentSkill.重数描述映射
-                                                        .slice()
-                                                        .sort((a, b) => a.重数 - b.重数)
-                                                        .map((stage, idx) => {
-                                                            const isReached = currentSkill.当前重数 >= stage.重数;
-                                                            return (
-                                                                <div
-                                                                    key={`stage-${idx}`}
-                                                                    className={`relative p-4 rounded-xl border transition-all duration-300 ${
-                                                                        isReached 
-                                                                            ? 'bg-gradient-to-r from-wuxia-gold/10 to-black/40 border-wuxia-gold/30 shadow-[0_0_10px_rgba(212,175,55,0.05)]' 
-                                                                            : 'bg-black/60 border-gray-800/50 opacity-60'
-                                                                    }`}
+                                                {/* 最终折算结果汇总栏 */}
+                                                <div className="rounded-xl border border-wuxia-gold/35 bg-gradient-to-r from-wuxia-gold/15 via-black/50 to-black/40 p-4 space-y-2">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <span className="text-xs font-serif font-bold text-wuxia-gold tracking-wider">
+                                                            ◆ {paramView.finalResultLabel}
+                                                        </span>
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            {paramView.finalResultBadges.map((badge, i) => (
+                                                                <span
+                                                                    key={`fr-${i}`}
+                                                                    className="px-2.5 py-1 rounded-md border border-wuxia-gold/45 bg-black/60 font-mono text-xs font-bold text-wuxia-gold shadow-sm"
                                                                 >
-                                                                    {/* Timeline Dot */}
-                                                                    <div className={`absolute -left-[23px] top-5 w-3 h-3 rounded-full border-2 ${isReached ? 'bg-wuxia-gold border-amber-200 shadow-[0_0_8px_rgba(212,175,55,1)]' : 'bg-gray-800 border-gray-600'}`}></div>
-                                                                    
-                                                                    <div className={`text-[10px] font-serif tracking-widest mb-1.5 ${isReached ? 'text-wuxia-gold' : 'text-gray-500'}`}>
-                                                                        {文案.stageFormat.replace('{level}', String(stage.重数))}
-                                                                    </div>
-                                                                    <div className={`text-sm font-serif leading-relaxed ${isReached ? 'text-gray-200' : 'text-gray-600'}`}>
-                                                                        {stage.描述}
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })
-                                                    }
+                                                                    {badge}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                    <div className="text-[11px] text-gray-300 leading-relaxed">
+                                                        {paramView.finalFormulaNote}
+                                                    </div>
                                                 </div>
                                             </div>
-                                        )}
 
-                                        {currentSkill.境界特效 && currentSkill.境界特效.length > 0 && (
-                                            <div>
-                                                <div className="flex items-center gap-2 mb-4 border-b border-purple-900/30 pb-2">
-                                                    <span className="w-1.5 h-1.5 rotate-45 bg-purple-500/70"></span>
-                                                    <div className="text-sm text-purple-400/90 font-serif tracking-widest font-bold">{文案.special}</div>
-                                                </div>
-                                                <div className="space-y-3">
-                                                    {currentSkill.境界特效.map((eff, i) => {
-                                                        const isUnlocked = currentSkill.当前重数 >= eff.解锁重数;
-                                                        return (
-                                                            <div
-                                                                key={`eff-k-${i}`}
-                                                                className={`flex gap-4 p-4 rounded-xl border transition-all duration-300 ${
-                                                                    isUnlocked
-                                                                        ? 'bg-gradient-to-br from-purple-900/20 to-black/40 border-purple-900/40 shadow-inner'
-                                                                        : 'bg-black/40 border-gray-800/50 opacity-40 grayscale'
-                                                                }`}
-                                                            >
-                                                                <div className={`shrink-0 w-16 flex flex-col items-center justify-center border-r pr-4 ${isUnlocked ? 'border-purple-900/50' : 'border-gray-800'}`}>
-                                                                    <div className={`text-2xl font-mono font-black ${isUnlocked ? 'text-purple-400 drop-shadow-[0_0_5px_rgba(168,85,247,0.5)]' : 'text-gray-600'}`}>{eff.解锁重数}</div>
-                                                                    <div className="text-[9px] font-serif uppercase tracking-widest text-gray-500 mt-1">{文案.unlockUnit}</div>
-                                                                </div>
-                                                                <div className={`text-sm font-serif leading-relaxed flex items-center ${isUnlocked ? 'text-purple-100' : 'text-gray-500'}`}>
-                                                                    {eff.描述}
-                                                                </div>
+                                            {/* 附加词条与额外六维被动修正（仅在存在时展示，已移除旧版重复层级总纲/大成感悟/法门圆满） */}
+                                            {((currentSkill.附带效果 && currentSkill.附带效果.length > 0) || (currentSkill.被动修正 && currentSkill.被动修正.length > 0)) && (
+                                                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 pt-2">
+                                                    {currentSkill.附带效果 && currentSkill.附带效果.length > 0 && (
+                                                        <div>
+                                                            <div className="flex items-center gap-2 mb-3 border-b border-cyan-900/30 pb-2">
+                                                                <span className="w-1 h-3 bg-cyan-600/70 rounded-full"></span>
+                                                                <div className="text-sm text-cyan-400/90 font-serif tracking-widest font-bold">{文案.effects}</div>
                                                             </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        )}
+                                                            <div className="space-y-3">
+                                                                {currentSkill.附带效果.map((eff, i) => (
+                                                                    <div key={`eff-${i}`} className="bg-gradient-to-r from-cyan-950/20 to-black border border-cyan-900/30 p-4 rounded-xl shadow-inner">
+                                                                        <div className="flex justify-between items-center mb-2">
+                                                                            <span className="text-cyan-300 font-serif font-bold text-base">{eff.名称}</span>
+                                                                            <span className="text-[10px] text-cyan-200/70 font-mono bg-cyan-950/50 border border-cyan-900/50 px-2 py-0.5 rounded">
+                                                                                触发机率: {eff.触发概率}
+                                                                            </span>
+                                                                        </div>
+                                                                        <div className="text-xs font-mono text-gray-300 flex flex-wrap gap-4">
+                                                                            <span>持续：{eff.持续时间}</span>
+                                                                            <span>间隔：{eff.生效间隔}</span>
+                                                                            <span>效果：{eff.数值参数 || 0}</span>
+                                                                        </div>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
 
-                                        {(currentSkill.大成方向 || currentSkill.圆满效果) && (
-                                            <div className="grid grid-cols-1 gap-4 pt-4">
-                                                {currentSkill.大成方向 && (
-                                                    <div className="bg-gradient-to-r from-amber-950/20 to-black border border-amber-900/30 rounded-xl p-4 shadow-inner relative overflow-hidden group hover:border-amber-900/50 transition-colors">
-                                                        <div className="absolute right-0 top-0 text-amber-500 opacity-5 text-6xl group-hover:opacity-10 transition-opacity font-serif transform translate-x-4 -translate-y-2 pointer-events-none">悟</div>
-                                                        <div className="flex items-center gap-2 mb-2">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500/50"></span>
-                                                            <div className="text-[10px] text-amber-500/70 font-serif tracking-widest uppercase font-bold">{文案.masteryDirection}</div>
+                                                    {currentSkill.被动修正 && currentSkill.被动修正.length > 0 && (
+                                                        <div>
+                                                            <div className="flex items-center gap-2 mb-3 border-b border-emerald-900/30 pb-2">
+                                                                <span className="w-1 h-3 bg-emerald-600/70 rounded-full"></span>
+                                                                <div className="text-sm text-emerald-400/90 font-serif tracking-widest font-bold">{文案.passive}</div>
+                                                            </div>
+                                                            <div className="bg-gradient-to-br from-black/40 to-black/80 border border-emerald-900/20 p-4 rounded-xl shadow-inner divide-y divide-emerald-900/20">
+                                                                {currentSkill.被动修正.map((mod, i) => (
+                                                                    <div
+                                                                        key={`mod-${i}`}
+                                                                        title={获取功法数值悬浮说明('被动修正', currentSkill, character, mod)}
+                                                                        className="flex justify-between items-center text-sm py-2 first:pt-0 last:pb-0 px-2 -mx-2 rounded cursor-help"
+                                                                    >
+                                                                        <span className="text-gray-300 font-serif flex items-center gap-2">
+                                                                            <span>{mod.属性名}</span>
+                                                                            <span className="text-[10px] text-emerald-500/70">(悬浮查看折算)</span>
+                                                                        </span>
+                                                                        <span className="text-emerald-400 font-mono font-bold bg-emerald-950/40 border border-emerald-900/30 px-2 py-0.5 rounded">
+                                                                            {mod.数值 > 0 ? '+' : ''}{mod.数值}{mod.类型 === '百分比' ? '%' : ''}
+                                                                        </span>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
                                                         </div>
-                                                        <div className="text-sm font-serif text-amber-100/90 leading-relaxed px-3 border-l-2 border-amber-900/40 italic">
-                                                            {currentSkill.大成方向}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                                {currentSkill.圆满效果 && (
-                                                    <div className="bg-gradient-to-r from-wuxia-gold/10 to-black border border-wuxia-gold/30 rounded-xl p-4 shadow-[0_0_15px_rgba(212,175,55,0.05)] relative overflow-hidden group hover:border-wuxia-gold/50 transition-colors">
-                                                        <div className="absolute right-0 top-0 text-wuxia-gold opacity-5 text-6xl group-hover:opacity-10 transition-opacity font-serif transform translate-x-4 -translate-y-2 pointer-events-none">极</div>
-                                                        <div className="flex items-center gap-2 mb-2">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-wuxia-gold/70 shadow-[0_0_5px_rgba(212,175,55,0.8)]"></span>
-                                                            <div className="text-[10px] text-wuxia-gold/80 font-serif tracking-widest uppercase font-bold">{文案.maxed}</div>
-                                                        </div>
-                                                        <div className="text-sm font-serif text-wuxia-gold/90 leading-relaxed px-3 border-l-2 border-wuxia-gold/40">
-                                                            {currentSkill.圆满效果}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })()}
                                 <div className="h-10"></div> {/* 底部留白 */}
                             </div>
                         ) : (

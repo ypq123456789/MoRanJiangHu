@@ -10,6 +10,8 @@ import {
     结算战术交锋结果,
     type ClashFighter,
     type ClashRoster,
+    type CombatantStanceProfile,
+    type StatReasonItem,
     type TeamClashSession,
     type TacticalMoveId
 } from '../../../engine/plugins/clashPlugin';
@@ -46,6 +48,119 @@ const TacticalClashModal: React.FC<Props> = (props) => {
     return <ClashPanel key={key} {...props} roster={roster} />;
 };
 
+const STAT_META: Record<'offense' | 'defense' | 'agility', {
+    short: string;
+    name: string;
+    badgeClass: string;
+    effect: string;
+    upgrade: string;
+}> = {
+    offense: {
+        short: '攻',
+        name: '攻势',
+        badgeClass: "border-red-500/40 bg-red-950/35 text-red-200 [html[data-theme='day']_&]:border-red-600/35 [html[data-theme='day']_&]:bg-red-50 [html[data-theme='day']_&]:text-red-800",
+        effect: '决定【强攻压招】与正面硬碰时的压制力基数；高出对手守御越多，打掉的架势越多。',
+        upgrade: '提升途径：突破修为境界、研习提升主修功法重数（每重+1，上限+6）、装备更高品质的主手武器。'
+    },
+    defense: {
+        short: '守',
+        name: '守御',
+        badgeClass: "border-sky-500/40 bg-sky-950/35 text-sky-200 [html[data-theme='day']_&]:border-sky-600/35 [html[data-theme='day']_&]:bg-sky-50 [html[data-theme='day']_&]:text-sky-800",
+        effect: '决定架势抗压韧性，减少被敌方强攻/反击打落的架势；同时增强【卸力借势】的反震威力。',
+        upgrade: '提升途径：提升境界与体魄根骨、穿戴护甲/外袍等防具、及时疗愈重伤部位（重伤会扣减守御）。'
+    },
+    agility: {
+        short: '敏',
+        name: '身法',
+        badgeClass: "border-emerald-500/40 bg-emerald-950/35 text-emerald-200 [html[data-theme='day']_&]:border-emerald-600/35 [html[data-theme='day']_&]:bg-emerald-50 [html[data-theme='day']_&]:text-emerald-800",
+        effect: '影响【虚晃寻隙】与【卸力借势】的输出差值，并直接决定【借势脱身】（敏+胜势）能否成功脱离战局。',
+        upgrade: '提升途径：提高角色基础敏捷（每5点+1敏）、佩戴副武器或暗器（+2敏）。'
+    }
+};
+
+const COMBAT_TERM_HINTS = {
+    posture: '架势（0%–100%）：双方站桩与防线稳固度。先降至 0% 的一方判负（切磋止步 / 生死溃败）；战后损耗的架势会按比例消耗精力。',
+    stamina: '气力（上限 3 点）：出招的内劲节奏。强攻耗 1 点、勾选催动绝学再耗 1 点；虚晃 0 消耗；卸力借势可回 1 点气力。',
+    momentum: '胜势（-4 至 +5）：临场势头优劣。招式克制或硬碰占优时 +1~+2，被克制或脱身受阻则 -1。每点胜势直接转化为出招压制力，并提高【借势脱身】成功率。',
+    pressure: '压制力：单拍压垮对手架势的综合威势 = 攻 + 胜势 + (催动绝学 +3) + (敌方破绽 +3)。克制时按与敌方守御的差额成倍削减对方架势。',
+    exposed: '破绽（+3 压制力）：你用【卸力借势】成功破解敌方【强攻压招】后逼出的破绽，下一拍出招自动获得 +3 压制力。'
+};
+
+const ClashHoverBadge: React.FC<{
+    label: React.ReactNode;
+    hint: string;
+    className?: string;
+}> = ({ label, hint, className = '' }) => (
+    <span className="group/clash-hint relative inline-flex items-center">
+        <span
+            tabIndex={0}
+            title={hint}
+            className={`cursor-help ${className}`}
+        >
+            {label}
+        </span>
+        <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+6px)] z-[9999] hidden w-60 max-w-[75vw] -translate-x-1/2 rounded-lg border border-wuxia-gold/40 bg-[#12100d]/95 p-2.5 text-left text-[11px] font-normal leading-5 text-amber-50 shadow-2xl backdrop-blur group-hover/clash-hint:block group-focus-within/clash-hint:block">
+            {hint}
+        </span>
+    </span>
+);
+
+const CombatantBreakdownCard: React.FC<{
+    profile: CombatantStanceProfile;
+    isPlayer: boolean;
+}> = ({ profile, isPlayer }) => {
+    const groups: Array<{ key: 'offense' | 'defense' | 'agility'; total: number; reasons: StatReasonItem[] }> = [
+        { key: 'offense', total: profile.offense, reasons: profile.offenseReasons },
+        { key: 'defense', total: profile.defense, reasons: profile.defenseReasons },
+        { key: 'agility', total: profile.agility, reasons: profile.agilityReasons }
+    ];
+
+    return (
+        <div className={`rounded-xl border ${isPlayer ? 'border-wuxia-gold/30' : 'border-cyan-500/30'} bg-black/40 p-3 space-y-2`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-xs font-bold ${isPlayer ? 'text-wuxia-gold' : 'text-wuxia-cyan'}`}>
+                    {profile.name}（{profile.realm}）
+                </span>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                    {groups.map((g) => {
+                        const meta = STAT_META[g.key];
+                        return (
+                            <ClashHoverBadge
+                                key={g.key}
+                                label={`${meta.short} ${g.total}`}
+                                hint={`${meta.name}：${g.total}｜${meta.effect} ${meta.upgrade}`}
+                                className={`px-1.5 py-0.5 rounded border font-semibold ${meta.badgeClass}`}
+                            />
+                        );
+                    })}
+                </div>
+            </div>
+            <div className="space-y-1.5">
+                {groups.map((g) => {
+                    const meta = STAT_META[g.key];
+                    return (
+                        <div key={g.key} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <ClashHoverBadge
+                                label={`${meta.short} ${g.total}`}
+                                hint={`${meta.effect} ${meta.upgrade}`}
+                                className={`shrink-0 px-1.5 py-0.5 rounded border font-bold ${meta.badgeClass}`}
+                            />
+                            {g.reasons.map((r, idx) => (
+                                <ClashHoverBadge
+                                    key={`${g.key}-${idx}`}
+                                    label={`${r.label} ${r.delta >= 0 ? `+${r.delta}` : r.delta}`}
+                                    hint={r.hint || `${meta.name}构成项：${r.label}`}
+                                    className={`px-2 py-0.5 rounded border ${r.delta >= 0 ? 'border-gray-700 bg-black/50 text-gray-300' : 'border-red-500/40 bg-red-950/30 text-red-300'}`}
+                                />
+                            ))}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
+
 const RosterLine = ({ label, fighters }: { label: string; fighters: ClashFighter[] }) => (
     <div aria-label={label} className="text-xs text-gray-300">
         <strong className="text-wuxia-gold">{label}</strong>　{fighters.length
@@ -72,6 +187,7 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
     const [confirmedLocationKey, setConfirmedLocationKey] = useState('');
     const [encounter, setEncounter] = useState(() => ({ roster, session: 创建阵营交锋会话(roster, '生死交锋') }));
     const [committedMsg, setCommittedMsg] = useState('');
+    const [showRules, setShowRules] = useState(false);
     const committed = useRef(false);
     const session = encounter.session;
     const setSession = (next: TeamClashSession | null) => setEncounter({ roster, session: next });
@@ -182,35 +298,45 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
                                     确认{targetNpc.姓名}在交手距离内
                                 </button>
                             )}
+                            {/* Rules & Victory Guide */}
+                            <div className="rounded-xl border border-wuxia-gold/25 bg-black/35 px-3 py-2 text-xs text-gray-300 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold text-wuxia-gold">交锋法则</span>
+                                        <span className="text-[11px] text-gray-400">
+                                            强攻压招克虚晃 · 虚晃寻隙克卸力 · 卸力借势克强攻｜先把对手架势压到 0% 即胜（或攒胜势+身法脱身）
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRules((prev) => !prev)}
+                                        className="shrink-0 rounded border border-wuxia-gold/35 bg-wuxia-gold/10 px-2 py-0.5 text-[11px] text-wuxia-gold hover:bg-wuxia-gold/20"
+                                    >
+                                        {showRules ? '收起机制详解' : '查看机制详解'}
+                                    </button>
+                                </div>
+                                {showRules && (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 border-t border-gray-800/80 pt-2 text-[11px] leading-5 text-gray-300">
+                                        <div>
+                                            <div className="font-semibold text-amber-300">怎么操作与获胜</div>
+                                            <div>1. 观察红框「对手动作征兆」，预判对方下一拍意图；</div>
+                                            <div>2. 选出克制招式（如对方蓄势强攻，便用【卸力借势】破招回气）；</div>
+                                            <div>3. 将对方架势压至 0% 即胜出；战斗结束后点击「结算体力并写入主剧情」落账。</div>
+                                        </div>
+                                        <div>
+                                            <div className="font-semibold text-cyan-300">气力、胜势与压制力</div>
+                                            <div>· <strong>气力（上限3）</strong>：强攻耗1，催动绝学再耗1；卸力回1；虚晃不耗气；</div>
+                                            <div>· <strong>胜势（-4~+5）</strong>：克制/占优+1~2，被克-1；每点直接加进出招压制力并助脱身；</div>
+                                            <div>· <strong>压制力</strong> = 攻 + 胜势 + 绝学(+3) + 对手破绽(+3)，差额决定削减多少架势。</div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
                             {/* Transparent Breakdown */}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                <div className="rounded-xl border border-wuxia-gold/30 bg-black/40 p-3 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-bold text-wuxia-gold">{playerProfile.name}（{playerProfile.realm}）</span>
-                                        <span className="text-xs text-amber-200">攻 {playerProfile.offense} / 守 {playerProfile.defense} / 敏 {playerProfile.agility}</span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                        {[...playerProfile.offenseReasons, ...playerProfile.defenseReasons, ...playerProfile.agilityReasons].map((r, idx) => (
-                                            <span key={`pr-${idx}`} className={`px-2 py-0.5 rounded border ${r.delta >= 0 ? 'border-gray-700 bg-black/50 text-gray-300' : 'border-red-500/40 bg-red-950/30 text-red-300'}`}>
-                                                {r.label} {r.delta >= 0 ? `+${r.delta}` : r.delta}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="rounded-xl border border-cyan-500/30 bg-black/40 p-3 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-bold text-wuxia-cyan">{enemyProfile.name}（{enemyProfile.realm}）</span>
-                                        <span className="text-xs text-cyan-200">攻 {enemyProfile.offense} / 守 {enemyProfile.defense} / 敏 {enemyProfile.agility}</span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                        {[...enemyProfile.offenseReasons, ...enemyProfile.defenseReasons, ...enemyProfile.agilityReasons].map((r, idx) => (
-                                            <span key={`er-${idx}`} className="px-2 py-0.5 rounded border border-gray-700 bg-black/50 text-gray-300">
-                                                {r.label} +{r.delta}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </div>
+                                <CombatantBreakdownCard profile={playerProfile} isPlayer />
+                                <CombatantBreakdownCard profile={enemyProfile} isPlayer={false} />
                             </div>
 
                             {/* Actionable Upgrade Guidance */}
@@ -227,9 +353,25 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
                             <div className="rounded-xl border border-gray-800 bg-black/45 p-3 space-y-3">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                     <div>
-                                        <div className="flex justify-between mb-1">
-                                            <span className="text-amber-200">{playerProfile.name} 架势：{session.playerPosture}%</span>
-                                            <span className="text-gray-400">气力：{session.playerStamina}/{playerProfile.maxStamina} · 胜势 {session.momentum >= 0 ? `+${session.momentum}` : session.momentum}</span>
+                                        <div className="flex justify-between mb-1 gap-2">
+                                            <ClashHoverBadge
+                                                label={`${playerProfile.name} 架势：${session.playerPosture}%`}
+                                                hint={COMBAT_TERM_HINTS.posture}
+                                                className="text-amber-200 underline decoration-dotted decoration-amber-400/50 underline-offset-2"
+                                            />
+                                            <span className="flex items-center gap-1.5 text-gray-400">
+                                                <ClashHoverBadge
+                                                    label={`气力：${session.playerStamina}/${playerProfile.maxStamina}`}
+                                                    hint={COMBAT_TERM_HINTS.stamina}
+                                                    className="underline decoration-dotted decoration-gray-500 underline-offset-2"
+                                                />
+                                                <span>·</span>
+                                                <ClashHoverBadge
+                                                    label={`胜势 ${session.momentum >= 0 ? `+${session.momentum}` : session.momentum}`}
+                                                    hint={COMBAT_TERM_HINTS.momentum}
+                                                    className="underline decoration-dotted decoration-gray-500 underline-offset-2"
+                                                />
+                                            </span>
                                         </div>
                                         <div className="h-2.5 rounded-full bg-gray-800 overflow-hidden">
                                             <div className="h-full bg-wuxia-gold transition-all" style={{ width: `${session.playerPosture}%` }} />
@@ -237,8 +379,20 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
                                     </div>
                                     <div>
                                         <div className="flex justify-between mb-1">
-                                            <span className="text-cyan-200">{session.targetName} 架势：{session.enemyPosture}%</span>
-                                            <span className="text-red-300">{session.enemyExposed ? '【破绽已露 +3】' : `第 ${session.beat} 拍`}</span>
+                                            <ClashHoverBadge
+                                                label={`${session.targetName} 架势：${session.enemyPosture}%`}
+                                                hint={COMBAT_TERM_HINTS.posture}
+                                                className="text-cyan-200 underline decoration-dotted decoration-cyan-400/50 underline-offset-2"
+                                            />
+                                            {session.enemyExposed ? (
+                                                <ClashHoverBadge
+                                                    label="【破绽已露 +3】"
+                                                    hint={COMBAT_TERM_HINTS.exposed}
+                                                    className="text-red-300 font-bold"
+                                                />
+                                            ) : (
+                                                <span className="text-red-300">{`第 ${session.beat} 拍`}</span>
+                                            )}
                                         </div>
                                         <div className="h-2.5 rounded-full bg-gray-800 overflow-hidden">
                                             <div className="h-full bg-cyan-400 transition-all" style={{ width: `${session.enemyPosture}%` }} />
@@ -253,15 +407,22 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
                                         </div>
 
                                         {playerProfile.signatureArtName && (
-                                            <label className="flex items-center gap-2 text-xs text-wuxia-gold cursor-pointer select-none">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={useSignature}
-                                                    disabled={session.playerStamina < 1}
-                                                    onChange={(e) => setUseSignature(e.target.checked)}
+                                            <div className="flex flex-wrap items-center gap-2 text-xs text-wuxia-gold">
+                                                <label className="flex items-center gap-2 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={useSignature}
+                                                        disabled={session.playerStamina < 1}
+                                                        onChange={(e) => setUseSignature(e.target.checked)}
+                                                    />
+                                                    催动绝学《{playerProfile.signatureArtName}》（多耗 1 气力，本拍 +3 压制力）
+                                                </label>
+                                                <ClashHoverBadge
+                                                    label="[压制力说明]"
+                                                    hint={COMBAT_TERM_HINTS.pressure}
+                                                    className="text-[11px] text-amber-300/80 underline decoration-dotted underline-offset-2"
                                                 />
-                                                催动绝学《{playerProfile.signatureArtName}》（多耗 1 气力，本拍 +3 压制力）
-                                            </label>
+                                            </div>
                                         )}
 
                                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">

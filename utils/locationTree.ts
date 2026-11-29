@@ -26,6 +26,8 @@ export interface 地点树结构 {
     面包屑: 地点树节点[];
     待补录房间?: 地点树节点;
     已定位场所?: 地点树节点;
+    /** 环境里最深的一级地点是否在地图树里定位成功；false 表示地图尚未收录当前位置，面包屑只是回退结果。 */
+    当前位置已在地图定位?: boolean;
 }
 
 const 取文本 = (v: unknown, fallback = ''): string => {
@@ -34,6 +36,29 @@ const 取文本 = (v: unknown, fallback = ''): string => {
 };
 
 const 归一化地图文本 = (value: unknown): string => String(value || '').trim().replace(/\s+/g, '').toLowerCase();
+
+/** 依次剥离名称开头粘连的已知上级祖先地名（如在「破瓦巷」下将「破瓦巷杨家旧屋正堂」还原为「杨家旧屋正堂」）。 */
+export const 剥离祖先地名前缀 = (rawName: string, ancestorNames: string[]): string => {
+    let cur = 取文本(rawName);
+    if (!cur || !ancestorNames.length) return cur;
+    const sortedAncestors = [...new Set(ancestorNames.map(a => 取文本(a)).filter(Boolean))]
+        .sort((a, b) => b.length - a.length);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const anc of sortedAncestors) {
+            if (cur.length > anc.length && cur.startsWith(anc)) {
+                const rest = cur.slice(anc.length).replace(/^[\s\-—>＞／/·•|｜,，、:：]+/u, '').trim();
+                if (rest) {
+                    cur = rest;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    return cur;
+};
 
 /** 位置可以只写地名，也可省略路径中的层级；有明确写出的地名必须按顺序位于同一分支。 */
 export const 地点路径匹配分支 = (raw: string, branchNames: string[]): boolean => {
@@ -167,6 +192,45 @@ export const 构建地点树 = (
         if (parent && parent !== node) parent.子节点.push(node);
     }
 
+    const collectAncestorNames = (target: 地点树节点 | null | undefined): string[] => {
+        const names: string[] = [];
+        const seen = new Set<string>();
+        let cursor = target || undefined;
+        while (cursor && !seen.has(cursor.ID)) {
+            seen.add(cursor.ID);
+            names.unshift(cursor.名称);
+            cursor = cursor.父级ID ? 节点映射.get(cursor.父级ID) : undefined;
+        }
+        return names;
+    };
+
+    // 自愈清洗：同一场所下若既有真房间「杨家旧屋正堂」，又有粘连了上级前缀的补录房间「破瓦巷杨家旧屋正堂」，自动合并归真以恢复描述与连通通路
+    for (const venue of [...节点映射.values()]) {
+        if (venue.层级 !== '区地点' || venue.子节点.length < 2) continue;
+        const ancNames = collectAncestorNames(venue);
+        const childSnapshot = [...venue.子节点];
+        for (const child of childSnapshot) {
+            if (child.层级 !== '子地点' || !节点映射.has(child.ID)) continue;
+            const stripped = 剥离祖先地名前缀(child.名称, ancNames);
+            if (!stripped || 归一化地图文本(stripped) === 归一化地图文本(child.名称)) continue;
+            const keeper = venue.子节点.find(
+                other => other.ID !== child.ID && other.层级 === '子地点' && 归一化地图文本(other.名称) === 归一化地图文本(stripped)
+            );
+            if (!keeper) continue;
+            合并地点资料(keeper, child);
+            合并ID.set(child.ID, keeper.ID);
+            节点映射.delete(child.ID);
+            venue.子节点 = venue.子节点.filter(c => c.ID !== child.ID);
+            const idxInNodes = nodes.findIndex(n => n.ID === child.ID);
+            if (idxInNodes >= 0) nodes.splice(idxInNodes, 1);
+        }
+        for (const room of venue.子节点) {
+            if (room.连通房间?.length) {
+                room.连通房间 = [...new Set(room.连通房间.map(ref => 合并ID.get(ref) || 剥离祖先地名前缀(ref, ancNames) || ref))];
+            }
+        }
+    }
+
     // 第五步：找根节点
     let rootNodes = nodes.filter(n => !n.父级ID || !节点映射.has(n.父级ID))
         .sort((a, b) => (层级优先级[a.层级] ?? 5) - (层级优先级[b.层级] ?? 5));
@@ -180,16 +244,35 @@ export const 构建地点树 = (
     let currentNode: 地点树节点 | null = null;
     let 待补录房间: 地点树节点 | undefined;
     let 已定位场所: 地点树节点 | undefined;
+    // 环境里最深的一级是否在地图树里定位成功；没定位到说明地图尚未收录当前位置（例如刚进入新场景）。
+    let 当前位置已在地图定位 = false;
+    // 环境字段与地图层级的对应关系，仅用于同名候选多于一个时收窄
+    const 环境字段对应层级: Record<'大地点' | '中地点' | '小地点' | '具体地点', string[]> = {
+        大地点: ['寰宇', '大地点'],
+        中地点: ['中地点'],
+        小地点: ['小地点'],
+        具体地点: ['区地点', '子区域', '子地点']
+    };
     if (env) {
         const named = (name: string) => nodes.filter(n => 归一化地图文本(n.名称) === 归一化地图文本(name));
-        for (const field of ['大地点', '中地点', '小地点', '具体地点'] as const) {
+        const envFieldNames = ['大地点', '中地点', '小地点', '具体地点'] as const;
+        const deepestField = [...envFieldNames].reverse().find(field => 取文本(env[field]));
+        // 已明确写出的上级地点在地图里找不到时记为「祖先断链」：之后的深层地点不能再靠全局同名匹配
+        // 认定为定位成功，否则会跳到地图的另一条支系、显示错误的面包屑。
+        let 祖先断链 = false;
+        for (const field of envFieldNames) {
             const raw = 取文本(env[field]);
             if (!raw) continue;
             const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean);
+            // 复合路径必须整段走完：只有「最后一个路径段」也成功推进，才算地图收录了当前位置。
+            // 只匹配到前缀（如 具体地点「青溪镇/未收录房间」里的青溪镇）不算，否则顶栏会显示半截地图路径。
+            let 末段已定位 = false;
+            const nodeBeforeField = currentNode;
             for (const [index, name] of parts.entries()) {
+                const isLastPart = index === parts.length - 1;
                 const parent: 地点树节点 | null = currentNode;
-                const matches = named(name);
-                const local = parent ? matches.filter(n => {
+                const isDescendantOfParent = (n: 地点树节点) => {
+                    if (!parent) return true;
                     let node: 地点树节点 | undefined = n;
                     const seen = new Set<string>();
                     while (node && !seen.has(node.ID)) {
@@ -198,21 +281,42 @@ export const 构建地点树 = (
                         node = 节点映射.get(node.父级ID);
                     }
                     return false;
-                }) : matches;
+                };
+                const matches = named(name);
+                let local = parent ? matches.filter(isDescendantOfParent) : (祖先断链 ? [] : matches);
+                const ancNames = parent ? collectAncestorNames(parent) : [];
+                const strippedName = ancNames.length ? 剥离祖先地名前缀(name, ancNames) : name;
+                if (local.length === 0 && strippedName && strippedName !== name) {
+                    const strippedMatches = named(strippedName);
+                    local = parent ? strippedMatches.filter(isDescendantOfParent) : (祖先断链 ? [] : strippedMatches);
+                }
+                // 同名候选多于一个时先按环境字段对应的地图层级收窄：
+                // 小地点「听雨楼」下面还有一个同名房间「听雨楼」，不收窄会判成歧义而断链
+                if (local.length > 1) {
+                    const byLayer = local.filter((n) => 环境字段对应层级[field]?.includes(n.层级));
+                    if (byLayer.length === 1) local = byLayer;
+                }
                 if (local.length === 1) {
                     currentNode = local[0];
+                    if (isLastPart) 末段已定位 = true;
                 } else if (parent?.层级 === '区地点' && field === '具体地点') {
-                    if (local.length || index !== parts.length - 1 || /^(未知|无|不明|未指定|待定)$/u.test(name)) break;
+                    const cleanRoomName = strippedName || name;
+                    if (local.length || index !== parts.length - 1 || /^(未知|无|不明|未指定|待定)$/u.test(cleanRoomName)) break;
+                    if (归一化地图文本(cleanRoomName) === 归一化地图文本(parent.名称)) break;
                     // 只补环境明确给出的「已知场所 > 具体地点」。不猜测玩家进了同建筑的哪一间房。
                     const room: 地点树节点 = {
-                        ID: `room:${JSON.stringify([parent.ID, name])}`, 名称: name,
+                        ID: `room:${JSON.stringify([parent.ID, cleanRoomName])}`, 名称: cleanRoomName,
                         层级: '子地点', 父级ID: parent.ID, 描述: '', 子节点: []
                     };
                     parent.子节点.push(room);
                     节点映射.set(room.ID, room);
                     currentNode = 待补录房间 = room;
+                    末段已定位 = true;
                 }
             }
+            if (field === deepestField) 当前位置已在地图定位 = 末段已定位;
+            // 该字段非空却没能推进定位：上级地点在地图里缺失，此后深层同名匹配不再可信
+            if (currentNode === nodeBeforeField) 祖先断链 = true;
         }
     }
     // 仅在同场队友明确记录了同一房间且其余位置证据也在这条分支上时细化。
@@ -236,6 +340,7 @@ export const 构建地点树 = (
         if (rooms.length === 1) {
             已定位场所 = currentNode;
             currentNode = rooms[0];
+            当前位置已在地图定位 = true;
         }
     }
     if (!currentNode) currentNode = root;
@@ -250,7 +355,7 @@ export const 构建地点树 = (
         cursor = cursor.父级ID && 节点映射.has(cursor.父级ID) ? 节点映射.get(cursor.父级ID) || null : null;
     }
 
-    return { 根节点: root, 当前节点: currentNode, 节点映射, 面包屑, 待补录房间, 已定位场所 };
+    return { 根节点: root, 当前节点: currentNode, 节点映射, 面包屑, 待补录房间, 已定位场所, 当前位置已在地图定位 };
 };
 
 type 同场位置证据 = { 是否在场?: boolean; 是否队友?: boolean; 位置路径?: unknown; 当前位置?: unknown; 当前地点?: unknown; 具体地点?: unknown };
@@ -323,4 +428,77 @@ export const 获取兄弟节点 = (node: 地点树节点 | null, tree: 地点树
     if (!node) return [];
     if (node.父级ID && tree.节点映射.has(node.父级ID)) return tree.节点映射.get(node.父级ID)!.子节点;
     return tree.根节点 ? [tree.根节点] : [];
+};
+
+export interface 标准地点面包屑项 {
+    id?: string;
+    name: string;
+    layer?: 地点层级类型;
+}
+
+/**
+ * 统一解析当前地点的标准层级链：
+ * 1. 当世界地图层级存在时，直接采用地图树的真实六层面包屑（界域 › 大陆 › 地域 › 城镇 › 场所 › 房间），与地图 100% 同步；
+ * 2. 当仅有 env 四字段时，自动拆解其中混写的 '/' / '>' 多级路径、去重倒挂重复项并剥离粘连前缀。
+ */
+export const 解析标准地点层级链 = (
+    world?: 世界数据结构 | null,
+    env?: 环境信息结构 | null,
+    socialList: readonly 同场位置证据[] = []
+): 标准地点面包屑项[] => {
+    if (Array.isArray(world?.地图层级) && world!.地图层级.length > 0) {
+        const tree = 构建地点树(world, env, socialList);
+        // 地图树定位不到当前位置（例如刚进入新场景、地图更新尚未落盘）时，构建地点树会退回根节点或半截路径；
+        // 此时面包屑不是玩家实际所在地，必须继续回退到环境地点路径，避免顶栏显示成整个世界。
+        if (tree.当前位置已在地图定位 && tree.面包屑.length > 0) {
+            return tree.面包屑.map((n) => ({
+                id: n.ID,
+                name: n.名称,
+                layer: n.层级
+            }));
+        }
+    }
+
+    const rawFields = [env?.大地点, env?.中地点, env?.小地点, env?.具体地点]
+        .map((part) => (typeof part === 'string' ? part.trim() : ''))
+        .filter(Boolean);
+    if (rawFields.length === 0) {
+        return [{ name: '未知地点' }];
+    }
+
+    const hasCompositeSep = rawFields.some((f) => /[>＞／/\\|｜]+/u.test(f));
+    if (hasCompositeSep) {
+        const tokens: string[] = [];
+        for (const f of rawFields) {
+            for (const sub of f.split(/[>＞／/\\|｜]+/u).map((s) => s.trim()).filter(Boolean)) {
+                tokens.push(sub);
+            }
+        }
+        const deduped: string[] = [];
+        const seen = new Set<string>();
+        for (let i = 0; i < tokens.length; i++) {
+            const cur = i === tokens.length - 1 && deduped.length > 0
+                ? (剥离祖先地名前缀(tokens[i], deduped) || tokens[i])
+                : tokens[i];
+            const key = 归一化地图文本(cur);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            deduped.push(cur);
+        }
+        return (deduped.length > 0 ? deduped : ['未知地点']).map((name) => ({ name }));
+    }
+
+    // 标准无复合斜杠的四段环境：仅剥离末级与小地点的粘连前缀，并仅折叠相邻重复以保留合法同名末级
+    const rawSmall = typeof env?.小地点 === 'string' ? env.小地点.trim() : '';
+    const rawSpecific = typeof env?.具体地点 === 'string' ? env.具体地点.trim() : '';
+    let normalizedSpecific = rawSpecific;
+    if (rawSmall && rawSpecific.startsWith(rawSmall)) {
+        const stripped = rawSpecific.slice(rawSmall.length).replace(/^[\s\-—>·/|，,、。:：]+/u, '').trim();
+        if (stripped) normalizedSpecific = stripped;
+    }
+    const segments = [env?.大地点, env?.中地点, rawSmall, normalizedSpecific]
+        .map((part) => (typeof part === 'string' ? part.trim() : ''))
+        .filter(Boolean);
+    const dedupedSegments = segments.filter((part, idx) => idx === 0 || part !== segments[idx - 1]);
+    return (dedupedSegments.length > 0 ? dedupedSegments : ['未知地点']).map((name) => ({ name }));
 };

@@ -19,7 +19,7 @@ import { 变更角色货币BaseAmount, 获取货币显示模式, 计算角色货
 import { 推断单位仙侠 } from '../../utils/realmDisplay';
 import { 同步角色储物负重上限 } from '../../utils/storageCarry';
 import type { StoryV2Config, StoryV2EngineState } from '../../engine/storyV2/types';
-import { 规范化角色物品容器映射, 规范化社交列表 } from './stateTransforms';
+import { 推断物品默认类型与描述, 规范化角色物品容器映射, 规范化社交列表 } from './stateTransforms';
 import { 获取主剧情接口配置, 获取剧情回忆接口配置, 获取文章优化接口配置, 获取变量计算接口配置, 获取世界演变接口配置, 获取规划分析接口配置, 获取地图自动更新接口配置, 接口配置是否可用, 变量校准功能已启用 as 变量生成功能已启用, 省次数模式已启用, 获取省次数模式接口配置 } from '../../utils/apiConfig';
 import { 构建省次数附加输出协议, 提取省次数分节, 过滤省次数流式草稿, type 省次数环节 } from '../../utils/singleCallMode';
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
@@ -126,7 +126,8 @@ const 合并导演角色变更 = (params: {
             } else if (tpl && typeof tpl === 'object') {
                 mergedItems.push({ ...JSON.parse(JSON.stringify(tpl)), 数量: diff, 堆叠数量: diff });
             } else {
-                mergedItems.push({ 名称: name, 类型: '剧情物品', 数量: diff, 堆叠数量: diff });
+                const { 类型, 描述 } = 推断物品默认类型与描述(name);
+                mergedItems.push({ 名称: name, 类型, 描述, 数量: diff, 堆叠数量: diff });
             }
         } else if (diff < 0) {
             let toRemove = Math.abs(diff);

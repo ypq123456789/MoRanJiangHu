@@ -17,13 +17,14 @@ import { 规范化消耗品使用效果 } from '../../utils/itemEffects';
 import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
-import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
-import { 计算功法数值明细, 规范化功法装配 } from '../../utils/cultivationSystem';
+import { 获取题材模式配置, 题材是否仙侠 } from '../../utils/topicModeProfiles';
+import { 计算功法数值明细, 规范化功法装配, 纠正功法标准类型, 规范化功法境界要求 } from '../../utils/cultivationSystem';
 import { 是否储物扩容物品, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
 import { 补齐自动丹药预设, 古风丹药预设名称集合, 生存补给预设名称集合 } from '../../utils/autoConsumables';
 import type { ModeRuntimeProfile, 题材模式类型, ExpandedCurrencySystem } from '../../models/system';
+import type { 功法类型 } from '../../models/kungfu';
 import { 获取展开货币系统 } from '../../utils/apiConfig';
 import { 获取境界配置, 规范化境界显示文本 as 规范化境界显示文本共享, 获取境界层级, 获取境界名称列表 } from '../../utils/realmConfig';
 import { 确保角色金钱BaseAmount, 规范化角色金钱, 题材货币字段别名, 底层总值转角色金钱, 计算角色货币底层总值 } from '../../utils/currencyDisplay';
@@ -921,6 +922,53 @@ const 装备简述 = (名称: string, 类型: string): string => {
     return '一件随身装备。';
 };
 
+export const 推断物品默认类型与描述 = (
+    name: string,
+    rawType?: string,
+    rawDesc?: string
+): { 类型: string; 描述: string } => {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanType = typeof rawType === 'string' ? rawType.trim() : '';
+    const cleanDesc = typeof rawDesc === 'string' ? rawDesc.trim() : '';
+
+    let 类型 = cleanType;
+    if (!类型 || 类型 === '剧情物品') {
+        // 明确的类别词优先于单字药名词根：「炼丹秘籍」是秘籍不是丹药，「清心散」才是消耗品
+        if (/(秘籍|残卷|功法|剑谱|刀法|心法|要诀|图谱|诀)/u.test(cleanName)) {
+            类型 = '秘籍';
+        } else if (/(丹|散|药|丸|膏|饮|酒|符)/u.test(cleanName)) {
+            类型 = '消耗品';
+        } else if (/(剑|刀|枪|戟|弓|扇)/u.test(cleanName)) {
+            // 必须落到具体类别：装备详情与背包筛选都只认 武器 / 防具 / 饰品，泛化的「装备」两头都不显示数值。
+            类型 = '武器';
+        } else if (/(衫|衣|甲|袍|靴|鞋|冠)/u.test(cleanName)) {
+            类型 = '防具';
+        } else if (/(佩|戒|镯)/u.test(cleanName)) {
+            类型 = '饰品';
+        } else {
+            类型 = '杂物';
+        }
+    }
+
+    let 描述 = cleanDesc;
+    if (!描述 || 描述 === '剧情获取') {
+        if (/灵石/u.test(cleanName)) {
+            描述 = '蕴含天地灵气的修行灵石，可用于吐纳修炼或坊市交易。';
+        } else if (类型 === '秘籍') {
+            // 描述与推断类型保持一致：写成药散描述会被 itemEffects 补出回血效果
+            描述 = '记载一门修习法门的秘本，需静心研读方可领悟。';
+        } else if (/(铜钱|银两|碎银|元宝)/u.test(cleanName)) {
+            描述 = '坊市间通行的凡俗钱币，可用来购置日常所需。';
+        } else if (/(清心|止血|伤药|金疮|活血|丹|散|药|丸)/u.test(cleanName)) {
+            描述 = '随身备用的疗伤调息药散，关键时刻可解燃眉之急。';
+        } else {
+            描述 = '随身所得之物，尚待细察其用。';
+        }
+    }
+
+    return { 类型, 描述 };
+};
+
 const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
     if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
     const item = { ...rawItem } as any;
@@ -942,7 +990,13 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
         item.描述 = 描述;
     }
     if (item.待补装备引用 && item.描述 !== 装备简述(item.名称, item.类型)) delete item.待补装备引用;
-    item.类型 = 取首个有效文本片段(item?.类型, '杂物');
+    // 类型缺失时先留空，交给 推断物品默认类型与描述 按名称推断（铁剑 → 武器）；直接填「杂物」会让名称推断永远不触发
+    const rawItemType = 取首个有效文本片段(item?.类型, '');
+    const inferredDefaults = 推断物品默认类型与描述(item.名称, rawItemType, item.描述);
+    item.类型 = inferredDefaults.类型;
+    if (!item.描述 || item.描述 === '剧情获取') {
+        item.描述 = inferredDefaults.描述;
+    }
     item.品质 = 取首个有效文本片段(item?.品质, '凡品');
     item.重量 = 规范化物品重量(item);
     item.堆叠数量 = Math.max(1, 规范化整数(item?.堆叠数量, 1));
@@ -1082,6 +1136,37 @@ const 功法品质预算: Record<string, {
 
 const 功法品质列表 = Object.keys(功法品质预算);
 const 功法类型列表 = (): string[] => 当前题材默认值().kungfuTypes;
+
+/**
+ * 题材专属能力类型（西幻「魔法」、现代「医疗」等）在当前题材列表里时原样返回，否则返回 undefined 交给武学纠正。
+ * 「被动」在所有题材列表里都有，但旧档也把它当所有功法的泛称（道基被动），不按专属类型放行，交给名称推断。
+ */
+export const 取题材专属功法类型 = (
+    rawType: unknown,
+    options?: { 题材?: 题材模式类型; runtimeProfile?: ModeRuntimeProfile | null }
+): 功法类型 | undefined => {
+    const rawTypeText = 规范化文本(rawType);
+    if (!rawTypeText || rawTypeText === '被动') return undefined;
+    const allowedTypes = options?.题材
+        ? 合并运行时覆写(题材组默认定制(options.题材), options.runtimeProfile ?? null).kungfuTypes
+        : 功法类型列表();
+    // 题材能力列表（西幻「魔法」等）本身就是运行时认可的功法类型，这里只是 TS 声明还停在武学十类
+    return allowedTypes.includes(rawTypeText) ? (rawTypeText as 功法类型) : undefined;
+};
+
+/**
+ * 功法类型的统一收口（存档规范化与两个功法面板必须同一口径，否则面板会把「魔法」显示成「外功」）：
+ * 题材专属类型原样保留；其余按武学规则纠正。面板有可见的题材 prop 时必须传入：它不一定等于全局题材。
+ */
+export const 收口功法类型 = (
+    name: string,
+    rawType: unknown,
+    options?: { 题材?: 题材模式类型; runtimeProfile?: ModeRuntimeProfile | null; 按仙侠纠正?: boolean }
+): string => {
+    const rawTypeText = 规范化文本(rawType);
+    return 取题材专属功法类型(rawTypeText, options)
+        ?? 纠正功法标准类型(规范化文本(name, '未命名功法'), rawTypeText || '被动', options?.按仙侠纠正);
+};
 const 功法消耗类型列表 = (): string[] => 当前题材默认值().resourceTypes;
 const 功法伤害类型列表 = ['物理', '内功', '真实', '混合'];
 const 功法目标类型列表 = ['单体', '全体', '扇形', '自身', '随机'];
@@ -1092,7 +1177,7 @@ const 规范化功法枚举 = (value: unknown, allowed: string[], fallback: stri
 };
 
 const 功法偏被动 = (类型: string): boolean => {
-    const 被动类 = ['内功', '轻功', '被动', '阵诀', '遁法', '战术', '驾驶', '工程', '医疗', '侦查', '生存', '社交', '潜入', '强化', '召唤', '炼金', '血统'];
+    const 被动类 = ['内功', '轻功', '被动', '法诀', '阵诀', '遁法', '战术', '驾驶', '工程', '医疗', '侦查', '生存', '社交', '潜入', '强化', '召唤', '炼金', '血统'];
     return 被动类.includes(类型);
 };
 
@@ -1252,7 +1337,9 @@ const 标准化功法列表 = (raw: any): any[] => {
             const item = { ...source } as any;
             const 名称 = 规范化文本(item?.名称, `未命名功法${index + 1}`) || `未命名功法${index + 1}`;
             const 品质 = 规范化功法枚举(item?.品质, 功法品质列表, '凡品');
-            const 类型 = 规范化功法枚举(item?.类型, 功法类型列表(), '被动');
+            const rawTypeText = 规范化文本(item?.类型);
+            // 与功法面板同一口径（收口功法类型）：题材专属类型原样保留，「被动」等泛称按名称推断
+            const 类型: string = 收口功法类型(名称, rawTypeText);
             const budget = 功法品质预算[品质] || 功法品质预算.凡品;
             const passiveLike = 功法偏被动(类型);
             const 最高重数 = Math.max(1, 规范化整数(item?.最高重数, budget.最高重数), budget.最高重数);
@@ -1305,7 +1392,8 @@ const 标准化功法列表 = (raw: any): any[] => {
                 : 构建功法重数描述(名称, 品质, 类型, 最高重数);
             const 数值参考 = 计算功法数值明细({
                 名称,
-                类型,
+                // 传给数值计算的结构体只认武学类型；题材专属类型（魔法 / 医疗等）按「非武学」走通用数值口径
+                类型: 类型 as any,
                 品质,
                 当前重数: 最高重数,
                 最高重数,
@@ -1336,7 +1424,14 @@ const 标准化功法列表 = (raw: any): any[] => {
                 当前熟练度: Math.max(0, 规范化整数(item?.当前熟练度, 0)),
                 升级经验: Math.max(budget.升级经验, 规范化整数(item?.升级经验, budget.升级经验)),
                 突破条件: 规范化文本(item?.突破条件, `需将${名称}修至当前重数圆融（熟练度满 ${budget.升级经验}），方可突破至下一重。`),
-                境界限制: 规范化文本(item?.境界限制, '无明确境界限制'),
+                境界限制: 规范化功法境界要求(
+                    规范化文本(item?.境界限制),
+                    品质,
+                    // 来源 / 境界 / 消耗类型都没给线索时按当前题材取默认表，否则仙侠开局会写出武侠的「三流境界」
+                    类型 === '法诀' || 类型 === '术法' || 类型 === '神通' || 类型 === '遁法'
+                        || 题材是否仙侠(_当前题材模式)
+                        || /灵|仙|真宫|剑宗|引气|炼气|筑基|金丹/u.test(`${名称} ${item?.来源 || ''} ${item?.境界限制 || ''} ${item?.消耗类型 || ''}`)
+                ),
                 大成方向: 规范化文本(item?.大成方向, 数值参考.大成加成描述),
                 圆满效果: 规范化文本(item?.圆满效果, 数值参考.圆满特效描述),
                 武器限制: Array.isArray(item?.武器限制) ? item.武器限制.map((value: any) => 规范化文本(value)).filter(Boolean) : [],

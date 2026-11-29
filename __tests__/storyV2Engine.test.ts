@@ -119,7 +119,8 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
             宏观分幕大纲: Array.from({ length: 4 }, (_, i) => ({ 标题: `卷${i}` })),
             伏笔台账: Array.from({ length: 6 }, (_, i) => ({ 表面载体: `旧盐票${i}` }))
         };
-        return { world, nodes, bible };
+        const era = { 纪年名: '天启历', 年号: '天启', 开局年份: 327 };
+        return { world, nodes, bible, era };
     };
     const makeRequest = (worldConfig: { factionCount?: number; difficulty?: string } = {}) => 生成世界与导演圣经V2({
         worldConfig: { worldName: '九州', ...worldConfig }, charData: { 姓名: '渡客' } as any,
@@ -127,9 +128,9 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
     });
 
     it('给导演提供建档门派与职位，世界和成员档案沿用同一组织', async () => {
-        const { world, nodes, bible } = worldFixture();
+        const { world, nodes, bible, era } = worldFixture();
         const requests = vi.mocked(chatClient.请求模型文本).mockResolvedValue(
-            '<世界观>' + world + '</世界观><世界基底>' + JSON.stringify({ 地图层级: nodes }) + '</世界基底><导演圣经>' + JSON.stringify(bible) + '</导演圣经>'
+            '<世界观>' + world + '</世界观><世界基底>' + JSON.stringify({ 世界纪年: era, 地图层级: nodes }) + '</世界基底><导演圣经>' + JSON.stringify(bible) + '</导演圣经>'
         );
         await 生成世界与导演圣经V2({ worldConfig: { worldName: '九州' }, charData: { 姓名: '渡客', 所属门派ID: '青崖真宫', 门派职位: '杂役弟子' } as any,
             apiConfig: { model: 'fixture-model' } as any, openingConfig: {} as any, stream: false });
@@ -138,10 +139,54 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(prompt).toContain('杂役弟子');
     });
 
-    it('势力账本遵循显式数量，首次与补写提示都采用玩家难度、数量', async () => {
-        const { world, nodes, bible } = worldFixture();
+    it('世界基底生成「世界纪年」：解析开局年份并把纪年钉进导演圣经与世界观', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue(
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({
+                世界纪年: { 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8, 纪年说明: '天启帝在位第二十七年，盐路刚开。' },
+                地图层级: nodes
+            })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`
+        );
+        const result = await makeRequest();
+        const prompt = vi.mocked(chatClient.请求模型文本).mock.calls[0][1].at(-1)?.content || '';
+        expect(prompt).toContain('世界纪年');
+        expect(prompt).toContain('禁止写成 1 年或留空');
+        expect(result.世界纪年).toMatchObject({ 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8 });
+        expect(result.worldPrompt).toContain('【世界纪年】天启327年·3月8日');
+        expect(result.directorBible.世界观表层摘要).toContain('【世界纪年】');
+        expect(result.directorBible.世界观表层摘要).toContain('盐路刚开');
+    });
+
+    it('世界纪年缺年份时视为无效并触发修补轮补全，补上后钉进世界观', async () => {
+        const { world, nodes, bible, era } = worldFixture();
         const requests = vi.mocked(chatClient.请求模型文本)
-            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(
+                `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: { 纪年名: '天启历' }, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`
+            )
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 世界纪年: { 纪年名: '天启历', 年号: '天启', 开局年份: 327 }, 地图层级: nodes })}</世界基底>`);
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        // 修补提示必须明确要求补全世界纪年，且不能让它重写已定地图
+        expect(requests.mock.calls[1][1].at(-1)?.content).toContain('世界纪年');
+        expect(requests.mock.calls[1][1].at(-1)?.content).toContain('保持不变');
+        expect(result.世界纪年).toMatchObject({ 纪年名: '天启历', 开局年份: 327 });
+        expect(result.worldPrompt).toContain('【世界纪年】天启327年');
+    });
+
+    it('世界纪年两轮都补不上时不中断开局：只是退回默认占位时间，世界观不塞空纪年', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue(
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: { 纪年名: '天启历' }, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`
+        );
+        const result = await makeRequest();
+        expect(result.世界纪年).toBeNull();
+        expect(result.worldPrompt).not.toContain('【世界纪年】');
+    });
+
+    it('势力账本遵循显式数量，首次与补写提示都采用玩家难度、数量', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
             .mockResolvedValueOnce(JSON.stringify({ ...bible, 势力暗账: bible.势力暗账.slice(0, 4) }));
         const result = await makeRequest({ factionCount: 4, difficulty: 'extreme' });
         expect(result.directorBible.势力暗账).toHaveLength(4);
@@ -155,13 +200,13 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
     });
 
     it('数量达标而缺少房间的地图仍需补写；改名后继续修复势力地盘引用', async () => {
-        const { world, nodes, bible } = worldFixture();
+        const { world, nodes, bible, era } = worldFixture();
         const old = nodes.map((n, i) => i < 5 ? n : { ...n, 层级: '区地点', 父级ID: '3' });
         const renamed = nodes.map((n, i) => i === 1 ? { ...n, 名称: '新盐口' } : n);
         const factions = (place: string) => bible.势力暗账.map(f => ({ ...f, 地盘: [place] }));
         const requests = vi.mocked(chatClient.请求模型文本)
-            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 地图层级: old })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: factions('地点1') })}</导演圣经>`)
-            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 地图层级: renamed })}</世界基底>`)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: old })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: factions('地点1') })}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: renamed })}</世界基底>`)
             .mockResolvedValueOnce(JSON.stringify({ ...bible, 势力暗账: factions('新盐口') }));
         const result = await makeRequest();
         expect(result.directorBible.势力暗账[0].地盘).toEqual(['新盐口']);
@@ -170,12 +215,12 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
     });
 
     it('开局地图节点数达标时仍逐大陆和地域检查分支，并定向补足', async () => {
-        const { world, nodes, bible } = worldFixture();
+        const { world, nodes, bible, era } = worldFixture();
         const sparse = nodes.map(n => n.ID === '8' || n.ID === '9' ? { ...n, 父级ID: '1' } :
             n.ID === '10' ? { ...n, 父级ID: '7' } : n);
         const requests = vi.mocked(chatClient.请求模型文本)
-            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 地图层级: sparse })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
-            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 地图层级: nodes })}</世界基底>`);
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: sparse })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底>`);
         const result = await makeRequest();
         expect(requests).toHaveBeenCalledTimes(2);
         const repair = requests.mock.calls[1][1].at(-1)?.content;
@@ -184,19 +229,50 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(result.mapLayers.filter(n => n.父级ID === '6')).toHaveLength(2);
     });
 
+    it('地图修补整体替换时保留上一版已有的房间通路：只补回对端仍存在的，不凭空给无通路房间加门', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        // 在区地点「地点20」下加三个房间：甲↔乙 已登记通路，丙 无通路；同时把节点 8/9 挂错父级以触发结构修补
+        const room = (id: string, name: string, exits?: string[]) => ({ ID: id, 名称: name, 层级: '子地点', 父级ID: '20', ...(exits ? { 连通房间: exits } : {}) });
+        const broken = [
+            ...nodes.map((n, i) => (i === 8 || i === 9 ? { ...n, 父级ID: '1' } : n)),
+            room('r_jia', '东厢房', ['西厢房']),
+            room('r_yi', '西厢房', ['东厢房']),
+            room('r_bing', '柴房')
+        ];
+        // 修补轮：结构修好，但模型把房间通路都漏了（东厢房只记得一条已失效的暗道）
+        const repaired = [
+            ...nodes,
+            room('r_jia', '东厢房', ['已拆除的暗道']),
+            room('r_yi', '西厢房'),
+            room('r_bing', '柴房')
+        ];
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: broken })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: repaired })}</世界基底>`);
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        // 修补提示里带上已有通路，模型才知道哪些连接要保留
+        expect(requests.mock.calls[1][1].at(-1)?.content).toContain('连通房间');
+        const byId = new Map(result.mapLayers.map(n => [n.ID, n]));
+        expect((byId.get('r_jia') as any).连通房间).toEqual(['已拆除的暗道', '西厢房']);
+        expect((byId.get('r_yi') as any).连通房间).toEqual(['东厢房']);
+        // 原本没有通路的房间不会被凭空加门
+        expect((byId.get('r_bing') as any).连通房间).toBeUndefined();
+    });
+
     it('世界观在补写中变长且圣经未提供摘要时，从最终采用的正文生成摘要', async () => {
-        const { world, nodes, bible } = worldFixture();
+        const { world, nodes, bible, era } = worldFixture();
         vi.mocked(chatClient.请求模型文本)
-            .mockResolvedValueOnce(`<世界观>初稿</世界观><世界基底>${JSON.stringify({ 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 世界观表层摘要: '' })}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界观>初稿</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 世界观表层摘要: '' })}</导演圣经>`)
             .mockResolvedValueOnce(`<世界观>${world}</世界观>`);
-        expect((await makeRequest()).directorBible.世界观表层摘要).toBe(world.slice(0, 500));
+        expect((await makeRequest()).directorBible.世界观表层摘要).toBe(`${world}\n【世界纪年】天启327年`);
     });
 
     it.each(['世界观', '世界基底', '导演圣经'])('仅补写未达标的%s，并保留第一轮已验收的内容', async (missingTag) => {
-        const { world, nodes, bible } = worldFixture();
-        const valid: Record<string, string> = { 世界观: world, 世界基底: JSON.stringify({ 地图层级: nodes }), 导演圣经: JSON.stringify(bible) };
+        const { world, nodes, bible, era } = worldFixture();
+        const valid: Record<string, string> = { 世界观: world, 世界基底: JSON.stringify({ 世界纪年: era, 地图层级: nodes }), 导演圣经: JSON.stringify(bible) };
         const damaged: Record<string, string> = {
-            世界观: '旧短稿', 世界基底: JSON.stringify({ 地图层级: nodes.map((n, i) => i ? n : { ...n, 层级: '子地点' }) }), 导演圣经: '{}'
+            世界观: '旧短稿', 世界基底: JSON.stringify({ 世界纪年: era, 地图层级: nodes.map((n, i) => i ? n : { ...n, 层级: '子地点' }) }), 导演圣经: '{}'
         };
         const envelope = (tag: string, body: string) => `<${tag}>${body}</${tag}>`;
         const requests = vi.mocked(chatClient.请求模型文本)
@@ -209,9 +285,11 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(requests).toHaveBeenCalledTimes(2);
         const repair = requests.mock.calls[1][1].at(-1)?.content || '';
         expect(repair).toContain(`本次只输出：<${missingTag}>`);
-        expect(result.worldPrompt).toBe(world);
+        // 首轮已验收的世界观原样保留，只是末尾多钉了一行纪年锚点
+        expect(result.worldPrompt).toContain(world);
+        expect(result.worldPrompt).toContain('【世界纪年】天启327年');
         expect(result.mapLayers[0].层级).toBe('寰宇');
-        expect(result.directorBible.世界观表层摘要).toBe(bible.世界观表层摘要);
+        expect(result.directorBible.世界观表层摘要).toBe(`${bible.世界观表层摘要}\n【世界纪年】天启327年`);
         const log = getDiagnosticLogs().find((entry) => entry.message === '2.0 开局世界观生成完成');
         expect(JSON.parse(log?.detail || '{}')).toMatchObject({ model: 'fixture-model', requestCount: 2, elapsedMs: expect.any(Number) });
     });

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { GameLog, GameResponse, NPC结构, 视觉设置结构 } from '../../../types';
+import type { 地图层级结构, 势力结构 } from '../../../models/world';
 import { NarratorRenderer, CharacterRenderer, JudgmentRenderer, RewardRenderer, TavernHtmlRenderer } from './MessageRenderers';
 import type { 酒馆沙箱动作 } from '../../../models/system';
 import GameButton from '../../ui/GameButton';
@@ -28,6 +29,10 @@ interface Props {
     onOpenNpcDetail?: (npcId: string) => void;
     inventoryItems?: any[];
     onOpenInventoryItem?: (itemRef: string) => void;
+    mapNodes?: 地图层级结构[];
+    onOpenMapLocation?: (locationRef: string) => void;
+    factions?: 势力结构[];
+    onOpenFaction?: (factionRef: string) => void;
     turnAnchorRef?: React.Ref<HTMLDivElement>;
     variableGenerationPending?: boolean;
     /** 酒馆沙箱桥接回调：注入文本到输入框 / 发送消息 */
@@ -144,6 +149,10 @@ const TurnItem: React.FC<Props> = ({
     onOpenNpcDetail,
     inventoryItems,
     onOpenInventoryItem,
+    mapNodes,
+    onOpenMapLocation,
+    factions,
+    onOpenFaction,
     turnAnchorRef,
     variableGenerationPending = false,
     onTavernAction,
@@ -700,8 +709,8 @@ const TurnItem: React.FC<Props> = ({
                             renderedLog = (
                                 <React.Fragment>
                                     {rawSender === '旁白'
-                                        ? <NarratorRenderer text={rawText} visualConfig={visualConfig} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} onOpenRawResponse={openThisRawLog} />
-                                        : <CharacterRenderer sender={rawSender} text={rawText} visualConfig={visualConfig} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} onOpenRawResponse={openThisRawLog} />
+                                        ? <NarratorRenderer text={rawText} visualConfig={visualConfig} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} mapNodes={mapNodes} onOpenMapLocation={onOpenMapLocation} factions={factions} onOpenFaction={onOpenFaction} onOpenRawResponse={openThisRawLog} />
+                                        : <CharacterRenderer sender={rawSender} text={rawText} visualConfig={visualConfig} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} mapNodes={mapNodes} onOpenMapLocation={onOpenMapLocation} factions={factions} onOpenFaction={onOpenFaction} onOpenRawResponse={openThisRawLog} />
                                     }
                                     <TavernHtmlRenderer htmlContent={htmlContent} htmlRenderMode={htmlRenderMode} onTavernAction={onTavernAction} />
                                 </React.Fragment>
@@ -710,13 +719,13 @@ const TurnItem: React.FC<Props> = ({
                     } else if (是否奖励日志(rawSender, rawText)) {
                         renderedLog = <RewardRenderer text={rawText} visualConfig={visualConfig} onOpenRawResponse={openThisRawLog} />;
                     } else if (rawSender === '旁白' && !textStartsWithJudgment) {
-                        renderedLog = <NarratorRenderer text={rawText} visualConfig={visualConfig} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} onOpenRawResponse={openThisRawLog} />;
+                        renderedLog = <NarratorRenderer text={rawText} visualConfig={visualConfig} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} mapNodes={mapNodes} onOpenMapLocation={onOpenMapLocation} factions={factions} onOpenFaction={onOpenFaction} onOpenRawResponse={openThisRawLog} />;
                     } else if (senderJudgmentPrefix || textStartsWithJudgment) {
                         const prefix = senderJudgmentPrefix || textJudgmentPrefix || rawSender;
                         const isNsfw = prefix.includes('NSFW');
                         renderedLog = <JudgmentRenderer text={rawText} thoughtBlock={matchedJudgeBlock} isNsfw={isNsfw} visualConfig={visualConfig} prefix={prefix} onOpenRawResponse={openThisRawLog} />;
                     } else {
-                        renderedLog = <CharacterRenderer sender={rawSender} text={rawText} visualConfig={visualConfig} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} onOpenRawResponse={openThisRawLog} />;
+                        renderedLog = <CharacterRenderer sender={rawSender} text={rawText} visualConfig={visualConfig} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} mapNodes={mapNodes} onOpenMapLocation={onOpenMapLocation} factions={factions} onOpenFaction={onOpenFaction} onOpenRawResponse={openThisRawLog} />;
                     }
                     return (
                         <React.Fragment key={idx}>
@@ -761,9 +770,11 @@ const 回合渲染属性相等 = (prev: Props, next: Props): boolean => {
     if (prev.socialList !== next.socialList) return false;
     if (prev.playerProfile !== next.playerProfile) return false;
     if (prev.inventoryItems !== next.inventoryItems) return false;
+    if (prev.mapNodes !== next.mapNodes) return false;
+    if (prev.factions !== next.factions) return false;
     if (prev.variableGenerationPending !== next.variableGenerationPending) return false;
     if (prev.turnAnchorRef !== next.turnAnchorRef) return false;
-    // onSaveEdit/onPolishTurn/onOpenNpcDetail/onOpenInventoryItem/onTavernAction 为语义稳定的回调，忽略引用差异。
+    // onSaveEdit/onPolishTurn/onOpenNpcDetail/onOpenInventoryItem/onOpenMapLocation/onOpenFaction/onTavernAction 为语义稳定的回调，忽略引用差异。
     return true;
 };
 

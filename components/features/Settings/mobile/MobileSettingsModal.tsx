@@ -121,6 +121,10 @@ const MobileSettingsModal: React.FC<Props> = ({
     onReturnToHome, isHome, returnHomeSaving = false, requestConfirm
 }) => {
     const tabItems = [
+        // 「接口」是玩家最先要配、也最常回来改的入口（填 API / 换模型），放最前面免得横滑半天才找到
+        { id: 'api', label: '接口' },
+        { id: 'workflow_graph', label: '流程' },
+        { id: 'image_generation', label: '文生图' },
         { id: 'game', label: '游戏' },
         { id: 'reality', label: '真实' },
         { id: 'tavern_preset', label: '酒馆' },
@@ -133,9 +137,6 @@ const MobileSettingsModal: React.FC<Props> = ({
         { id: 'history', label: '历史' },
         { id: 'context', label: '上下文' },
         { id: 'logs', label: '日志' },
-        { id: 'api', label: '接口' },
-        { id: 'workflow_graph', label: '流程' },
-        { id: 'image_generation', label: '文生图' },
         { id: 'recall', label: '回忆' },
         { id: 'memory_summary_model', label: '总结' },
         { id: 'memory_refine_model', label: '精炼' },
@@ -294,6 +295,13 @@ const MobileSettingsModal: React.FC<Props> = ({
                                 <button
                                     key={`mobile-tab-${item.id}`}
                                     onClick={() => onTabChange(item.id as any)}
+                                    ref={(el) => {
+                                        // 当前激活的胶囊自动滚进横向可视区：从别的页面（如流程图「去配置」）跳到靠后的 tab 时不再藏在屏幕外。
+                                        // 只滚容器内部的横向滚动轴（inline: 'nearest' + block: 'nearest'），不带动整页。
+                                        if (el && activeTab === item.id && typeof el.scrollIntoView === 'function') {
+                                            el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                                        }
+                                    }}
                                     className={`px-3 py-1.5 rounded-full text-[11px] border transition-colors ${
                                         activeTab === item.id
                                             ? 'border-wuxia-gold bg-wuxia-gold/12 text-wuxia-gold'
