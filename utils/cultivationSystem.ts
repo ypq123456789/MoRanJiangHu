@@ -125,7 +125,10 @@ export const 推断功法体系定位 = (art: Partial<功法结构>): 功法体�
     const corrected = 纠正功法标准类型(name, art.类型);
     if (corrected === '轻功' || corrected === '遁法') return 'movement';
     if (corrected === '内功' || corrected === '法诀' || corrected === '阵诀' || corrected === '被动') return 'inner';
-    if (护体外功词根.test(`${name} ${trim(art.描述)}`)) return 'defense_art';
+    // 护体只认稳定信号：功法名称里的护体词根，或明确的护体功法类别。描述里出现的「护体/罡气」往往说的是对手
+    //（例如「可斩破敌方护体罡气」的刀法），拿它判断会让攻伐功法在改一句描述后丢掉攻击加成。
+    if (护体外功词根.test(name)) return 'defense_art';
+    if (/^(护体|护体外功|横练|防御)$/u.test(trim(art.类型))) return 'defense_art';
     return 'attack_art';
 };
 
@@ -481,13 +484,17 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
         ? `第 ${masteryHalf} 层大成：防御 +${Math.round(2 * qMult)}、灵力上限 +${Math.round(12 * qMult)}`
         : isMove
             ? `第 ${masteryHalf} 层大成：身法 +${Math.round(3 * qMult)}、闪避率 +${(2 * qMult).toFixed(1)}%`
-            : `第 ${masteryHalf} 层大成：攻击 +${Math.round(3 * qMult)}、暴击率 +${(2.5 * qMult).toFixed(1)}%`;
+            : isDefenseArt
+                ? `第 ${masteryHalf} 层大成：防御 +${Math.round(3 * qMult)}、气血上限 +${Math.round(14 * qMult)}`
+                : `第 ${masteryHalf} 层大成：攻击 +${Math.round(3 * qMult)}、暴击率 +${(2.5 * qMult).toFixed(1)}%`;
 
     const 圆满特效描述 = isInner
         ? `气海归元（${quality}·${maxLevel}层圆满）：灵力上限 +${Math.round(20 * qMult)}、防御 +${Math.round(3 * qMult)}、调息回复 +${Math.max(1, Math.round(1.5 * qMult))}/息`
         : isMove
             ? `踏云无痕（${quality}·${maxLevel}层圆满）：身法 +${Math.round(5 * qMult)}、闪避率 +${(3 * qMult).toFixed(1)}%`
-            : `招意圆融（${quality}·${maxLevel}层圆满）：攻击 +${Math.round(5 * qMult)}、暴击率 +${(3.5 * qMult).toFixed(1)}%`;
+            : isDefenseArt
+                ? `金刚不坏（${quality}·${maxLevel}层圆满）：防御 +${Math.round(5 * qMult)}、气血上限 +${Math.round(24 * qMult)}`
+                : `招意圆融（${quality}·${maxLevel}层圆满）：攻击 +${Math.round(5 * qMult)}、暴击率 +${(3.5 * qMult).toFixed(1)}%`;
 
     return {
         攻击力,

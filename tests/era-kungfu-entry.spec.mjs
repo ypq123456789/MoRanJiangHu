@@ -29,12 +29,19 @@ test('修炼开关关闭但存档已有功法：手机端「全部功能」仍�
         const { 功法入口应可见 } = await import('/utils/worldEra.ts');
         const { 规范化世界纪年, 应用世界纪年到开局时间 } = await import('/utils/worldEra.ts');
         const clicked = [];
+        // 模拟 App 里「功法面板是否打开」的状态位：handler 必须在守卫通过后才把它置真
+        window.__kungfuPanelOpen = false;
         const roleWithKungfu = { 功法列表: [{ 名称: '青崖引气诀' }], 境界: '炼气三层' };
         const roleMortal = { 功法列表: [], 境界: '凡人' };
+        const 功法入口可见 = 功法入口应可见(roleWithKungfu, false);
         ReactDOM.createRoot(document.getElementById('mount')).render(React.createElement(MobileQuickMenu, {
             activeWindow: null,
-            onMenuClick: (id) => clicked.push(id),
-            enableKungfu: 功法入口应可见(roleWithKungfu, false)
+            // 复刻 App.handleMobileMenuAction 的守卫：只有 功法入口可见 为真时才真正打开功法面板，否则只关抽屉
+            onMenuClick: (id) => {
+                clicked.push(id);
+                if (id === 'kungfu' && 功法入口可见) window.__kungfuPanelOpen = true;
+            },
+            enableKungfu: 功法入口可见
         }));
         const era = 规范化世界纪年({ 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8 });
         return {
@@ -51,13 +58,15 @@ test('修炼开关关闭但存档已有功法：手机端「全部功能」仍�
         eraTimeCustom: '8:02:03:04:05'
     });
 
-    // 展开「更多」→「全部功能」抽屉，功法必须在列表里，且点击后抽屉关闭（走到了 onMenuClick）
+    // 展开「更多」→「全部功能」抽屉，功法必须在列表里；点击后抽屉关闭，并且功法面板真的被打开
     await page.getByRole('button', { name: '更多' }).click();
     const drawer = page.locator('text=全部功能').locator('..').locator('..');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole('button', { name: '功法' })).toBeVisible();
     await drawer.getByRole('button', { name: '功法' }).click();
     await expect(drawer).toBeHidden();
+    // 入口显示了就必须能打开面板：守卫若仍用旧的 启用修炼体系，这里会停在 false
+    await expect.poll(() => page.evaluate(() => window.__kungfuPanelOpen)).toBe(true);
 });
 
 test('手机端设置：接口胶囊排在第一位，切到靠后的 tab 时自动滚进可视区', async ({ page }) => {

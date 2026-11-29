@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
     功法入口应可见,
@@ -10,6 +12,20 @@ import {
 } from '../utils/worldEra';
 import { 合并世界基底到开场状态, 创建开场基础状态 } from '../hooks/useGame/storyState';
 import { 规范化开局配置 } from '../utils/openingConfig';
+
+describe('功法入口的接线契约', () => {
+    it('App 里所有「功法」菜单分支的开关都必须用 功法入口可见，不能再残留 启用修炼体系', () => {
+        const source = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+        // 桌面右侧菜单、手机快捷菜单（英文 id）、手机「全部功能」抽屉（中文名）三条路径都是 switch 分支
+        const branches = [...source.matchAll(/case '(kungfu|功法)':\s*\n\s*if \(([^)]+)\)/g)];
+        expect(branches.length).toBeGreaterThanOrEqual(2);
+        for (const [, , guard] of branches) {
+            expect(guard).toBe('功法入口可见');
+        }
+        // 任何「功法」分支都不得再挂在旧开关上：否则入口显示了、点击却只关抽屉不开面板
+        expect(source).not.toMatch(/case '(?:kungfu|功法)':\s*\n\s*if \(启用修炼体系\)/);
+    });
+});
 
 describe('世界纪年（开局真实纪年）', () => {
     it('规范化世界纪年：接受年份字段的各种别名，缺年份返回 null', () => {
@@ -34,10 +50,13 @@ describe('世界纪年（开局真实纪年）', () => {
         expect(由世界纪年合成开局时间(null, '1:01:01:06:00')).toBeNull();
     });
 
-    it('是否占位开局时间：年份为 1 或无法解析均视为占位', () => {
+    it('是否占位开局时间：只认默认占位串本身，玩家自定义的第 1 年日期不算占位', () => {
         expect(是否占位开局时间('1:01:01:00:00')).toBe(true);
         expect(是否占位开局时间(undefined)).toBe(true);
         expect(是否占位开局时间('garbage')).toBe(true);
+        expect(是否占位开局时间('1:03:08:06:00')).toBe(false);
+        expect(是否占位开局时间('1:01:01:06:00')).toBe(false);
+        expect(是否占位开局时间('1:01:01:00:01')).toBe(false);
         expect(是否占位开局时间('8:02:03:04:05')).toBe(false);
         expect(是否占位开局时间('327:03:08:06:00')).toBe(false);
     });
@@ -46,6 +65,8 @@ describe('世界纪年（开局真实纪年）', () => {
         const era = 规范化世界纪年({ 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8 });
         expect(应用世界纪年到开局时间('1:01:01:00:00', era)).toBe('327:03:08:00:00');
         expect(应用世界纪年到开局时间('8:02:03:04:05', era)).toBe('8:02:03:04:05');
+        // 玩家把开局时间设在第 1 年：只差年份等于 1 不能被当成占位，否则会被纪年覆盖
+        expect(应用世界纪年到开局时间('1:03:08:06:00', era)).toBe('1:03:08:06:00');
         expect(应用世界纪年到开局时间('1:01:01:00:00', null)).toBe('1:01:01:00:00');
     });
 
@@ -101,7 +122,11 @@ describe('功法入口可见性', () => {
         expect(功法入口应可见({ 功法列表: [{ 名称: '' }] }, false)).toBe(false);
         expect(功法入口应可见({ 境界: '凡人' }, false)).toBe(false);
         expect(功法入口应可见({ 境界: '普通人' }, false)).toBe(false);
+        expect(功法入口应可见({ 境界: '普通人一阶' }, false)).toBe(false);
+        expect(功法入口应可见({ 境界: '普通人四阶' }, false)).toBe(false);
         expect(功法入口应可见({ 境界: '未入境' }, false)).toBe(false);
+        // 现代题材的「熟练者」起已经不算凡人，不能被普通人的阶位规则一并吞掉
+        expect(功法入口应可见({ 境界: '熟练者一阶' }, false)).toBe(true);
     });
 
     it('玩家在设置页主动关闭修炼体系后，即使存档里有功法和境界也一律隐藏（尊重玩家选择）', () => {

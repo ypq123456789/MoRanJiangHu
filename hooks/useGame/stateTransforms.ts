@@ -936,8 +936,13 @@ export const 推断物品默认类型与描述 = (
             类型 = '消耗品';
         } else if (/(秘籍|残卷|功法|剑谱|刀法|心法|要诀)/u.test(cleanName)) {
             类型 = '秘籍';
-        } else if (/(剑|刀|枪|戟|弓|扇|衫|衣|甲|袍|靴|鞋|冠|佩|戒|镯)/u.test(cleanName)) {
-            类型 = '装备';
+        } else if (/(剑|刀|枪|戟|弓|扇)/u.test(cleanName)) {
+            // 必须落到具体类别：装备详情与背包筛选都只认 武器 / 防具 / 饰品，泛化的「装备」两头都不显示数值。
+            类型 = '武器';
+        } else if (/(衫|衣|甲|袍|靴|鞋|冠)/u.test(cleanName)) {
+            类型 = '防具';
+        } else if (/(佩|戒|镯)/u.test(cleanName)) {
+            类型 = '饰品';
         } else {
             类型 = '杂物';
         }
@@ -1135,7 +1140,7 @@ const 规范化功法枚举 = (value: unknown, allowed: string[], fallback: stri
 };
 
 const 功法偏被动 = (类型: string): boolean => {
-    const 被动类 = ['内功', '轻功', '被动', '阵诀', '遁法', '战术', '驾驶', '工程', '医疗', '侦查', '生存', '社交', '潜入', '强化', '召唤', '炼金', '血统'];
+    const 被动类 = ['内功', '轻功', '被动', '法诀', '阵诀', '遁法', '战术', '驾驶', '工程', '医疗', '侦查', '生存', '社交', '潜入', '强化', '召唤', '炼金', '血统'];
     return 被动类.includes(类型);
 };
 
@@ -1296,7 +1301,12 @@ const 标准化功法列表 = (raw: any): any[] => {
             const 名称 = 规范化文本(item?.名称, `未命名功法${index + 1}`) || `未命名功法${index + 1}`;
             const 品质 = 规范化功法枚举(item?.品质, 功法品质列表, '凡品');
             const rawTypeText = 规范化文本(item?.类型);
-            const 类型 = 纠正功法标准类型(名称, 功法类型列表().includes(rawTypeText) ? rawTypeText : (rawTypeText || '被动'));
+            const allowedTypes = 功法类型列表();
+            // 当前题材允许的能力类型（西幻的「魔法」、现代的「医疗」等）原样保留；
+            // 只有不在题材列表里的值（空值、旧档的「被动/招式/功法」、误标类型）才按武学规则纠正。
+            const 类型: string = allowedTypes.includes(rawTypeText)
+                ? rawTypeText
+                : 纠正功法标准类型(名称, rawTypeText || '被动');
             const budget = 功法品质预算[品质] || 功法品质预算.凡品;
             const passiveLike = 功法偏被动(类型);
             const 最高重数 = Math.max(1, 规范化整数(item?.最高重数, budget.最高重数), budget.最高重数);
@@ -1349,7 +1359,8 @@ const 标准化功法列表 = (raw: any): any[] => {
                 : 构建功法重数描述(名称, 品质, 类型, 最高重数);
             const 数值参考 = 计算功法数值明细({
                 名称,
-                类型,
+                // 传给数值计算的结构体只认武学类型；题材专属类型（魔法 / 医疗等）按「非武学」走通用数值口径
+                类型: 类型 as any,
                 品质,
                 当前重数: 最高重数,
                 最高重数,

@@ -1,6 +1,7 @@
 import { normalizeCanonicalGameTime } from '../hooks/useGame/timeUtils';
 
-const 凡人境界正则 = /^(凡人|普通人|未入境|无|未入门|凡俗)$/;
+// 含阶位的普通人境界（如「普通人一阶」）同样是凡人：现代/末日题材用它们表示尚未入道的起步状态。
+const 凡人境界正则 = /^(凡人|普通人|未入境|无|未入门|凡俗)(?:[一二三四五六七八九十百\d]+阶|初阶|中阶|高阶|圆满)?$/;
 
 /**
  * 功法入口是否应对玩家可见。
@@ -45,8 +46,6 @@ export interface 世界纪年结构 {
 
 /** 开局默认占位时间；若开局时间仍是它，说明玩家没有自定义开局时间。 */
 export const 默认开局占位时间 = '1:01:01:00:00';
-
-const 默认开局占位年份 = 1;
 
 const 取有界整数 = (value: unknown, min: number, max: number): number => {
     const num = typeof value === 'number' ? value : Number(typeof value === 'string' ? value.trim() : NaN);
@@ -103,12 +102,11 @@ export const 由世界纪年合成开局时间 = (
     return `${era.开局年份}:${month}:${day}:${hour}:${minute}`;
 };
 
-/** 判断一个开局时间是否仍是「玩家未自定义」的占位值。 */
+/** 判断一个开局时间是否仍是「玩家未自定义」的占位值：只认默认串本身，玩家自定义的第 1 年日期不算占位。 */
 export const 是否占位开局时间 = (value?: unknown): boolean => {
     const canonical = normalizeCanonicalGameTime(typeof value === 'string' ? value : '');
     if (!canonical) return true;
-    const year = Number(canonical.split(':')[0]);
-    return year === 默认开局占位年份;
+    return canonical === 默认开局占位时间;
 };
 
 /**

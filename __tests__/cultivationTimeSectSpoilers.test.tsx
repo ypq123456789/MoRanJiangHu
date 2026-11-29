@@ -281,6 +281,12 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(sanitizedItems[2].类型).toBe('杂物');
         expect(sanitizedItems[2].描述).toContain('钱币');
 
+        // 旧档把兵器 / 衣甲 / 佩饰标成「剧情物品」时，必须落到背包与详情面板认识的具体类别，而不是泛化的「装备」
+        expect(推断物品默认类型与描述('青钢剑', '剧情物品').类型).toBe('武器');
+        expect(推断物品默认类型与描述('玄铁重甲', '剧情物品').类型).toBe('防具');
+        expect(推断物品默认类型与描述('白玉佩', '剧情物品').类型).toBe('饰品');
+        expect(推断物品默认类型与描述('青钢剑', '装备').类型).toBe('装备');
+
         const mapNodes = [
             { ID: 'loc_powaxiang', 名称: '破瓦巷', 层级: '区地点', 描述: '青溪镇西隅的旧巷，多为贫苦散修聚居。' },
             { ID: 'loc_qingxizhen', 名称: '青溪镇', 层级: '小地点', 描述: '苍梧郡边陲小集镇，坊市往来颇繁。' },
@@ -516,5 +522,27 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         const currentRoomSeg = screen.getByText('杨家旧屋正堂');
         fireEvent.click(currentRoomSeg);
         expect(onOpenMapLocation).toHaveBeenCalledWith('rm_hall');
+    });
+
+    it('地图树定位不到当前位置时（刚进入未收录的新场景），顶栏回退到环境地点而不是地图根节点', () => {
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c1' }
+            ]
+        } as any;
+        // 玩家已经走进一个地图尚未收录的新地点
+        const envAtUnchartedPlace = {
+            大地点: '东离州陆', 中地点: '黑风岭', 小地点: '无名山洞', 具体地点: '洞口'
+        } as any;
+
+        const chain = 解析标准地点层级链(world, envAtUnchartedPlace);
+        // 不能只显示地图根「太初灵界」，那等于告诉玩家「你在整个世界」
+        expect(chain.map((c) => c.name)).toEqual(['东离州陆', '黑风岭', '无名山洞', '洞口']);
+
+        // 地图能定位时仍然 100% 采用地图树的真实六层路径
+        const envOnMap = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '青溪镇' } as any;
+        expect(解析标准地点层级链(world, envOnMap).map((c) => c.name)).toEqual(['太初灵界', '东离州陆', '青溪镇']);
     });
 });

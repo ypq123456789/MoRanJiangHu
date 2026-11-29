@@ -683,7 +683,7 @@ const App: React.FC = () => {
                 setters.setShowSocial(true);
                 break;
             case 'kungfu':
-                if (启用修炼体系) {
+                if (功法入口可见) {
                     setters.setShowKungfu(true);
                 }
                 break;

@@ -26,6 +26,8 @@ export interface 地点树结构 {
     面包屑: 地点树节点[];
     待补录房间?: 地点树节点;
     已定位场所?: 地点树节点;
+    /** 环境里最深的一级地点是否在地图树里定位成功；false 表示地图尚未收录当前位置，面包屑只是回退结果。 */
+    当前位置已在地图定位?: boolean;
 }
 
 const 取文本 = (v: unknown, fallback = ''): string => {
@@ -242,9 +244,13 @@ export const 构建地点树 = (
     let currentNode: 地点树节点 | null = null;
     let 待补录房间: 地点树节点 | undefined;
     let 已定位场所: 地点树节点 | undefined;
+    // 环境里最深的一级是否在地图树里定位成功；没定位到说明地图尚未收录当前位置（例如刚进入新场景）。
+    let 当前位置已在地图定位 = false;
     if (env) {
         const named = (name: string) => nodes.filter(n => 归一化地图文本(n.名称) === 归一化地图文本(name));
-        for (const field of ['大地点', '中地点', '小地点', '具体地点'] as const) {
+        const envFieldNames = ['大地点', '中地点', '小地点', '具体地点'] as const;
+        const deepestField = [...envFieldNames].reverse().find(field => 取文本(env[field]));
+        for (const field of envFieldNames) {
             const raw = 取文本(env[field]);
             if (!raw) continue;
             const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean);
@@ -271,6 +277,7 @@ export const 构建地点树 = (
                 }
                 if (local.length === 1) {
                     currentNode = local[0];
+                    if (field === deepestField) 当前位置已在地图定位 = true;
                 } else if (parent?.层级 === '区地点' && field === '具体地点') {
                     const cleanRoomName = strippedName || name;
                     if (local.length || index !== parts.length - 1 || /^(未知|无|不明|未指定|待定)$/u.test(cleanRoomName)) break;
@@ -283,6 +290,7 @@ export const 构建地点树 = (
                     parent.子节点.push(room);
                     节点映射.set(room.ID, room);
                     currentNode = 待补录房间 = room;
+                    当前位置已在地图定位 = true;
                 }
             }
         }
@@ -308,6 +316,7 @@ export const 构建地点树 = (
         if (rooms.length === 1) {
             已定位场所 = currentNode;
             currentNode = rooms[0];
+            当前位置已在地图定位 = true;
         }
     }
     if (!currentNode) currentNode = root;
@@ -322,7 +331,7 @@ export const 构建地点树 = (
         cursor = cursor.父级ID && 节点映射.has(cursor.父级ID) ? 节点映射.get(cursor.父级ID) || null : null;
     }
 
-    return { 根节点: root, 当前节点: currentNode, 节点映射, 面包屑, 待补录房间, 已定位场所 };
+    return { 根节点: root, 当前节点: currentNode, 节点映射, 面包屑, 待补录房间, 已定位场所, 当前位置已在地图定位 };
 };
 
 type 同场位置证据 = { 是否在场?: boolean; 是否队友?: boolean; 位置路径?: unknown; 当前位置?: unknown; 当前地点?: unknown; 具体地点?: unknown };
@@ -415,7 +424,9 @@ export const 解析标准地点层级链 = (
 ): 标准地点面包屑项[] => {
     if (Array.isArray(world?.地图层级) && world!.地图层级.length > 0) {
         const tree = 构建地点树(world, env, socialList);
-        if (tree.面包屑.length > 0) {
+        // 地图树定位不到当前位置（例如刚进入新场景、地图更新尚未落盘）时，构建地点树会退回根节点或半截路径；
+        // 此时面包屑不是玩家实际所在地，必须继续回退到环境地点路径，避免顶栏显示成整个世界。
+        if (tree.当前位置已在地图定位 && tree.面包屑.length > 0) {
             return tree.面包屑.map((n) => ({
                 id: n.ID,
                 name: n.名称,

@@ -5,6 +5,10 @@ import { 构建地图人物标记, type 地图人物标记 } from '../../../util
 import RegionMap from './RegionMap';
 import { getRoomPassages } from '../../../utils/roomConnections';
 
+// socialList 缺省时必须是稳定引用：每次渲染新建 [] 会让 useMemo 里的地点树反复重建，
+// 聚焦 Effect 跟着反复重写 selection，形成重复渲染并覆盖玩家的手动选择。
+const 空社交列表: any[] = [];
+
 interface Props {
     world: 世界数据结构;
     env: 环境信息结构;
@@ -121,7 +125,7 @@ const LocationTreeItem: React.FC<{
     );
 };
 
-const LocationBrowser: React.FC<Props> = ({ world, env, onRegenerateMap, compact = false, rawResponse = '', socialList = [], playerName = '', onInsertCommand, initialFocusLocation }) => {
+const LocationBrowser: React.FC<Props> = ({ world, env, onRegenerateMap, compact = false, rawResponse = '', socialList = 空社交列表, playerName = '', onInsertCommand, initialFocusLocation }) => {
     const tree = useMemo(() => 构建地点树(world, env, socialList), [world, env, socialList]);
     const [selection, setSelection] = useState<{ locationId: string; nodeId: string } | null>(null);
     const currentId = tree.当前节点?.ID || '';
