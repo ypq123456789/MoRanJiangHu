@@ -95,9 +95,9 @@ const 打开JSON文件 = async (): Promise<string> => {
 export const 创建设置持久化工作流 = (deps: 设置持久化工作流依赖) => {
     const saveSettings = async (newConfig: 接口设置结构) => {
         const normalized = 规范化接口设置(newConfig);
+        await dbService.保存设置(设置键.API配置, normalized);
         deps.同步接口配置(normalized);
         写入接口设置本地镜像(normalized);
-        await dbService.保存设置(设置键.API配置, normalized);
     };
 
     const updateApiConfig = (updater: (config: 接口设置结构) => 接口设置结构) => {

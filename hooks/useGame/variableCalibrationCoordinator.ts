@@ -39,7 +39,7 @@ type 回合快照结构 = {
 };
 
 type 变量生成进度 = {
-    phase: 'start' | 'done' | 'error' | 'cancelled';
+    phase: 'start' | 'done' | 'error' | 'skipped' | 'cancelled';
     text?: string;
     rawText?: string;
     commandTexts?: string[];
@@ -140,10 +140,12 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
         onProgress?: (progress: 变量生成进度) => void;
     }) => {
         if (!deps.变量生成功能已启用(deps.apiConfig)) {
+            params.onProgress?.({ phase: 'skipped', text: '变量生成功能已关闭，已跳过。' });
             return null;
         }
         const variableApi = deps.获取变量计算接口配置(deps.apiConfig);
         if (!deps.接口配置是否可用(variableApi)) {
+            params.onProgress?.({ phase: 'skipped', text: '变量生成接口未配置，已跳过。' });
             return null;
         }
         if (deps.variableGenerationAbortControllerRef.current) {
@@ -374,12 +376,13 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
         } finally {
             if (deps.variableGenerationAbortControllerRef.current === controller) {
                 deps.variableGenerationAbortControllerRef.current = null;
+                deps.set变量生成中(false);
             }
-            deps.set变量生成中(false);
         }
     };
 
     const 后台执行变量校准 = async (params: {
+        isCurrent?: () => boolean;
         snapshot: 回合快照结构;
         parsedResponse: GameResponse;
         mergeTargetResponse?: GameResponse;
@@ -395,7 +398,7 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
         onProgress?: (progress: 变量生成进度) => void;
     }) => {
         const calibration = await 执行变量校准并合并响应(params);
-        if (!calibration?.mergedParsed || !calibration.variableCalibration) {
+        if (params.isCurrent?.() === false || !calibration?.mergedParsed || !calibration.variableCalibration) {
             return;
         }
         await deps.使用快照重建解析回合(params.snapshot, calibration.mergedParsed, params.rawText, {
@@ -405,6 +408,7 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
             inputTokens: params.inputTokens,
             responseDurationSec: params.responseDurationSec,
             skipVariableModelCalibration: true,
+            isCurrent: params.isCurrent,
             preserveScrollPosition: true,
             forceAutoSave: true
         });

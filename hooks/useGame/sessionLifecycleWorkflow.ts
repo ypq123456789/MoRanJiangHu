@@ -15,6 +15,7 @@ import type { 当前可用接口结构 } from '../../utils/apiConfig';
 import { 获取主剧情接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
 import { 获取快速重开运行时恢复参数 } from '../../utils/customNewGamePresets';
+import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 解析题材包修炼默认值 } from '../../utils/modeCultivationDefault';
 import { 执行开场剧情生成工作流 } from './openingStoryWorkflow';
 import { 执行世界生成工作流 } from './worldGenerationWorkflow';
@@ -158,7 +159,6 @@ type 会话生命周期依赖 = {
     创建空记忆系统: () => any;
     应用开场基态: (openingBase: any) => void;
     追加系统消息: (content: string, options?: { position?: 'tail' | 'after_last_turn' }) => void;
-    替换流式草稿为失败提示: (history: any[], errorMessage: string) => any[];
     记录变量生成上下文: (params: { playerInput: string; response: any }) => void;
     performAutoSave: (snapshot?: any) => Promise<void>;
     构建系统提示词: (...args: any[]) => any;
@@ -295,7 +295,7 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
             // 防止上一局 AI 写入的 core_world/core_realm/core_cot 污染新开局
             回档前提示词池: deps.深拷贝(effectivePromptSnapshot),
             回档前世界书: deps.深拷贝(Array.isArray(deps.世界书列表) ? deps.世界书列表 : []),
-            回档前历史: deps.深拷贝(Array.isArray(deps.历史记录) ? deps.历史记录 : [])
+            回档前历史: deps.深拷贝(清理开局临时历史(deps.历史记录 || []))
         });
         return 执行开场剧情生成工作流(
             contextData,
@@ -373,7 +373,6 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 游戏设置启用自动重试: deps.游戏设置启用自动重试,
                 执行带自动重试的生成请求: deps.执行带自动重试的生成请求,
                 更新流式草稿为自动重试提示: deps.更新流式草稿为自动重试提示,
-                替换流式草稿为失败提示: deps.替换流式草稿为失败提示,
                 提取解析失败原始信息: deps.提取解析失败原始信息,
                 获取原始AI消息: deps.获取原始AI消息,
                 估算消息Token: deps.估算消息Token,
@@ -389,6 +388,11 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
         );
     };
 
+    const 开始开局生成 = () => {
+        deps.更新会话代次();
+        return deps.读取会话代次();
+    };
+
     const handleGenerateWorld = async (
         worldConfig: WorldGenConfig,
         charData: 角色数据结构,
@@ -397,14 +401,17 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
         _openingStreaming: boolean = true,
         openingExtraPrompt: string = '',
         options?: 世界生成选项,
-        activeModuleExtraRules?: string
+        activeModuleExtraRules?: string,
+        generation = 开始开局生成()
     ) => {
         // [修复] 快速重开/重 roll：先恢复开局前的提示词池/世界书基线；
         // 新鲜开局：捕获当前池作为本局基线，供后续重 roll 恢复
         const restoredBaseline = options?.重开恢复基线 ? await deps.恢复开局提示词基线() : null;
+        if (generation !== deps.读取会话代次()) return;
         const promptPool = restoredBaseline
             ? restoredBaseline.prompts
             : (Array.isArray(deps.prompts) && deps.prompts.length > 0) ? deps.prompts : await deps.ensurePromptsLoaded();
+        if (generation !== deps.读取会话代次()) return;
         if (!options?.重开恢复基线) {
             void deps.捕获开局提示词基线(promptPool);
         }
@@ -484,7 +491,7 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 创建开场命令基态: deps.创建开场命令基态,
                 执行开场剧情生成: generateOpeningStory,
                 追加系统消息: deps.追加系统消息,
-                替换流式草稿为失败提示: deps.替换流式草稿为失败提示
+                会话仍有效: () => generation === deps.读取会话代次()
             }
         );
     };
@@ -539,7 +546,10 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
         // [修复] 上一次开局的自动存档在本轮重开后即为废稿，删除以免多次 roll 的开头全部堆在存档列表里；
         // 仅删除本局开场基态之后创建的 auto 存档，历史存档不受影响；
         // 必须在 API 校验通过之后执行，否则配置不可用时会出现"存档已删但重开未开始"
+        const generation = 开始开局生成();
+        deps.设置历史记录(清理开局临时历史);
         await deps.删除本局开局自动存档();
+        if (generation !== deps.读取会话代次()) return;
         const openingBase = deps.创建开场基础状态(charData, worldConfig, openingConfig);
         const clearedOpeningBase = deps.构建前端清空开场状态(openingBase);
         const clearedCommandBase = deps.创建开场命令基态(openingBase);
@@ -623,18 +633,12 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                     { 命令基态: clearedCommandBase, 开局额外要求: openingExtraPrompt, 开局配置: openingConfig }
                 );
             } catch (error: any) {
+                if (generation !== deps.读取会话代次()) return;
                 console.error('开局剧情重生成失败', error);
                 const message = error?.message || '未知错误';
-                deps.设置历史记录((prev: any) => ([
-                    ...deps.替换流式草稿为失败提示(prev, message),
-                    {
-                        role: 'system',
-                        content: `[开局剧情重生成失败] ${message}`,
-                        timestamp: Date.now()
-                    }
-                ]));
+                deps.设置历史记录((prev: any) => 写入开局失败提示(prev, message, `[开局剧情重生成失败] ${message}`));
             } finally {
-                deps.setLoading(false);
+                if (generation === deps.读取会话代次()) deps.setLoading(false);
             }
             return;
         }
@@ -655,7 +659,8 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 openingStreaming,
                 openingExtraPrompt,
                 { 清空前端变量: true, 重开恢复基线: true },
-                restoredRuntime.activeModuleExtraRules
+                restoredRuntime.activeModuleExtraRules,
+                generation
             );
             return;
         }
@@ -668,7 +673,8 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
             openingStreaming,
             openingExtraPrompt,
             { 清空前端变量: true, 重开恢复基线: true },
-            restoredRuntime.activeModuleExtraRules
+            restoredRuntime.activeModuleExtraRules,
+            generation
         );
     };
 

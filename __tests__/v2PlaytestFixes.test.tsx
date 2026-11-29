@@ -576,6 +576,8 @@ describe('V2 试玩反馈综合修复验证', () => {
             return next;
         });
         const expectedCopper = 获取角色金钱BaseAmount(baseRole.金钱) + 2 + (hasVariableCommands ? 15 : 0);
+        const openingHistory = vi.fn();
+        const openingSave = vi.fn();
 
         await 执行开场剧情生成工作流(
             {
@@ -607,7 +609,7 @@ describe('V2 试玩反馈综合修复验证', () => {
                 worldbooks: [],
                 abortControllerRef: { current: null },
                 setPrompts: vi.fn(),
-                设置历史记录: vi.fn(),
+                设置历史记录: openingHistory,
                 设置角色: setRole,
                 设置环境: setEnv,
                 设置社交: setSocial,
@@ -634,7 +636,7 @@ describe('V2 试玩反馈综合修复验证', () => {
                 记录变量生成上下文: vi.fn(),
                 setWorldEvents: vi.fn(),
                 应用并同步记忆系统: vi.fn(),
-                performAutoSave: vi.fn(),
+                performAutoSave: openingSave,
                 构建系统提示词: vi.fn() as any,
                 processResponseCommands: applyCommands as any,
                 规范化环境信息: (v: any) => v || openingEnv,
@@ -651,7 +653,6 @@ describe('V2 试玩反馈综合修复验证', () => {
                 游戏设置启用自动重试: () => false,
                 执行带自动重试的生成请求: ({ action }: any) => action(1),
                 更新流式草稿为自动重试提示: (h: any) => h,
-                替换流式草稿为失败提示: (h: any) => h,
                 提取解析失败原始信息: () => '',
                 获取原始AI消息: (t: string) => t,
                 估算消息Token: () => 10,
@@ -666,6 +667,9 @@ describe('V2 试玩反馈综合修复验证', () => {
             }
         );
 
+        const finalOpeningHistory = openingHistory.mock.lastCall?.[0];
+        expect(finalOpeningHistory.map((item: any) => item.content)).toEqual(['Opening Story']);
+        expect(openingSave.mock.lastCall?.[0].history).toEqual(finalOpeningHistory);
         for (const stage of [openingPlanningProgress, openingWorldProgress]) {
             expect(stage.mock.calls.map(([progress]) => progress.phase)).toEqual(['skipped']);
             expect(stage.mock.lastCall?.[0].text).toContain('开局导演推演');

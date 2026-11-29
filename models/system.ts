@@ -492,6 +492,11 @@ export interface 接口设置结构 {
     activeConfigId: string | null;
     configs: 单接口配置结构[];
     功能模型占位: 功能模型占位配置结构;
+    主剧情模型跟随?: {
+        渠道ID: string;
+        模型: string;
+        阶段模型键: string[];
+    };
 }
 
 export type 可用视觉区域 = '聊天' | '旁白' | '角色对话' | '判定' | '顶部栏' | '左侧栏' | '右侧栏' | '角色档案';

@@ -239,8 +239,7 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
         }
     });
 
-    test('Full 2.0 flow: WorldGen -> Opening -> Turn 1 -> StoryModal clues -> Zero Battle/Auction UI', async ({ page }, testInfo) => {
-        test.setTimeout(120000);
+    async function startOpening(page, { failRequest, backupChannel = false } = {}) {
         const pageErrors = [];
         const capturedCalls = [];
         page.on('pageerror', (err) => { console.log('[PAGEERROR]', err.message); pageErrors.push(err.message); });
@@ -265,6 +264,8 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
         await page.route('**/v1/chat/completions', async (route) => {
             const body = route.request().postDataJSON();
             const joined = (body?.messages || []).map((m) => `${m.role}: ${m.content}`).join('\n');
+            const failure = failRequest?.(body.model, joined);
+            if (failure) return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify(failure) });
             console.log('[AI_ROUTE_CALL]', {
                 stream: body?.stream,
                 msgCount: body?.messages?.length,
@@ -402,6 +403,7 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
                 文生图功能启用: false
             }
         };
+        if (backupChannel) apiSettings.configs.push({ ...apiSettings.configs[0], id: 'backup', 名称: '备用测试渠道', model: 'mock-backup' });
         await putSetting(page, 'api_settings', apiSettings);
         await putSetting(page, 'app_theme', 'day');
         await page.evaluate((s) => {
@@ -441,6 +443,69 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
         const confirmStartBtn = page.getByRole('button', { name: '开始生成', exact: true }).first();
         await expect(confirmStartBtn).toBeVisible({ timeout: 5000 });
         await confirmStartBtn.click();
+        return { capturedCalls, pageErrors };
+    }
+
+    test('429 后换模型快速重开，跳过的变量可从原队列续跑', async ({ page }, testInfo) => {
+        test.setTimeout(150000);
+        let skipVariable = true;
+        let skipped = false;
+        const variableModels = [];
+        const errorBody = { error: { type: 'rate_limit_exceeded', message: "You've reached your usage limit for this model (resets in 3 hours, 37 minutes). Generate_content_requests_per_user_per_day_limit_exceeded " + 'long_provider_field'.repeat(130) } };
+        page.on('dialog', async dialog => {
+            if (dialog.type() === 'confirm' && dialog.message().includes('开局变量生成')) skipped = true;
+            await dialog.dismiss();
+        });
+        await startOpening(page, { backupChannel: true, failRequest(model, prompt) {
+            if (model === 'mock-flash' && prompt.includes('开局前就已经上了发条')) return errorBody;
+            if (prompt.includes('【变量生成COT】')) {
+                variableModels.push(model);
+                if (skipVariable) return errorBody;
+            }
+        } });
+        await expect(page.getByText('FAILED', { exact: true })).toBeVisible({ timeout: 30000 });
+        await expect(page.getByText(/每日配额已用尽/).first()).toContainText('3 小时 37 分钟');
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect(page.getByText('FAILED', { exact: true })).toBeVisible();
+            const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+            expect(widths[0]).toBeLessThanOrEqual(widths[1] + 1);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByRole('button', { name: '江湖设置' }).click();
+        const api = page.getByRole('button', { name: '接口连接', exact: true });
+        if (!await api.isVisible()) await page.getByRole('button', { name: /模型与接口/ }).click();
+        await api.click();
+        await page.getByRole('button', { name: /备用测试渠道/ }).click();
+        await page.getByRole('button', { name: '保存配置' }).click();
+        await page.getByRole('button', { name: '关闭设置' }).click();
+        await page.getByRole('button', { name: '快速重开', exact: true }).click();
+        await page.getByRole('button', { name: '世界观 + 开局剧情', exact: true }).click();
+        await page.getByRole('button', { name: '立即执行', exact: true }).click();
+        await expect(page.getByText('这庙里潮气重', { exact: false }).first()).toBeVisible({ timeout: 40000 });
+        await expect.poll(() => skipped, { timeout: 40000 }).toBe(true);
+        await expect(page.getByText('FAILED', { exact: true })).toHaveCount(0);
+        await expect(page.getByText(/系统: 正在生成(?:数据|开场内容)/)).toHaveCount(0);
+        await page.getByTitle('展开独立更新阶段队列').click();
+        const row = page.locator('.rounded.border').filter({ has: page.getByText('开局变量生成', { exact: true }) }).last();
+        await expect(row).toContainText('已跳过');
+        await expect(row).not.toContainText('long_provider_field');
+        skipVariable = false;
+        await row.getByRole('button', { name: '变量续跑', exact: true }).click();
+        await expect(row.getByRole('button', { name: '查看原始回复' })).toBeVisible({ timeout: 25000 });
+        await expect(row).not.toContainText('已跳过');
+        await expect(row).not.toContainText('429');
+        await expect(row).toContainText('mock-backup');
+        await row.getByRole('button', { name: '查看原始回复' }).click();
+        const detail = page.getByText('开局变量生成 — 原始回复', { exact: true }).locator('..');
+        await expect(detail.locator('pre')).toContainText('状态一致');
+        expect(variableModels.every(model => model === 'mock-backup')).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath('recovered-opening-queue.png'), animations: 'disabled' });
+    });
+
+    test('Full 2.0 flow: WorldGen -> Opening -> Turn 1 -> StoryModal clues -> Zero Battle/Auction UI', async ({ page }, testInfo) => {
+        test.setTimeout(120000);
+        const { capturedCalls, pageErrors } = await startOpening(page);
 
         // Wait for Turn 0 prose to appear (use phrase unique to turn0_opening_v2, not world_bible_v2 preview)
         await expect(page.getByText('这庙里潮气重', { exact: false }).first()).toBeVisible({ timeout: 25000 });

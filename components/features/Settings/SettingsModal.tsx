@@ -95,7 +95,7 @@ interface Props {
     当前叙事平静值?: 叙事状态结构 | null;
 
     // Actions
-    onSaveApi: (config: 接口设置结构) => void;
+    onSaveApi: (config: 接口设置结构) => void | Promise<void>;
     onSaveVisual: (config: 视觉设置结构) => void;
     onSaveGame?: (config: 游戏设置结构) => void; 
     onSaveMemory?: (config: 记忆配置结构) => void;

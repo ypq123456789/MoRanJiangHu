@@ -39,6 +39,32 @@ const 构造设置 = (功能模型占位: Record<string, unknown> = {}) => 规�
 });
 
 describe('生成流程图一键套用主剧情模型', () => {
+    it('保存并重新加载后主剧情换渠道及模型，套用过的阶段继续跟随，手动覆盖的阶段保留', () => {
+        const applied = 套用主剧情模型到生成阶段(构造设置()).设置;
+        const changed = 规范化接口设置({
+            ...JSON.parse(JSON.stringify(applied)), activeConfigId: 'old-channel',
+            功能模型占位: { ...applied.功能模型占位, 文章优化使用模型: '自选模型' }
+        });
+        expect(获取变量计算接口配置(changed)).toMatchObject({ model: 'old-model', baseUrl: 'https://old.example.test/v1' });
+        expect(changed.功能模型占位.文章优化使用模型).toBe('自选模型');
+        expect(changed.功能模型占位.文章优化渠道ID).toBe('main-channel');
+        const next = 规范化接口设置({ ...changed, configs: changed.configs.map(config =>
+            config.id === 'old-channel' ? { ...config, model: 'another-model' } : config) });
+        expect(next.功能模型占位.地图自动更新使用模型).toBe('another-model');
+        expect(next.功能模型占位.文章优化使用模型).toBe('自选模型');
+    });
+
+    it('旧版整组套用配置可继承后续切换；零散的同名模型及独立地址保持原配置', () => {
+        const oldApplied = 套用主剧情模型到生成阶段(构造设置()).设置;
+        const legacy = { activeConfigId: oldApplied.activeConfigId, configs: oldApplied.configs, 功能模型占位: oldApplied.功能模型占位 };
+        const migrated = 规范化接口设置(legacy);
+        const changed = 规范化接口设置({ ...migrated, activeConfigId: 'old-channel' });
+        expect(changed.功能模型占位.变量计算使用模型).toBe('old-model');
+        const independent = 规范化接口设置({ ...legacy, 功能模型占位: { ...legacy.功能模型占位, 文章优化API地址: 'https://independent.test/v1' } });
+        expect(规范化接口设置({ ...independent, activeConfigId: 'old-channel' }).功能模型占位.变量计算使用模型).toBe('main-model');
+        const ownEndpoint = 规范化接口设置({ ...migrated, 功能模型占位: { ...migrated.功能模型占位, 变量计算API地址: 'https://independent.test/v1' } });
+        expect(规范化接口设置({ ...ownEndpoint, activeConfigId: 'old-channel' }).功能模型占位.变量计算使用模型).toBe('main-model');
+    });
     it('新配置默认执行变量与地图更新，两个阶段能继承仅在主剧情页指定的模型', () => {
         const settings = 构造设置({ 主剧情使用模型: 'story-only-model' });
         settings.configs[0].model = '';

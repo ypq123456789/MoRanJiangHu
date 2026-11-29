@@ -5,6 +5,7 @@ import TurnItem from './TurnItem';
 import { 构建区域文字样式 } from '../../../utils/visualSettings';
 import BookLoader from '../../ui/BookLoader';
 import { buildHistoryDebugSummary, recordSaveLoadTrace } from '../../../utils/saveLoadTrace';
+import { formatGenerationErrorForDisplay } from '../../../utils/generationErrorDisplay';
 
 interface Props {
     history: 聊天记录结构[];
@@ -34,6 +35,8 @@ type 流式草稿显示结构 = {
     是否失败提示: boolean;
 };
 
+const 失败提示前缀 = /^(?:【(?:生成失败|开局生成失败|开局剧情重生成失败)】|\[(?:开局生成失败|开局剧情重生成失败)\])/;
+
 const 解析流式草稿显示 = (content: string): 流式草稿显示结构 => {
     const source = typeof content === 'string' ? content : '';
     if (!source) {
@@ -48,7 +51,7 @@ const 解析流式草稿显示 = (content: string): 流式草稿显示结构 => 
 
     const trimmedSource = source.trim();
     const 是否状态提示 = /^【(?:生成中|自动重试中)】/.test(trimmedSource);
-    const 是否失败提示 = /^(?:【(?:生成失败|开局生成失败|开局剧情重生成失败)】|\[(?:开局生成失败|开局剧情重生成失败)\])/.test(trimmedSource);
+    const 是否失败提示 = 失败提示前缀.test(trimmedSource);
     if (是否状态提示 || 是否失败提示) {
         return {
             是否思考中: false,
@@ -419,7 +422,7 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
     }, [最新回合定位签名, latestTurnAnchorIndex, loading, scrollRef, 清理隐藏按钮计时器, history, 获取本回合起点索引]);
 
     return (
-        <div className="relative flex-1 min-h-0">
+        <div className="relative min-h-0 min-w-0 flex-1">
             <div
                 className="h-full overflow-y-auto px-4 md:px-12 py-6 space-y-8 scroll-smooth custom-scrollbar bg-white/8 touch-pan-y"
                 ref={scrollRef}
@@ -525,7 +528,7 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
 
                         return (
                             <div key={absoluteIdx} ref={(node) => { 消息容器Refs.current[absoluteIdx] = node; }} className="flex w-full justify-center animate-slide-in mb-6">
-                                <div className="w-full max-w-3xl px-1 md:px-4">
+                                <div className="w-full min-w-0 max-w-3xl px-1 md:px-4">
                                     <div className="relative mx-auto max-w-[94%] md:max-w-[88%] rounded-2xl border border-wuxia-cyan/40 bg-gradient-to-b from-wuxia-cyan/10 via-black/55 to-black/65 px-4 py-3 shadow-[0_8px_28px_rgba(0,0,0,0.45)]">
                                         <span className="block tracking-[0.2em] text-wuxia-cyan/90 font-mono mb-2" style={{ fontSize: 微字号 }}>
                                             流式草稿
@@ -543,8 +546,10 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                                             </div>
                                         )}
 
-                                        <p className="whitespace-pre-wrap leading-relaxed text-gray-100" style={chatStyle}>
-                                            {displayText || (shouldCollapseThinking && streamDisplay.是否思考中 ? '...' : '...')}
+                                        <p className="whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed text-gray-100" style={chatStyle}>
+                                            {streamDisplay.是否失败提示 || displayText.trimStart().startsWith('【自动重试中】')
+                                                ? formatGenerationErrorForDisplay(displayText)
+                                                : displayText || '...'}
                                         </p>
                                         <div className="mt-2 flex items-center justify-between">
                                             <span className={footerLabelClass} style={{ fontSize: 微字号 }}>{footerLabel}</span>
@@ -562,10 +567,11 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
 
                     // 4. System info messages
                     if (msg.role === 'system') {
+                        const isFailure = 失败提示前缀.test((msg.content || '').trimStart());
                         return (
                             <div key={absoluteIdx} ref={(node) => { 消息容器Refs.current[absoluteIdx] = node; }} className="flex w-full justify-center mb-4 opacity-90">
-                                <div className="bg-black/40 text-wuxia-gold/90 px-4 py-2 border border-wuxia-gold/30 font-mono rounded" style={{ fontSize: 紧凑等宽字号 }}>
-                                    {msg.content}
+                                <div className={`min-w-0 max-w-full [overflow-wrap:anywhere] bg-black/40 text-wuxia-gold/90 px-4 py-2 border border-wuxia-gold/30 font-mono rounded ${isFailure ? 'whitespace-pre-wrap' : ''}`} style={{ fontSize: 紧凑等宽字号 }}>
+                                    {isFailure ? formatGenerationErrorForDisplay(msg.content) : msg.content}
                                 </div>
                             </div>
                         );
