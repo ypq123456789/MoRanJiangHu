@@ -675,6 +675,18 @@ export const 执行世界生成工作流 = async (
                             else 重置为完整预算();
                             开局流式历史更新器?.更新(`【生成中】${repairLabel}，已通过校验的内容已保留。`, { immediate: true });
                         },
+                        onRegenerate: (attempt, issues) => {
+                            // 定向修补救不回来（如地图节点数远不足）时自动整份重生成，不让玩家手动点「快速重开」。
+                            repairLabel = `自动重新生成（第 ${attempt} 次）`;
+                            worldDeltaReceived = true;
+                            if (openingRequestStreaming) 标记活动();
+                            else 重置为完整预算();
+                            const summary = issues.map((text) => text.replace(/^<[^>]+>/, '')).join('；');
+                            开局流式历史更新器?.更新(
+                                `【生成中】首稿未通过完整性校验（${summary}），正在${repairLabel}，无需手动操作。`,
+                                { immediate: true }
+                            );
+                        },
                         onDelta: openingRequestStreaming
                             ? (_delta, accumulated) => {
                                 标记活动();

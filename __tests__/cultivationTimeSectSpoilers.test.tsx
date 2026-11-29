@@ -210,7 +210,10 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
             </div>
         );
 
+        // 悬浮框只在 hover/focus 时挂载（portal 到 body），不再常驻 DOM
+        fireEvent.mouseEnter(screen.getByRole('button', { name: /黑水村/ }));
         expect(screen.getByText('城北荒僻村落，外头常有散修出没。')).toBeTruthy();
+        fireEvent.mouseEnter(screen.getByRole('button', { name: /青岚剑宗/ }));
         expect(screen.getByText('盘踞苍梧郡的剑道大宗，戒律森严。')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: /黑水村/ }));
@@ -218,6 +221,33 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
 
         fireEvent.click(screen.getByRole('button', { name: /青岚剑宗/ }));
         expect(onOpenFaction).toHaveBeenCalledWith('fac_qinglan');
+    });
+
+    it('名词悬浮框通过 portal 挂在 body 下并用 fixed 定位，不再被正文容器的 overflow-hidden 裁切', () => {
+        const mapNodes = [
+            { ID: 'loc_qingyang', 名称: '青阳镇', 层级: '小地点', 描述: '雨夜里的青石板小镇。', 归属: { 大地点: '东荒', 中地点: '青州', 小地点: '青阳镇' } }
+        ] as any[];
+        const { container } = render(
+            <div style={{ overflow: 'hidden', height: 20 }}>
+                {渲染含档案引用文本('秋雨敲打着青阳镇西街的青瓦屋檐。', [], undefined, undefined, undefined, undefined, mapNodes, vi.fn())}
+            </div>
+        );
+        const btn = screen.getByRole('button', { name: '青阳镇' });
+        act(() => { fireEvent.mouseEnter(btn); });
+        const tooltip = document.querySelector('[data-entity-tooltip="location"]') as HTMLElement | null;
+        expect(tooltip).toBeTruthy();
+        // 挂在 body 下而不是正文容器里，所以祖先的 overflow-hidden 裁不到它
+        expect(tooltip!.parentElement).toBe(document.body);
+        expect(container.contains(tooltip)).toBe(false);
+        expect(tooltip!.className).toContain('fixed');
+        expect(tooltip!.className).not.toContain('absolute');
+        expect(tooltip!.style.visibility).toBe('visible');
+        expect(tooltip!.textContent).toContain('青阳镇');
+        expect(tooltip!.textContent).toContain('雨夜里的青石板小镇。');
+        // jsdom 里 getBoundingClientRect 全是 0，上方空间不足 → 自动翻到下方（top 为 gap），而不是被裁掉
+        expect(tooltip!.style.top).toBe('8px');
+        act(() => { fireEvent.mouseLeave(btn); });
+        expect(document.querySelector('[data-entity-tooltip="location"]')).toBeNull();
     });
 
     it('正文纯文本已知地点与势力兜底可悬浮并点击跳转，且按最长名称优先匹配', () => {
@@ -250,12 +280,16 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
 
         const townBtn = screen.getByRole('button', { name: '青溪镇' });
         expect(screen.queryByRole('button', { name: '青溪' })).toBeNull();
+        fireEvent.mouseEnter(townBtn);
         expect(screen.getByText('边陲小集镇，坊市热闹。')).toBeTruthy();
+        fireEvent.mouseLeave(townBtn);
         fireEvent.click(townBtn);
         expect(onOpenMap).toHaveBeenCalledWith('loc_qingxizhen');
 
         const factionBtn = screen.getByRole('button', { name: '血账房' });
+        fireEvent.mouseEnter(factionBtn);
         expect(screen.getByText('专营高利灵石死债的地下账房。')).toBeTruthy();
+        fireEvent.mouseLeave(factionBtn);
         fireEvent.click(factionBtn);
         expect(onOpenFaction).toHaveBeenCalledWith('fac_xuezhangfang');
     });
