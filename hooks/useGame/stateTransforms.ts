@@ -17,7 +17,7 @@ import { 规范化消耗品使用效果 } from '../../utils/itemEffects';
 import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
-import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
+import { 获取题材模式配置, 题材是否仙侠 } from '../../utils/topicModeProfiles';
 import { 计算功法数值明细, 规范化功法装配, 纠正功法标准类型, 规范化功法境界要求 } from '../../utils/cultivationSystem';
 import { 是否储物扩容物品, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
@@ -932,10 +932,11 @@ export const 推断物品默认类型与描述 = (
 
     let 类型 = cleanType;
     if (!类型 || 类型 === '剧情物品') {
-        if (/(丹|散|药|丸|膏|饮|酒|符)/u.test(cleanName)) {
-            类型 = '消耗品';
-        } else if (/(秘籍|残卷|功法|剑谱|刀法|心法|要诀)/u.test(cleanName)) {
+        // 明确的类别词优先于单字药名词根：「炼丹秘籍」是秘籍不是丹药，「清心散」才是消耗品
+        if (/(秘籍|残卷|功法|剑谱|刀法|心法|要诀|图谱|诀)/u.test(cleanName)) {
             类型 = '秘籍';
+        } else if (/(丹|散|药|丸|膏|饮|酒|符)/u.test(cleanName)) {
+            类型 = '消耗品';
         } else if (/(剑|刀|枪|戟|弓|扇)/u.test(cleanName)) {
             // 必须落到具体类别：装备详情与背包筛选都只认 武器 / 防具 / 饰品，泛化的「装备」两头都不显示数值。
             类型 = '武器';
@@ -952,6 +953,9 @@ export const 推断物品默认类型与描述 = (
     if (!描述 || 描述 === '剧情获取') {
         if (/灵石/u.test(cleanName)) {
             描述 = '蕴含天地灵气的修行灵石，可用于吐纳修炼或坊市交易。';
+        } else if (类型 === '秘籍') {
+            // 描述与推断类型保持一致：写成药散描述会被 itemEffects 补出回血效果
+            描述 = '记载一门修习法门的秘本，需静心研读方可领悟。';
         } else if (/(铜钱|银两|碎银|元宝)/u.test(cleanName)) {
             描述 = '坊市间通行的凡俗钱币，可用来购置日常所需。';
         } else if (/(清心|止血|伤药|金疮|活血|丹|散|药|丸)/u.test(cleanName)) {
@@ -1395,7 +1399,9 @@ const 标准化功法列表 = (raw: any): any[] => {
                 境界限制: 规范化功法境界要求(
                     规范化文本(item?.境界限制),
                     品质,
+                    // 来源 / 境界 / 消耗类型都没给线索时按当前题材取默认表，否则仙侠开局会写出武侠的「三流境界」
                     类型 === '法诀' || 类型 === '术法' || 类型 === '神通' || 类型 === '遁法'
+                        || 题材是否仙侠(_当前题材模式)
                         || /灵|仙|真宫|剑宗|引气|炼气|筑基|金丹/u.test(`${名称} ${item?.来源 || ''} ${item?.境界限制 || ''} ${item?.消耗类型 || ''}`)
                 ),
                 大成方向: 规范化文本(item?.大成方向, 数值参考.大成加成描述),

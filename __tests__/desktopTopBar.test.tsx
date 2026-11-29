@@ -54,18 +54,24 @@ describe('桌面顶部状态栏（TopBar）', () => {
             地图层级: [
                 { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
                 { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
-                // 两座不同的建筑里都有一间「正堂」
-                { ID: 'v1', 名称: '杨家旧屋', 层级: '区地点', 父级ID: 'c1' },
-                { ID: 'hall_yang', 名称: '正堂', 层级: '子地点', 父级ID: 'v1' },
-                { ID: 'hall_chen', 名称: '正堂', 层级: '子地点', 父级ID: 'c1' }
+                // 同一条祖先链的两层都叫「听雨楼」：小地点是一整座楼，具体地点是楼里的一个房间
+                { ID: 'b1', 名称: '听雨楼', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 'b1_room', 名称: '听雨楼', 层级: '区地点', 父级ID: 'b1' },
+                { ID: 'desk', 名称: '柜台', 层级: '子地点', 父级ID: 'b1_room' }
             ]
         } as any;
-        const env = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '杨家旧屋', 具体地点: '正堂' } as any;
+        const env = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '听雨楼', 具体地点: '听雨楼' } as any;
         render(<TopBar 环境={env} world={world} timeFormat="传统" onOpenMapLocation={onOpenMapLocation} />);
-        const segs = screen.getAllByText('正堂').filter((el) => el.getAttribute('data-loc-ref'));
-        // 祖先里的「正堂」（杨家旧屋的那间）与当前位置的「正堂」（直接挂在州陆下的那间）必须是不同 ID
+        const segs = screen.getAllByText('听雨楼').filter((el) => el.getAttribute('data-loc-ref'));
+        // 小地点的「听雨楼」与具体地点的「听雨楼」必须同时出现，且各自带不同 ID
+        expect(segs).toHaveLength(2);
         const refs = segs.map((el) => el.getAttribute('data-loc-ref'));
-        expect(new Set(refs).size).toBe(refs.length);
+        expect(new Set(refs).size).toBe(2);
+        // 按名称回查会让两段都绑到第一个节点；逐段点击校验回调参数
+        segs.forEach((seg, i) => {
+            fireEvent.click(seg);
+            expect(onOpenMapLocation).toHaveBeenNthCalledWith(i + 1, refs[i]);
+        });
     });
 
     it('末级地名与上级同名时仍保留末级作为当前地点', () => {

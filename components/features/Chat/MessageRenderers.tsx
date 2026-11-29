@@ -635,9 +635,11 @@ export const 渲染含档案引用文本 = (
         | { kind: 'location'; name: string; entity: 地图层级结构 }
         | { kind: 'faction'; name: string; entity: 势力结构 }
     > = [];
+    // 同名地点 / 势力（例如两座建筑里各有一间「正堂」）无法从正文判断指哪一处：整体不做链接。
+    // 但歧义名仍要参与最长匹配，否则「你到了青溪镇」会被更短的「青溪」吞掉并跳到另一处地点。
+    const ambiguousNames = new Set<string>();
     const seenNames = new Set<string>();
     if (Array.isArray(mapNodes)) {
-        // 同名地点（例如两座建筑里各有一间「正堂」）无法从正文判断指哪一处，整体不做链接，避免跳到错误支系
         const locationNameCount = new Map<string, number>();
         for (const node of mapNodes) {
             const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
@@ -645,14 +647,13 @@ export const 渲染含档案引用文本 = (
         }
         for (const node of mapNodes) {
             const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
-            if (name.length >= 2 && locationNameCount.get(name) === 1 && !seenNames.has(`loc:${name}`)) {
-                seenNames.add(`loc:${name}`);
-                entityEntries.push({ kind: 'location', name, entity: node });
-            }
+            if (name.length < 2 || seenNames.has(`loc:${name}`)) continue;
+            seenNames.add(`loc:${name}`);
+            if (locationNameCount.get(name) === 1) entityEntries.push({ kind: 'location', name, entity: node });
+            else ambiguousNames.add(name);
         }
     }
     if (Array.isArray(factions)) {
-        // 同名势力多于一条时整体不做链接（无法从正文判断指哪一个）
         const factionNameCount = new Map<string, number>();
         for (const faction of factions) {
             const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
@@ -660,21 +661,26 @@ export const 渲染含档案引用文本 = (
         }
         for (const faction of factions) {
             const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
-            if (name.length >= 2 && factionNameCount.get(name) === 1 && !seenNames.has(`fac:${name}`)) {
-                seenNames.add(`fac:${name}`);
-                entityEntries.push({ kind: 'faction', name, entity: faction });
-            }
+            if (name.length < 2 || seenNames.has(`fac:${name}`)) continue;
+            seenNames.add(`fac:${name}`);
+            if (factionNameCount.get(name) === 1) entityEntries.push({ kind: 'faction', name, entity: faction });
+            else ambiguousNames.add(name);
         }
     }
     entityEntries.sort((a, b) => b.name.length - a.name.length);
-    const plainEntityMap = new Map<string, { kind: 'location' | 'faction'; entity: any }>();
+    // 纯文本匹配表：歧义名占位为 null —— 命中后按原文输出，不生成链接
+    const plainEntityMap = new Map<string, { kind: 'location' | 'faction'; entity: any } | null>();
+    for (const name of ambiguousNames) {
+        if (!plainEntityMap.has(name)) plainEntityMap.set(name, null);
+    }
     for (const entry of entityEntries) {
         if (!plainEntityMap.has(entry.name)) {
             plainEntityMap.set(entry.name, { kind: entry.kind, entity: entry.entity });
         }
     }
-    const plainPattern = entityEntries.length > 0
-        ? new RegExp(`(${Array.from(plainEntityMap.keys()).map(转义正则文本).join('|')})`, 'g')
+    // 正则交替按书写顺序首匹配而非最长匹配，候选名必须按长度降序排列，长名才能优先于它包含的短名
+    const plainPattern = plainEntityMap.size > 0
+        ? new RegExp(`(${Array.from(plainEntityMap.keys()).sort((a, b) => b.length - a.length).map(转义正则文本).join('|')})`, 'g')
         : null;
 
     let keySeq = 0;
@@ -690,30 +696,33 @@ export const 渲染含档案引用文本 = (
         while ((plainMatch = plainPattern.exec(segment)) !== null) {
             const matchedName = plainMatch[1];
             const found = plainEntityMap.get(matchedName);
-            if (!found) continue;
-            if (plainMatch.index > plainLast) {
-                out.push(segment.slice(plainLast, plainMatch.index));
-            }
-            if (found.kind === 'location') {
-                out.push(
-                    <LocationReferenceButton
-                        key={`loc-plain-${keySeq++}-${plainMatch.index}`}
-                        name={matchedName}
-                        location={found.entity}
-                        onOpenMapLocation={onOpenMapLocation}
-                        showBrackets={false}
-                    />
-                );
+            // 歧义名：只吞掉位置、不生成链接，避免回退到更短的唯一名（「青溪镇」→ 错链到「青溪」）
+            if (!found) {
+                if (plainMatch.index > plainLast) out.push(segment.slice(plainLast, plainMatch.index));
+                out.push(matchedName);
             } else {
-                out.push(
-                    <FactionReferenceButton
-                        key={`fac-plain-${keySeq++}-${plainMatch.index}`}
-                        name={matchedName}
-                        faction={found.entity}
-                        onOpenFaction={onOpenFaction}
-                        showBrackets={false}
-                    />
-                );
+                if (plainMatch.index > plainLast) out.push(segment.slice(plainLast, plainMatch.index));
+                if (found.kind === 'location') {
+                    out.push(
+                        <LocationReferenceButton
+                            key={`loc-plain-${keySeq++}-${plainMatch.index}`}
+                            name={matchedName}
+                            location={found.entity}
+                            onOpenMapLocation={onOpenMapLocation}
+                            showBrackets={false}
+                        />
+                    );
+                } else {
+                    out.push(
+                        <FactionReferenceButton
+                            key={`fac-plain-${keySeq++}-${plainMatch.index}`}
+                            name={matchedName}
+                            faction={found.entity}
+                            onOpenFaction={onOpenFaction}
+                            showBrackets={false}
+                        />
+                    );
+                }
             }
             plainLast = plainMatch.index + matchedName.length;
         }

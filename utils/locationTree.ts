@@ -246,6 +246,13 @@ export const 构建地点树 = (
     let 已定位场所: 地点树节点 | undefined;
     // 环境里最深的一级是否在地图树里定位成功；没定位到说明地图尚未收录当前位置（例如刚进入新场景）。
     let 当前位置已在地图定位 = false;
+    // 环境字段与地图层级的对应关系，仅用于同名候选多于一个时收窄
+    const 环境字段对应层级: Record<'大地点' | '中地点' | '小地点' | '具体地点', string[]> = {
+        大地点: ['寰宇', '大地点'],
+        中地点: ['中地点'],
+        小地点: ['小地点'],
+        具体地点: ['区地点', '子区域', '子地点']
+    };
     if (env) {
         const named = (name: string) => nodes.filter(n => 归一化地图文本(n.名称) === 归一化地图文本(name));
         const envFieldNames = ['大地点', '中地点', '小地点', '具体地点'] as const;
@@ -282,6 +289,12 @@ export const 构建地点树 = (
                 if (local.length === 0 && strippedName && strippedName !== name) {
                     const strippedMatches = named(strippedName);
                     local = parent ? strippedMatches.filter(isDescendantOfParent) : (祖先断链 ? [] : strippedMatches);
+                }
+                // 同名候选多于一个时先按环境字段对应的地图层级收窄：
+                // 小地点「听雨楼」下面还有一个同名房间「听雨楼」，不收窄会判成歧义而断链
+                if (local.length > 1) {
+                    const byLayer = local.filter((n) => 环境字段对应层级[field]?.includes(n.层级));
+                    if (byLayer.length === 1) local = byLayer;
                 }
                 if (local.length === 1) {
                     currentNode = local[0];

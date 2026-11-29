@@ -229,6 +229,37 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(result.mapLayers.filter(n => n.父级ID === '6')).toHaveLength(2);
     });
 
+    it('地图修补整体替换时保留上一版已有的房间通路：只补回对端仍存在的，不凭空给无通路房间加门', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        // 在区地点「地点20」下加三个房间：甲↔乙 已登记通路，丙 无通路；同时把节点 8/9 挂错父级以触发结构修补
+        const room = (id: string, name: string, exits?: string[]) => ({ ID: id, 名称: name, 层级: '子地点', 父级ID: '20', ...(exits ? { 连通房间: exits } : {}) });
+        const broken = [
+            ...nodes.map((n, i) => (i === 8 || i === 9 ? { ...n, 父级ID: '1' } : n)),
+            room('r_jia', '东厢房', ['西厢房']),
+            room('r_yi', '西厢房', ['东厢房']),
+            room('r_bing', '柴房')
+        ];
+        // 修补轮：结构修好，但模型把房间通路都漏了（东厢房只记得一条已失效的暗道）
+        const repaired = [
+            ...nodes,
+            room('r_jia', '东厢房', ['已拆除的暗道']),
+            room('r_yi', '西厢房'),
+            room('r_bing', '柴房')
+        ];
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: broken })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: repaired })}</世界基底>`);
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        // 修补提示里带上已有通路，模型才知道哪些连接要保留
+        expect(requests.mock.calls[1][1].at(-1)?.content).toContain('连通房间');
+        const byId = new Map(result.mapLayers.map(n => [n.ID, n]));
+        expect((byId.get('r_jia') as any).连通房间).toEqual(['已拆除的暗道', '西厢房']);
+        expect((byId.get('r_yi') as any).连通房间).toEqual(['东厢房']);
+        // 原本没有通路的房间不会被凭空加门
+        expect((byId.get('r_bing') as any).连通房间).toBeUndefined();
+    });
+
     it('世界观在补写中变长且圣经未提供摘要时，从最终采用的正文生成摘要', async () => {
         const { world, nodes, bible, era } = worldFixture();
         vi.mocked(chatClient.请求模型文本)

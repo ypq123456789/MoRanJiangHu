@@ -28,7 +28,7 @@ import { 检测移动目的地冲突 } from '../utils/travelConflict';
 import { 创建开局门派状态 } from '../hooks/useGame/storyState';
 import { 构建初始伙伴NPC } from '../utils/openingCompanion';
 import { 渲染含档案引用文本 } from '../components/features/Chat/MessageRenderers';
-import { 推断物品默认类型与描述, 规范化角色物品容器映射 } from '../hooks/useGame/stateTransforms';
+import { 推断物品默认类型与描述, 规范化角色物品容器映射, 设置默认技艺运行时配置 } from '../hooks/useGame/stateTransforms';
 
 describe('时间格式、防剧透、功法数值与门派防冲突综合测试', () => {
     it('任务大限与标题时间口径一致，并提供24小时制悬浮说明', () => {
@@ -284,6 +284,28 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(onOpenMap).toHaveBeenCalledWith('loc_yangjia');
     });
 
+    it('歧义长名被整词吞掉后不回退成较短唯一名的链接，独立出现的短名仍可跳转', () => {
+        const onOpenMap = vi.fn();
+        // 「青溪」唯一；「青溪镇」有两处（分属不同支系）。正文写「青溪镇」时不能被「青溪」抢走并跳错。
+        const nodes = [
+            { ID: 'loc_qingxi', 名称: '青溪', 层级: '小地点', 描述: '一条穿城的溪。' },
+            { ID: 'loc_zhen_a', 名称: '青溪镇', 层级: '区地点', 父级ID: 'loc_qingxi', 描述: '东岸的镇子。' },
+            { ID: 'loc_zhen_b', 名称: '青溪镇', 层级: '区地点', 父级ID: 'loc_qingxi', 描述: '西岸的镇子。' }
+        ] as any[];
+        const { container } = render(
+            <div>{渲染含档案引用文本('你到了青溪镇，天色已晚。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap)}</div>
+        );
+        expect(container.textContent).toBe('你到了青溪镇，天色已晚。');
+        expect(screen.queryByRole('button', { name: '青溪' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '青溪镇' })).toBeNull();
+        // 独立出现的无歧义短名仍正常链接
+        render(
+            <div>{渲染含档案引用文本('你沿着青溪走了很久。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap)}</div>
+        );
+        fireEvent.click(screen.getByRole('button', { name: '青溪' }));
+        expect(onOpenMap).toHaveBeenCalledWith('loc_qingxi');
+    });
+
     it('两个势力记录同名时，正文里的势力名不再按名称跳转（避免跳到错误势力）', () => {
         const onOpenFaction = vi.fn();
         const sameNameFactions = [
@@ -296,6 +318,36 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
             </div>
         );
         expect(screen.queryByRole('button', { name: '青云盟' })).toBeNull();
+    });
+
+    it('势力同名的长名也不会回退成较短唯一势力的链接', () => {
+        const onOpenFaction = vi.fn();
+        const factions = [
+            { ID: 'fac_qingyun', 名称: '青云', 类型: '宗门', 描述: '宗门本体。' },
+            { ID: 'fac_zhi_a', 名称: '青云盟', 类型: '帮派', 描述: '东郡分舵。' },
+            { ID: 'fac_zhi_b', 名称: '青云盟', 类型: '帮派', 描述: '西郡分舵。' }
+        ] as any[];
+        const { container } = render(
+            <div>{渲染含档案引用文本('青云盟的人又来了。', [], undefined, undefined, undefined, undefined, undefined, undefined, factions, onOpenFaction)}</div>
+        );
+        expect(container.textContent).toBe('青云盟的人又来了。');
+        expect(screen.queryByRole('button', { name: '青云' })).toBeNull();
+    });
+
+    it('来源、境界、消耗类型都没给线索的功法：默认境界表跟随当前题材（仙侠→炼气期，武侠→三流境界）', () => {
+        const bareArt = { ID: 'kf_bare', 名称: '基础吐纳功', 类型: '内功', 品质: '凡品' };
+        设置默认技艺运行时配置('仙侠');
+        try {
+            const xianxia = 规范化角色物品容器映射({ 功法列表: [{ ...bareArt }] } as any, {} as any) as any;
+            expect(xianxia.功法列表[0].境界限制).toBe('炼气期');
+        } finally {
+            设置默认技艺运行时配置('武侠');
+        }
+        const wuxia = 规范化角色物品容器映射({ 功法列表: [{ ...bareArt }] } as any, {} as any) as any;
+        expect(wuxia.功法列表[0].境界限制).toBe('三流境界');
+        // 显式给出的有效境界限制不被题材默认值覆盖
+        const explicit = 规范化角色物品容器映射({ 功法列表: [{ ...bareArt, 境界限制: '金丹期' }] } as any, {} as any) as any;
+        expect(explicit.功法列表[0].境界限制).toBe('金丹期');
     });
 
     it('回放诊断包真实对话与存档物品：尖括号物品、纯文本地点与势力均可悬浮点击，且清洗剧情获取/剧情物品', () => {
@@ -325,6 +377,14 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(推断物品默认类型与描述('玄铁重甲', '剧情物品').类型).toBe('防具');
         expect(推断物品默认类型与描述('白玉佩', '剧情物品').类型).toBe('饰品');
         expect(推断物品默认类型与描述('青钢剑', '装备').类型).toBe('装备');
+        // 明确的类别词优先于单字药名词根：「炼丹秘籍」是秘籍，不是丹药；缺描述时也不能补出药散描述（否则会被补上回血效果）
+        const alchemyTome = 推断物品默认类型与描述('炼丹秘籍', '', '');
+        expect(alchemyTome.类型).toBe('秘籍');
+        expect(alchemyTome.描述).not.toMatch(/药散|疗伤|回血/);
+        expect(推断物品默认类型与描述('清心散', '', '').类型).toBe('消耗品');
+        expect(推断物品默认类型与描述('清心散', '', '').描述).toContain('药散');
+        // 显式类型仍然优先于名称推断
+        expect(推断物品默认类型与描述('炼丹秘籍', '消耗品', '').类型).toBe('消耗品');
         // 规范化物品列表时类型缺失的物品也必须按名称推断，不能先被填成「杂物」堵死推断
         const nameOnly = 规范化角色物品容器映射({ 物品列表: [{ 名称: '铁剑' }, { 名称: '疗伤药' }, { 名称: '青玉' }] } as any, {} as any);
         const nameOnlyItems = (nameOnly as any).物品列表 || [];
@@ -607,5 +667,32 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         const envBrokenAncestor = { 大地点: '东离州陆', 中地点: '不存在的郡', 小地点: '黑石城' } as any;
         const brokenChain = 解析标准地点层级链(twoBranches, envBrokenAncestor).map((c) => c.name);
         expect(brokenChain).toEqual(['东离州陆', '不存在的郡', '黑石城']);
+
+        // 同一祖先链里上下两级同名（小地点「听雨楼」里有房间「听雨楼」）：按环境字段对应的层级收窄，不判成歧义
+        const sameNameNested = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 'b1', 名称: '听雨楼', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 'b1_hall', 名称: '听雨楼', 层级: '区地点', 父级ID: 'b1' }
+            ]
+        } as any;
+        const nestedChain = 解析标准地点层级链(sameNameNested, { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '听雨楼', 具体地点: '听雨楼' } as any);
+        expect(nestedChain.map((c) => c.id)).toEqual(['r1', 'c1', 'b1', 'b1_hall']);
+
+        // 收窄不能误伤真正的歧义：两座不同建筑里各有一间「正堂」，层级相同无法收窄，不能随便挑一间
+        const twoHalls = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 'v1', 名称: '杨家旧屋', 层级: '区地点', 父级ID: 'c1' },
+                { ID: 'v2', 名称: '陈家老宅', 层级: '区地点', 父级ID: 'c1' },
+                { ID: 'h_a', 名称: '正堂', 层级: '子地点', 父级ID: 'v1' },
+                { ID: 'h_b', 名称: '正堂', 层级: '子地点', 父级ID: 'v2' }
+            ]
+        } as any;
+        const hallChain = 解析标准地点层级链(twoHalls, { 大地点: '太初灵界', 中地点: '东离州陆', 具体地点: '正堂' } as any);
+        expect(hallChain.map((c) => c.id)).not.toContain('h_a');
+        expect(hallChain.map((c) => c.id)).not.toContain('h_b');
     });
 });
