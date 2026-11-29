@@ -284,6 +284,20 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(onOpenMap).toHaveBeenCalledWith('loc_yangjia');
     });
 
+    it('两个势力记录同名时，正文里的势力名不再按名称跳转（避免跳到错误势力）', () => {
+        const onOpenFaction = vi.fn();
+        const sameNameFactions = [
+            { ID: 'fac_a', 名称: '青云盟', 类型: '帮派', 地盘归属: '东郡', 实力等级: 30, 描述: '东郡的青云盟分舵。' },
+            { ID: 'fac_b', 名称: '青云盟', 类型: '帮派', 地盘归属: '西郡', 实力等级: 50, 描述: '西郡的青云盟总舵。' }
+        ] as any[];
+        render(
+            <div>
+                {渲染含档案引用文本('青云盟的人又来了。', [], undefined, undefined, undefined, undefined, undefined, undefined, sameNameFactions, onOpenFaction)}
+            </div>
+        );
+        expect(screen.queryByRole('button', { name: '青云盟' })).toBeNull();
+    });
+
     it('回放诊断包真实对话与存档物品：尖括号物品、纯文本地点与势力均可悬浮点击，且清洗剧情获取/剧情物品', () => {
         const onOpenInventory = vi.fn();
         const onOpenMap = vi.fn();

@@ -43,32 +43,34 @@ const 颜色转透明度 = (color: string | undefined, alpha: number, fallback: 
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
-type AncestorToken = { type: 'seg'; text: string } | { type: 'ellipsis' };
+/** seg 带 index：渲染时要按它在祖先链里的位置取节点，不能按名称回查（同名祖先会绑到第一个）。 */
+type AncestorToken = { type: 'seg'; text: string; index: number } | { type: 'ellipsis' };
 
 export const buildVisibleAncestors = (ancestors: string[], collapseLevel: number): AncestorToken[] => {
     if (ancestors.length === 0) return [];
     if (ancestors.length === 1) {
-        return collapseLevel >= 1 ? [{ type: 'ellipsis' }] : [{ type: 'seg', text: ancestors[0] }];
+        return collapseLevel >= 1 ? [{ type: 'ellipsis' }] : [{ type: 'seg', text: ancestors[0], index: 0 }];
     }
     if (ancestors.length === 2) {
-        if (collapseLevel <= 0) return [{ type: 'seg', text: ancestors[0] }, { type: 'seg', text: ancestors[1] }];
-        if (collapseLevel === 1) return [{ type: 'ellipsis' }, { type: 'seg', text: ancestors[1] }];
+        if (collapseLevel <= 0) return [{ type: 'seg', text: ancestors[0], index: 0 }, { type: 'seg', text: ancestors[1], index: 1 }];
+        if (collapseLevel === 1) return [{ type: 'ellipsis' }, { type: 'seg', text: ancestors[1], index: 1 }];
         return [{ type: 'ellipsis' }];
     }
+    const last = ancestors.length - 1;
     if (collapseLevel <= 0) {
-        return ancestors.map((text) => ({ type: 'seg' as const, text }));
+        return ancestors.map((text, index) => ({ type: 'seg' as const, text, index }));
     }
     if (collapseLevel === 1) {
         return [
-            { type: 'seg', text: ancestors[0] },
+            { type: 'seg', text: ancestors[0], index: 0 },
             { type: 'ellipsis' },
-            { type: 'seg', text: ancestors[ancestors.length - 1] },
+            { type: 'seg', text: ancestors[last], index: last },
         ];
     }
     if (collapseLevel === 2) {
         return [
             { type: 'ellipsis' },
-            { type: 'seg', text: ancestors[ancestors.length - 1] },
+            { type: 'seg', text: ancestors[last], index: last },
         ];
     }
     return [{ type: 'ellipsis' }];
@@ -1165,11 +1167,10 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                         >
                             <span ref={locationInnerRef} className="topbar-location-inner">
                                 {visibleAncestors.map((token, idx) => {
-                                    const matchedAncestor = token.type === 'seg'
-                                        ? ancestorChainItems.find((a) => a.name === token.text)
-                                        : undefined;
+                                    // 按层级索引取节点：同名祖先（例如两座建筑里都叫「正堂」）不能都绑到第一个
+                                    const matchedAncestor = token.type === 'seg' ? ancestorChainItems[token.index] : undefined;
                                     return (
-                                        <React.Fragment key={token.type === 'ellipsis' ? `ellipsis-${idx}` : `${token.text}-${idx}`}>
+                                        <React.Fragment key={token.type === 'ellipsis' ? `ellipsis-${idx}` : `${token.text}-${token.index}`}>
                                             {token.type === 'ellipsis' ? (
                                                 <span className="topbar-loc-ellipsis" aria-hidden="true">…</span>
                                             ) : (

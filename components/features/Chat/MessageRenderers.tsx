@@ -511,11 +511,13 @@ const 查找正文引用势力 = (rawName: string, factions?: 势力结构[]): �
     if (!Array.isArray(factions) || factions.length === 0) return null;
     const normalized = 规范化物品引用文本(rawName);
     if (!normalized) return null;
-    return factions.find((faction) => {
-        const id = typeof faction?.ID === 'string' ? faction.ID.trim() : '';
-        const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
-        return id === normalized || name === normalized;
-    }) || null;
+    const factionID = (faction: 势力结构) => (typeof faction?.ID === 'string' ? faction.ID.trim() : '');
+    const factionName = (faction: 势力结构) => (typeof faction?.名称 === 'string' ? faction.名称.trim() : '');
+    const byId = factions.filter((faction) => factionID(faction) === normalized);
+    if (byId.length > 0) return byId[0];
+    // 势力记录没有名称去重：同名势力多于一条时不建链接，避免跳到错误势力
+    const byName = factions.filter((faction) => factionName(faction) === normalized);
+    return byName.length === 1 ? byName[0] : null;
 };
 
 const LocationReferenceButton: React.FC<{
@@ -650,9 +652,15 @@ export const 渲染含档案引用文本 = (
         }
     }
     if (Array.isArray(factions)) {
+        // 同名势力多于一条时整体不做链接（无法从正文判断指哪一个）
+        const factionNameCount = new Map<string, number>();
         for (const faction of factions) {
             const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
-            if (name.length >= 2 && !seenNames.has(`fac:${name}`)) {
+            if (name) factionNameCount.set(name, (factionNameCount.get(name) || 0) + 1);
+        }
+        for (const faction of factions) {
+            const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
+            if (name.length >= 2 && factionNameCount.get(name) === 1 && !seenNames.has(`fac:${name}`)) {
                 seenNames.add(`fac:${name}`);
                 entityEntries.push({ kind: 'faction', name, entity: faction });
             }

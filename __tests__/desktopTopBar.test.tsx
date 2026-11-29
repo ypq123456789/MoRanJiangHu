@@ -32,20 +32,40 @@ describe('桌面顶部状态栏（TopBar）', () => {
     it('中段上级地名按级别优先省略，当前地点始终独立保留', () => {
         const ancestors = ['东江州', '青溪镇', '河埠街早市'];
         expect(buildVisibleAncestors(ancestors, 0)).toEqual([
-            { type: 'seg', text: '东江州' },
-            { type: 'seg', text: '青溪镇' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '东江州', index: 0 },
+            { type: 'seg', text: '青溪镇', index: 1 },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 1)).toEqual([
-            { type: 'seg', text: '东江州' },
+            { type: 'seg', text: '东江州', index: 0 },
             { type: 'ellipsis' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 2)).toEqual([
             { type: 'ellipsis' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 3)).toEqual([{ type: 'ellipsis' }]);
+    });
+
+    it('祖先链里有同名地点时，每一段绑定各自层级的节点 ID，而不是都绑到第一个同名节点', () => {
+        const onOpenMapLocation = vi.fn();
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                // 两座不同的建筑里都有一间「正堂」
+                { ID: 'v1', 名称: '杨家旧屋', 层级: '区地点', 父级ID: 'c1' },
+                { ID: 'hall_yang', 名称: '正堂', 层级: '子地点', 父级ID: 'v1' },
+                { ID: 'hall_chen', 名称: '正堂', 层级: '子地点', 父级ID: 'c1' }
+            ]
+        } as any;
+        const env = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '杨家旧屋', 具体地点: '正堂' } as any;
+        render(<TopBar 环境={env} world={world} timeFormat="传统" onOpenMapLocation={onOpenMapLocation} />);
+        const segs = screen.getAllByText('正堂').filter((el) => el.getAttribute('data-loc-ref'));
+        // 祖先里的「正堂」（杨家旧屋的那间）与当前位置的「正堂」（直接挂在州陆下的那间）必须是不同 ID
+        const refs = segs.map((el) => el.getAttribute('data-loc-ref'));
+        expect(new Set(refs).size).toBe(refs.length);
     });
 
     it('末级地名与上级同名时仍保留末级作为当前地点', () => {

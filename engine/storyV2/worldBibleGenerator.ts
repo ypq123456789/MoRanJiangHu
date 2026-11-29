@@ -421,24 +421,38 @@ export const 生成世界与导演圣经V2 = async (params: {
         ...校验地图树结构(candidate.mapLayers),
         ...评估圣经完整度(candidate.directorBible, candidate.mapLayers, enabledPartnerNames, factionCount)
     ];
+    // 纪年缺失 / 无效不算致命结构问题（不能因此中断开局），但必须触发修补轮，否则开局时间会静默退回第 1 年。
+    const 纪年问题 = (candidate: WorldBibleGenerationResult): string[] =>
+        candidate.世界纪年 ? [] : ['<世界基底>缺少有效的「世界纪年」（需给出累计年份 >= 1，禁止写成 1 年或留空）'];
 
     let res = parseBundle(await callGen(messages, 0.75));
     let issues = countIssues(res);
+    let eraIssues = 纪年问题(res);
     let lastRepairError: unknown = null;
 
     // Up to 2 targeted repair/regenerate passes if structural count gates failed
-    for (let repairAttempt = 1; repairAttempt <= 2 && issues.length > 0; repairAttempt += 1) {
+    for (let repairAttempt = 1; repairAttempt <= 2 && (issues.length > 0 || eraIssues.length > 0); repairAttempt += 1) {
         try {
             const needMapRepair = 校验地图树结构(res.mapLayers).length > 0;
             const needWorldPromptRepair = !res.worldPrompt || res.worldPrompt.length < 220;
+            const needEraRepair = eraIssues.length > 0;
             const bibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
-            const sections = [needWorldPromptRepair && '世界观', needMapRepair && '世界基底', bibleIssues.length > 0 && '导演圣经'].filter((tag): tag is string => typeof tag === 'string');
+            const sections = [
+                needWorldPromptRepair && '世界观',
+                (needMapRepair || needEraRepair) && '世界基底',
+                bibleIssues.length > 0 && '导演圣经'
+            ].filter((tag): tag is string => typeof tag === 'string');
             params.onRepair?.(repairAttempt, sections);
             const repairPrompt = [
                 `本次只输出：${sections.map((tag) => `<${tag}>`).join('、')}。使用原协议完整闭合各块，保留已有设定，只修复下列问题。`,
                 ...issues.map((issue) => `- ${issue}`),
+                ...eraIssues.map((issue) => `- ${issue}`),
                 `上一版表层设定：${res.worldPrompt || res.directorBible.世界观表层摘要}`,
-                needMapRepair ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述 }) => ({ ID, 名称, 层级, 父级ID, 描述 })))}` : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
+                needMapRepair
+                    ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述 }) => ({ ID, 名称, 层级, 父级ID, 描述 })))}`
+                    : needEraRepair
+                        ? `已定地点（保持不变，只需补全「世界纪年」）：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`
+                        : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
                 bibleIssues.length ? `待修导演圣经：${JSON.stringify(res.directorBible)}` : `保留已定势力及其地图引用：${JSON.stringify(res.directorBible.势力暗账.map(({ 名称, 地盘 }) => ({ 名称, 地盘 })))}`
             ].join('\n');
             const repairedRaw = await callGen([
@@ -452,12 +466,14 @@ export const 生成世界与导演圣经V2 = async (params: {
             if (needMapRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0) res.mapLayers = repaired.mapLayers;
             // 修补轮只重写了圣经/世界观时，世界基底块为空，不要用它把首轮已生成的纪年覆盖成 null。
             if (repaired.世界纪年) res.世界纪年 = repaired.世界纪年;
+            else if (needEraRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0 && !res.mapLayers.length) res.mapLayers = repaired.mapLayers;
             const remainingBibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
             if (remainingBibleIssues.length && 评估圣经完整度(repaired.directorBible, res.mapLayers, enabledPartnerNames, factionCount).length < remainingBibleIssues.length) {
                 res.directorBible = repaired.directorBible;
             }
             res.rawText += `\n\n<!-- REPAIRED_BIBLE_${repairAttempt} -->\n${repairedRaw}`;
             issues = countIssues(res);
+            eraIssues = 纪年问题(res);
         } catch (err: any) {
             if (err?.name === 'AbortError' || signal?.aborted) {
                 throw err;
