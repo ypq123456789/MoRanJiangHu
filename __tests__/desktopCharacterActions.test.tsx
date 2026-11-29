@@ -145,8 +145,13 @@ it('角色栏头像失败显示复姓，保留换图、档案、变量、题材�
     fireEvent.click(screen.getByRole('button', { name: '变量管理' }));
     expect(props.onOpenCharacter).toHaveBeenCalledOnce();
     expect(props.onOpenVariableManager).toHaveBeenCalledOnce();
-    rerender(<LeftPanel {...props} gameConfig={{ 启用修炼体系: false, 启用饱腹口渴系统: false } as any} />);
+    // 玩家在设置页主动关闭修炼体系 → 尊重玩家，修炼相关 UI 全部隐藏
+    rerender(<LeftPanel {...props} gameConfig={{ 启用修炼体系: false, 启用修炼体系已手动设置: true, 启用饱腹口渴系统: false } as any} />);
     for (const label of [labels.能量, '饱腹', '水分', '筑基']) expect(screen.queryByText(label)).toBeNull();
+    // 题材包默认把开关写成 false、玩家从未手动关闭，但存档已有「筑基」境界 → 修炼 UI 仍可见，否则玩家找不到自己的功法
+    rerender(<LeftPanel {...props} gameConfig={{ 启用修炼体系: false, 启用修炼体系已手动设置: false, 启用饱腹口渴系统: false } as any} />);
+    expect(screen.getByText('筑基')).toBeTruthy();
+    for (const label of ['饱腹', '水分']) expect(screen.queryByText(label)).toBeNull();
 });
 
 describe('江湖手记', () => {

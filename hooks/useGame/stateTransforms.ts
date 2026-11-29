@@ -18,7 +18,7 @@ import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
-import { 计算功法数值明细, 规范化功法装配 } from '../../utils/cultivationSystem';
+import { 计算功法数值明细, 规范化功法装配, 纠正功法标准类型, 规范化功法境界要求 } from '../../utils/cultivationSystem';
 import { 是否储物扩容物品, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
@@ -921,6 +921,44 @@ const 装备简述 = (名称: string, 类型: string): string => {
     return '一件随身装备。';
 };
 
+export const 推断物品默认类型与描述 = (
+    name: string,
+    rawType?: string,
+    rawDesc?: string
+): { 类型: string; 描述: string } => {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanType = typeof rawType === 'string' ? rawType.trim() : '';
+    const cleanDesc = typeof rawDesc === 'string' ? rawDesc.trim() : '';
+
+    let 类型 = cleanType;
+    if (!类型 || 类型 === '剧情物品') {
+        if (/(丹|散|药|丸|膏|饮|酒|符)/u.test(cleanName)) {
+            类型 = '消耗品';
+        } else if (/(秘籍|残卷|功法|剑谱|刀法|心法|要诀)/u.test(cleanName)) {
+            类型 = '秘籍';
+        } else if (/(剑|刀|枪|戟|弓|扇|衫|衣|甲|袍|靴|鞋|冠|佩|戒|镯)/u.test(cleanName)) {
+            类型 = '装备';
+        } else {
+            类型 = '杂物';
+        }
+    }
+
+    let 描述 = cleanDesc;
+    if (!描述 || 描述 === '剧情获取') {
+        if (/灵石/u.test(cleanName)) {
+            描述 = '蕴含天地灵气的修行灵石，可用于吐纳修炼或坊市交易。';
+        } else if (/(铜钱|银两|碎银|元宝)/u.test(cleanName)) {
+            描述 = '坊市间通行的凡俗钱币，可用来购置日常所需。';
+        } else if (/(清心|止血|伤药|金疮|活血|丹|散|药|丸)/u.test(cleanName)) {
+            描述 = '随身备用的疗伤调息药散，关键时刻可解燃眉之急。';
+        } else {
+            描述 = '随身所得之物，尚待细察其用。';
+        }
+    }
+
+    return { 类型, 描述 };
+};
+
 const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
     if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
     const item = { ...rawItem } as any;
@@ -942,7 +980,12 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
         item.描述 = 描述;
     }
     if (item.待补装备引用 && item.描述 !== 装备简述(item.名称, item.类型)) delete item.待补装备引用;
-    item.类型 = 取首个有效文本片段(item?.类型, '杂物');
+    const rawItemType = 取首个有效文本片段(item?.类型, '杂物');
+    const inferredDefaults = 推断物品默认类型与描述(item.名称, rawItemType, item.描述);
+    item.类型 = inferredDefaults.类型;
+    if (!item.描述 || item.描述 === '剧情获取') {
+        item.描述 = inferredDefaults.描述;
+    }
     item.品质 = 取首个有效文本片段(item?.品质, '凡品');
     item.重量 = 规范化物品重量(item);
     item.堆叠数量 = Math.max(1, 规范化整数(item?.堆叠数量, 1));
@@ -1252,7 +1295,8 @@ const 标准化功法列表 = (raw: any): any[] => {
             const item = { ...source } as any;
             const 名称 = 规范化文本(item?.名称, `未命名功法${index + 1}`) || `未命名功法${index + 1}`;
             const 品质 = 规范化功法枚举(item?.品质, 功法品质列表, '凡品');
-            const 类型 = 规范化功法枚举(item?.类型, 功法类型列表(), '被动');
+            const rawTypeText = 规范化文本(item?.类型);
+            const 类型 = 纠正功法标准类型(名称, 功法类型列表().includes(rawTypeText) ? rawTypeText : (rawTypeText || '被动'));
             const budget = 功法品质预算[品质] || 功法品质预算.凡品;
             const passiveLike = 功法偏被动(类型);
             const 最高重数 = Math.max(1, 规范化整数(item?.最高重数, budget.最高重数), budget.最高重数);
@@ -1336,7 +1380,12 @@ const 标准化功法列表 = (raw: any): any[] => {
                 当前熟练度: Math.max(0, 规范化整数(item?.当前熟练度, 0)),
                 升级经验: Math.max(budget.升级经验, 规范化整数(item?.升级经验, budget.升级经验)),
                 突破条件: 规范化文本(item?.突破条件, `需将${名称}修至当前重数圆融（熟练度满 ${budget.升级经验}），方可突破至下一重。`),
-                境界限制: 规范化文本(item?.境界限制, '无明确境界限制'),
+                境界限制: 规范化功法境界要求(
+                    规范化文本(item?.境界限制),
+                    品质,
+                    类型 === '法诀' || 类型 === '术法' || 类型 === '神通' || 类型 === '遁法'
+                        || /灵|仙|真宫|剑宗|引气|炼气|筑基|金丹/u.test(`${名称} ${item?.来源 || ''} ${item?.境界限制 || ''} ${item?.消耗类型 || ''}`)
+                ),
                 大成方向: 规范化文本(item?.大成方向, 数值参考.大成加成描述),
                 圆满效果: 规范化文本(item?.圆满效果, 数值参考.圆满特效描述),
                 武器限制: Array.isArray(item?.武器限制) ? item.武器限制.map((value: any) => 规范化文本(value)).filter(Boolean) : [],

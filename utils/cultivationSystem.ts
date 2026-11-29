@@ -87,11 +87,102 @@ const toNum = (v: unknown, fallback = 0): number => {
 
 export const 取功法唯一键 = (art: Partial<功法结构>): string => trim(art.ID) || trim(art.名称);
 
+export type 功法体系定位 = 'inner' | 'movement' | 'defense_art' | 'attack_art';
+
+const 身法名称词根 = /(步法|身法|轻功|遁法|遁术|游身|踏云|御风|流云步|迷踪|幻影步|缩地|腾挪)/u;
+const 外功名称词根 = /(腿法|拳法|掌法|剑法|刀法|枪法|棍法|指法|爪功|戟法|鞭法|锤法|斧法|暗器|剑诀|刀诀|拳谱|剑谱|雷法|火法|冰魄|铁布衫|金钟罩|横练|护体|罡气|斩|破风)/u;
+const 护体外功词根 = /(铁布衫|金钟|横练|护体|玄甲|罡气|不动|铁壁|金身|铜皮)/u;
+const 心法名称词根 = /(心法|心经|吐纳|引气|养气|归元|周天|内功|凝神|坐忘|紫霞|长生|培元|炼神)/u;
+
+export const 纠正功法标准类型 = (nameRaw?: string, typeRaw?: string, preferXianxia?: boolean): 功法类型 => {
+    const name = trim(nameRaw);
+    const t = trim(typeRaw);
+    const isXianxia = preferXianxia ?? /(引气|灵|诀|仙|神|遁|真宫|剑宗)/u.test(`${name} ${t}`);
+
+    // 若已明确指定非「被动/招式/功法」的标准细分类型，则保留（同题材心法/身法可按需归一）
+    if (t === '身法') return isXianxia ? '遁法' : '轻功';
+    if (t === '心法') return isXianxia ? '法诀' : '内功';
+    if (t === '内功' || t === '外功' || t === '轻功' || t === '绝技' || t === '法诀' || t === '术法' || t === '神通' || t === '遁法' || t === '阵诀') {
+        return t;
+    }
+
+    // 对空值、「被动（道基被动）」、「招式」、「功法」或未知类型，统一归入提前规定好的核心法门类别，彻底消灭无意义的「道基被动」
+    if (身法名称词根.test(name)) {
+        return isXianxia || /(遁|御风|缩地)/u.test(name) ? '遁法' : '轻功';
+    }
+    if (外功名称词根.test(name) && !心法名称词根.test(name)) {
+        return /(剑诀|雷法|火法|术|咒)/u.test(name) ? '术法' : '外功';
+    }
+    if (心法名称词根.test(name) || t === '被动') {
+        return isXianxia ? '法诀' : '内功';
+    }
+
+    return '外功';
+};
+
+export const 推断功法体系定位 = (art: Partial<功法结构>): 功法体系定位 => {
+    const name = trim(art.名称);
+    const corrected = 纠正功法标准类型(name, art.类型);
+    if (corrected === '轻功' || corrected === '遁法') return 'movement';
+    if (corrected === '内功' || corrected === '法诀' || corrected === '阵诀' || corrected === '被动') return 'inner';
+    if (护体外功词根.test(`${name} ${trim(art.描述)}`)) return 'defense_art';
+    return 'attack_art';
+};
+
+export const 规范化功法传承来源 = (rawSource?: string, fallbackSectName?: string): string => {
+    const src = trim(rawSource);
+    const sectFallback = trim(fallbackSectName);
+    if (!src) return sectFallback ? `${sectFallback}传承` : '散修传承';
+    if (src === '剧情获得' || src === '剧情获取') {
+        return sectFallback ? `${sectFallback}传承` : '江湖机缘传承';
+    }
+    const sectMatch = src.match(/^(.+?(?:真宫|剑宗|仙宗|魔宗|神宗|宗|派|门|宫|阁|谷|盟|楼|殿|院|府|山|教|帮|会))(?:藏经阁|入门传承|外门传承|内门传承|真传|秘传|基础传承|传承)?$/u);
+    if (sectMatch?.[1]) {
+        return `${sectMatch[1]}传承`;
+    }
+    return src;
+};
+
+export const 规范化功法境界要求 = (
+    rawLimit?: string,
+    quality?: string,
+    isXianxia = true
+): string => {
+    const raw = trim(rawLimit);
+    const q = (trim(quality) as 功法品质) || '凡品';
+    const xianxiaMap: Record<功法品质, string> = {
+        凡品: '炼气期',
+        良品: '炼气四层',
+        上品: '筑基期',
+        极品: '金丹期',
+        绝世: '元婴期',
+        传说: '化神期'
+    };
+    const wuxiaMap: Record<功法品质, string> = {
+        凡品: '三流境界',
+        良品: '二流境界',
+        上品: '一流境界',
+        极品: '先天宗师',
+        绝世: '大宗师',
+        传说: '天人合一'
+    };
+    const table = isXianxia ? xianxiaMap : wuxiaMap;
+
+    if (!raw || /^(无|暂无|不限|无限制|无明确境界限制|新人可解锁)$/u.test(raw)) {
+        return table[q] || table.凡品;
+    }
+    if (/(杂役|记名)/u.test(raw)) return isXianxia ? '炼气期' : '三流境界';
+    if (/外门/u.test(raw)) return isXianxia ? '炼气四层' : '二流境界';
+    if (/内门/u.test(raw)) return isXianxia ? '筑基期' : '一流境界';
+    if (/(真传|亲传|核心)/u.test(raw)) return isXianxia ? '金丹期' : '先天宗师';
+    if (/(执事|堂主|长老|掌门|弟子)/u.test(raw)) return table[q] || table.凡品;
+    return raw;
+};
+
 export const 判定功法适用槽位 = (art: Partial<功法结构>): 功法槽位键[] => {
-    const t = trim(art.类型) as 功法类型 | string;
-    if (t === '轻功' || t === '遁法' || t === '身法') return ['身法遁法'];
-    if (t === '内功' || t === '法诀' || t === '心法') return ['主修心法', '辅修心法'];
-    if (t === '被动' || t === '阵诀') return ['辅修心法', '主修心法'];
+    const archetype = 推断功法体系定位(art);
+    if (archetype === 'movement') return ['身法遁法'];
+    if (archetype === 'inner') return ['主修心法', '辅修心法'];
     return ['外功招式'];
 };
 
@@ -126,27 +217,65 @@ export const 查询功法已装配槽位 = (slots: 功法装配槽位结构 | un
 export const 规范化功法装配 = (arts: 功法结构[], raw?: Partial<功法装配槽位结构> | null): 功法装配槽位结构 => {
     const list = Array.isArray(arts) ? arts : [];
     const seen = new Set<string>();
-    const pickValid = (ref?: string | null): string | null => {
+    const misplacedArts: 功法结构[] = [];
+    const pickValid = (ref: string | null | undefined, slotKey: 功法槽位键): string | null => {
         const found = 查找功法条目(list, ref);
         if (!found) return null;
         const key = 取功法唯一键(found);
         if (!key || seen.has(key)) return null;
+        if (!判定功法适用槽位(found).includes(slotKey)) {
+            misplacedArts.push(found);
+            return null;
+        }
         seen.add(key);
         return key;
     };
 
     const next: 功法装配槽位结构 = {
-        主修心法: pickValid(raw?.主修心法),
+        主修心法: pickValid(raw?.主修心法, '主修心法'),
         辅修心法: (Array.isArray(raw?.辅修心法) ? raw.辅修心法 : [])
-            .map(pickValid)
+            .map((r) => pickValid(r, '辅修心法'))
             .filter((v): v is string => Boolean(v))
             .slice(0, 功法槽位上限.辅修心法),
         外功招式: (Array.isArray(raw?.外功招式) ? raw.外功招式 : [])
-            .map(pickValid)
+            .map((r) => pickValid(r, '外功招式'))
             .filter((v): v is string => Boolean(v))
             .slice(0, 功法槽位上限.外功招式),
-        身法遁法: pickValid(raw?.身法遁法)
+        身法遁法: pickValid(raw?.身法遁法, '身法遁法')
     };
+
+    const autoPlaceArt = (art: 功法结构) => {
+        const key = 取功法唯一键(art);
+        if (!key || seen.has(key)) return;
+        const candidates = 判定功法适用槽位(art);
+        for (const slot of candidates) {
+            if (slot === '主修心法' && !next.主修心法) {
+                next.主修心法 = key;
+                seen.add(key);
+                break;
+            }
+            if (slot === '身法遁法' && !next.身法遁法) {
+                next.身法遁法 = key;
+                seen.add(key);
+                break;
+            }
+            if (slot === '辅修心法' && next.辅修心法.length < 功法槽位上限.辅修心法) {
+                next.辅修心法.push(key);
+                seen.add(key);
+                break;
+            }
+            if (slot === '外功招式' && next.外功招式.length < 功法槽位上限.外功招式) {
+                next.外功招式.push(key);
+                seen.add(key);
+                break;
+            }
+        }
+    };
+
+    // 旧存档中因类别误判装错槽位的功法（如腿法被装入辅修心法），自动迁移至正确槽位
+    for (const art of misplacedArts) {
+        autoPlaceArt(art);
+    }
 
     // 仅对缺少槽位配置的旧存档/新开局执行首次自动装配；玩家显式卸空时保留全空状态
     const hasExplicitSlotObject = Boolean(
@@ -156,31 +285,7 @@ export const 规范化功法装配 = (arts: 功法结构[], raw?: Partial<功法
     const hasAnyEquipped = Boolean(next.主修心法 || next.身法遁法 || next.辅修心法.length || next.外功招式.length);
     if (!hasExplicitSlotObject && !hasAnyEquipped && list.length > 0) {
         for (const art of list) {
-            const key = 取功法唯一键(art);
-            if (!key || seen.has(key)) continue;
-            const candidates = 判定功法适用槽位(art);
-            for (const slot of candidates) {
-                if (slot === '主修心法' && !next.主修心法) {
-                    next.主修心法 = key;
-                    seen.add(key);
-                    break;
-                }
-                if (slot === '身法遁法' && !next.身法遁法) {
-                    next.身法遁法 = key;
-                    seen.add(key);
-                    break;
-                }
-                if (slot === '辅修心法' && next.辅修心法.length < 功法槽位上限.辅修心法) {
-                    next.辅修心法.push(key);
-                    seen.add(key);
-                    break;
-                }
-                if (slot === '外功招式' && next.外功招式.length < 功法槽位上限.外功招式) {
-                    next.外功招式.push(key);
-                    seen.add(key);
-                    break;
-                }
-            }
+            autoPlaceArt(art);
         }
     }
 
@@ -293,9 +398,10 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
     const levelScale = 1 + (curLevel - 1) * 0.32;
     const slotMult = slot === '主修心法' ? 1.25 : slot === '辅修心法' ? 0.75 : 1.0;
 
-    const type = trim(art.类型);
-    const isInner = type === '内功' || type === '法诀' || type === '被动' || type === '阵诀';
-    const isMove = type === '轻功' || type === '遁法' || type === '身法';
+    const archetype = 推断功法体系定位(art);
+    const isInner = archetype === 'inner';
+    const isMove = archetype === 'movement';
+    const isDefenseArt = archetype === 'defense_art';
 
     let 攻击力 = 0;
     let 防御力 = 0;
@@ -316,6 +422,10 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
         身法 = Math.max(2, Math.round(3 * qMult * levelScale));
         防御力 = Math.max(1, Math.round(1.5 * qMult * levelScale));
         闪避率 = Number((1.5 * qMult + (curLevel - 1) * 0.5).toFixed(1));
+    } else if (isDefenseArt) {
+        防御力 = Math.max(3, Math.round((3.5 + toNum(art.基础伤害, 4) * 0.2) * qMult * levelScale));
+        气血上限 = Math.max(8, Math.round(10 * qMult * levelScale));
+        攻击力 = Math.max(1, Math.round(1.2 * qMult * levelScale));
     } else {
         攻击力 = Math.max(2, Math.round((3 + toNum(art.基础伤害, 3) * 0.25) * qMult * levelScale));
         暴击率 = Number((1.5 * qMult + (curLevel - 1) * 0.6).toFixed(1));
@@ -328,6 +438,9 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
         } else if (isMove) {
             身法 += Math.round(3 * qMult);
             闪避率 = Number((闪避率 + 2 * qMult).toFixed(1));
+        } else if (isDefenseArt) {
+            防御力 += Math.round(3 * qMult);
+            气血上限 += Math.round(14 * qMult);
         } else {
             攻击力 += Math.round(3 * qMult);
             暴击率 = Number((暴击率 + 2.5 * qMult).toFixed(1));
@@ -342,6 +455,9 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
         } else if (isMove) {
             身法 += Math.round(5 * qMult);
             闪避率 = Number((闪避率 + 3 * qMult).toFixed(1));
+        } else if (isDefenseArt) {
+            防御力 += Math.round(5 * qMult);
+            气血上限 += Math.round(24 * qMult);
         } else {
             攻击力 += Math.round(5 * qMult);
             暴击率 = Number((暴击率 + 3.5 * qMult).toFixed(1));
@@ -650,4 +766,432 @@ export const 突破功法重数 = (
         },
         message: `突破成功！「${art.名称}」晋入第 ${nextLevel} 层（当前提供：攻击 +${nextDetail.攻击力}、防御 +${nextDetail.防御力}、灵力上限 +${nextDetail.灵力上限}）。`
     };
+};
+
+export interface 法门参数卡片项 {
+    label: string;
+    value: string;
+    sub: string;
+    tooltip: string;
+}
+
+export interface 法门节奏标签项 {
+    label: string;
+    value: string;
+    tooltip: string;
+    tone?: 'default' | 'cost' | 'emerald';
+}
+
+export interface 功法法门参数视图 {
+    archetype: 功法体系定位;
+    archetypeBadge: string;
+    cards: [法门参数卡片项, 法门参数卡片项, 法门参数卡片项];
+    cadenceItems: 法门节奏标签项[];
+    finalResultLabel: string;
+    finalResultBadges: string[];
+    finalFormulaNote: string;
+}
+
+export const 构建功法法门参数视图 = (
+    art: Partial<功法结构>,
+    character?: Partial<角色数据结构> | null,
+    equippedSlot?: 功法槽位键 | null
+): 功法法门参数视图 => {
+    const archetype = 推断功法体系定位(art);
+    const previewSlot: 功法槽位键 = equippedSlot
+        || (archetype === 'inner' ? '主修心法' : archetype === 'movement' ? '身法遁法' : '外功招式');
+    const detail = 计算功法数值明细(art, previewSlot);
+    const curLevel = Math.max(1, toNum(art.当前重数, 1));
+    const consumeType = trim(art.消耗类型) || (archetype === 'inner' ? '灵力' : '内力');
+    const energyLabel = consumeType === '神识' ? '灵力' : consumeType;
+
+    if (archetype === 'inner') {
+        const boneVal = Math.max(1, toNum(character?.根骨, 5));
+        const conVal = Math.max(1, toNum(character?.体质, 5));
+        const slotMultText = previewSlot === '主修心法'
+            ? (equippedSlot ? '主修 125% 运转' : '未装配·按主修 125% 预览')
+            : '辅修 75% 运转';
+        const finalBadges = [
+            `${energyLabel}上限 +${detail.灵力上限}`,
+            `气血上限 +${detail.气血上限}`,
+            `面板防御 +${detail.防御力}`,
+            `调息回复 +${detail.调息回复}/息`,
+            ...(detail.攻击力 > 0 ? [`内劲攻击 +${detail.攻击力}`] : [])
+        ];
+        return {
+            archetype,
+            archetypeBadge: '内功心法 · 周天温养气海与经脉',
+            cards: [
+                {
+                    label: '气海扩容',
+                    value: `+${detail.灵力上限}`,
+                    sub: `${energyLabel}上限`,
+                    tooltip: `心法开辟气海丹田，第 ${curLevel} 层（${slotMultText}）直接提升 ${detail.灵力上限} 点${energyLabel}上限。`
+                },
+                {
+                    label: '根骨养脉',
+                    value: `+${detail.气血上限}`,
+                    sub: `命元上限 (根骨${boneVal}/体质${conVal})`,
+                    tooltip: `心法周天滋养肉身经脉，常驻提升 ${detail.气血上限} 点气血/命元上限与 +${detail.防御力} 点护体防御。`
+                },
+                {
+                    label: '周天吐纳',
+                    value: `+${detail.调息回复}/息`,
+                    sub: '回灵与打坐效率',
+                    tooltip: `提升日常吐纳与战后调息恢复速度（每息 +${detail.调息回复}），主修槽运转效率为 125%，辅修槽为 75%。`
+                }
+            ],
+            cadenceItems: [
+                {
+                    label: '运转方式',
+                    value: '周天常驻',
+                    tooltip: '内功心法装配后自动沿经脉周天运转，常驻提供属性上限与恢复，无需在战斗中耗费出招回合。',
+                    tone: 'emerald'
+                },
+                {
+                    label: '槽位效能',
+                    value: slotMultText,
+                    tooltip: '同一门心法装在【主修心法】槽享 125% 完整效能，装在【辅修心法】槽享 75% 效能。'
+                }
+            ],
+            finalResultLabel: equippedSlot ? `当前装配（${equippedSlot}）最终生效结果` : '装配至主修心法槽预计最终结果',
+            finalResultBadges: finalBadges,
+            finalFormulaNote: `第 ${curLevel} 层心法按「${slotMultText}」折算，直接计入人物面板灵力上限、命元上限与防御力。`
+        };
+    }
+
+    if (archetype === 'movement') {
+        const agiVal = Math.max(1, toNum(character?.敏捷, 5));
+        const agiCoef = Number(Math.max(0.25, toNum(art.加成系数, 0.35)).toFixed(2));
+        const agiStepBonus = Math.max(1, Math.round(agiVal * agiCoef));
+        const costVal = Math.max(0, toNum(art.消耗数值, 4));
+        const finalBadges = [
+            `面板身法 +${detail.身法}`,
+            `闪避率 +${detail.闪避率}%`,
+            `面板防御 +${detail.防御力}`,
+            `交锋脱身/虚晃加成`
+        ];
+        return {
+            archetype,
+            archetypeBadge: '身法遁法 · 主掌先手速度与趋避脱身',
+            cards: [
+                {
+                    label: '步法提速',
+                    value: `+${detail.身法}`,
+                    sub: '常驻身法',
+                    tooltip: `第 ${curLevel} 层步法常驻提升 ${detail.身法} 点身法速度，直接加快出手顺序与赶路效率。`
+                },
+                {
+                    label: '敏捷借势',
+                    value: `x${agiCoef}`,
+                    sub: `敏捷(${agiVal}) → +${agiStepBonus}`,
+                    tooltip: `结合角色当前敏捷（${agiVal}）按 ×${agiCoef} 放大腾挪余地，折算约 +${agiStepBonus} 点临敌机动优势。`
+                },
+                {
+                    label: '轻身趋避',
+                    value: `+${detail.闪避率}%`,
+                    sub: `闪避 · 守御+${detail.防御力}`,
+                    tooltip: `常驻提升 ${detail.闪避率}% 闪避率与 +${detail.防御力} 点卸力防御，降低被强攻命中的风险。`
+                }
+            ],
+            cadenceItems: [
+                {
+                    label: '催动节奏',
+                    value: trim(art.施展耗时) || '瞬发随行',
+                    tooltip: '身法装配后常驻强化速度与闪避，临敌腾挪或脱离战局时瞬发响应。',
+                    tone: 'emerald'
+                },
+                {
+                    label: '催动消耗',
+                    value: costVal > 0 ? `${costVal} ${consumeType}` : `零耗常驻`,
+                    tooltip: costVal > 0 ? `全力催动遁术腾挪时消耗 ${costVal} 点${consumeType}。` : '基础步法随身运转，无额外消耗。',
+                    tone: costVal > 0 ? 'cost' : 'default'
+                }
+            ],
+            finalResultLabel: equippedSlot ? `当前装配（${equippedSlot}）最终生效结果` : '装配至身法遁法槽预计最终结果',
+            finalResultBadges: finalBadges,
+            finalFormulaNote: `装配后直接提升面板身法 +${detail.身法}、闪避率 +${detail.闪避率}%、防御 +${detail.防御力}，并强化战术交锋【虚晃寻隙】与【借势脱身】。`
+        };
+    }
+
+    if (archetype === 'defense_art') {
+        const conVal = Math.max(1, toNum(character?.体质, 5));
+        const boneVal = Math.max(1, toNum(character?.根骨, 5));
+        const guardCoef = Number(Math.max(0.3, toNum(art.加成系数, 0.45)).toFixed(2));
+        const guardBonus = Math.max(1, Math.round(((conVal + boneVal) / 2) * guardCoef));
+        const costVal = Math.max(0, toNum(art.消耗数值, 5));
+        const finalBadges = [
+            `面板防御 +${detail.防御力}`,
+            `气血上限 +${detail.气血上限}`,
+            `反震攻击 +${detail.攻击力}`
+        ];
+        return {
+            archetype,
+            archetypeBadge: '护体外功 · 主掌硬功减伤与气血根基',
+            cards: [
+                {
+                    label: '基础护体',
+                    value: `+${detail.防御力}`,
+                    sub: '常驻防御',
+                    tooltip: `锤炼筋骨皮膜，第 ${curLevel} 层常驻提供 +${detail.防御力} 点面板防御力。`
+                },
+                {
+                    label: '体魄转化',
+                    value: `x${guardCoef}`,
+                    sub: `体/根 → +${guardBonus} 护劲`,
+                    tooltip: `按体质(${conVal})与根骨(${boneVal})均值 ×${guardCoef} 强化抗击打能力，受击时额外抵消约 ${guardBonus} 点冲击。`
+                },
+                {
+                    label: '气血壮盛',
+                    value: `+${detail.气血上限}`,
+                    sub: '命元上限',
+                    tooltip: `外练筋骨充盈气血，常驻增加 +${detail.气血上限} 点气血/命元上限。`
+                }
+            ],
+            cadenceItems: [
+                {
+                    label: '架势响应',
+                    value: trim(art.施展耗时) || '1息架招',
+                    tooltip: '装配至外功槽后常驻增防，正面对敌架招时可进一步催动护体劲力。'
+                },
+                {
+                    label: '催动消耗',
+                    value: costVal > 0 ? `${costVal} ${consumeType}` : '常驻护体',
+                    tooltip: costVal > 0 ? `全力撑开护体罡劲需耗 ${costVal} 点${consumeType}。` : '硬功常驻护身。',
+                    tone: costVal > 0 ? 'cost' : 'emerald'
+                }
+            ],
+            finalResultLabel: equippedSlot ? `当前装配（${equippedSlot}）最终生效结果` : '装配至外功招式槽预计最终结果',
+            finalResultBadges: finalBadges,
+            finalFormulaNote: `装配后常驻提供面板防御 +${detail.防御力}、气血上限 +${detail.气血上限}、反震攻击 +${detail.攻击力}。`
+        };
+    }
+
+    // 攻伐外功 / 术法
+    const rawScaleAttr = trim(art.加成属性);
+    const scaleAttr = (!rawScaleAttr || rawScaleAttr === '攻击力')
+        ? (art.类型 === '术法' || art.类型 === '神通' ? '悟性' : '力量')
+        : rawScaleAttr;
+    const attrVal = Math.max(1, toNum(character ? (character as any)[scaleAttr] : 5, 5));
+    const baseDmg = Number(Math.max(4, toNum(art.基础伤害, 8)).toFixed(1));
+    const attrCoef = Number(Math.max(0.25, toNum(art.加成系数, 0.5)).toFixed(2));
+    const energyCoef = Number(Math.max(0.15, toNum(art.内力系数, 0.25)).toFixed(2));
+    const costVal = Math.max(0, toNum(art.消耗数值, 6));
+    const effectiveEnergyInput = costVal > 0 ? costVal : 6;
+    const attrContribution = Number((attrVal * attrCoef).toFixed(1));
+    const energyContribution = Number((effectiveEnergyInput * energyCoef).toFixed(1));
+    const totalStrikePower = Math.round(baseDmg + attrContribution + energyContribution);
+    const dmgType = trim(art.伤害类型) || (art.类型 === '术法' || art.类型 === '神通' ? '内功' : '物理');
+
+    return {
+        archetype,
+        archetypeBadge: '攻伐外功 · 招式威力与面板攻击折算',
+        cards: [
+            {
+                label: '招式基础威力',
+                value: `${baseDmg}`,
+                sub: `${dmgType}基数`,
+                tooltip: `第 ${curLevel} 层招式自带的固定威力基数（${baseDmg} 点${dmgType}威力），随重数突破递增。`
+            },
+            {
+                label: `${scaleAttr}加成`,
+                value: `x${attrCoef}`,
+                sub: `${scaleAttr}(${attrVal}) → +${attrContribution}`,
+                tooltip: `将角色当前「${scaleAttr}」（${attrVal}）按 ×${attrCoef} 转化为招式威力，当前实加 +${attrContribution} 点。`
+            },
+            {
+                label: `${consumeType}催动`,
+                value: `x${energyCoef}`,
+                sub: `${effectiveEnergyInput}${consumeType} → +${energyContribution}`,
+                tooltip: `催动招式注入 ${effectiveEnergyInput} 点${consumeType}，按 ×${energyCoef} 放大威势，当前实加 +${energyContribution} 点。`
+            }
+        ],
+        cadenceItems: [
+            {
+                label: '施展耗时',
+                value: trim(art.施展耗时) || '1息',
+                tooltip: 获取功法数值悬浮说明('施展耗时', art, character)
+            },
+            {
+                label: '调息间隔',
+                value: trim(art.冷却时间) || '0息',
+                tooltip: 获取功法数值悬浮说明('冷却时间', art, character)
+            },
+            {
+                label: '施展消耗',
+                value: `${costVal} ${consumeType}`,
+                tooltip: 获取功法数值悬浮说明('消耗数值', { ...art, 消耗数值: costVal }, character),
+                tone: 'cost'
+            },
+            {
+                label: '杀伤范围',
+                value: `${trim(art.目标类型) === '自身' ? '单体' : (trim(art.目标类型) || '单体')} · ${Math.max(1, toNum(art.最大目标数, 1))}目标`,
+                tooltip: '单次出招可覆盖的目标范围与人数上限。'
+            }
+        ],
+        finalResultLabel: equippedSlot ? `当前装配（${equippedSlot}）最终生效结果` : '装配至外功招式槽预计最终结果',
+        finalResultBadges: [
+            `单招总威力 ${totalStrikePower}`,
+            `面板攻击 +${detail.攻击力}`,
+            `暴击率 +${detail.暴击率}%`
+        ],
+        finalFormulaNote: `单招总威力 ${totalStrikePower} = 基础 ${baseDmg} + ${scaleAttr}(${attrVal})×${attrCoef}(+${attrContribution}) + ${consumeType}催动(+${energyContribution})；装配后常驻提供面板攻击 +${detail.攻击力}、暴击率 +${detail.暴击率}%。`
+    };
+};
+
+export interface 功法层级分段节点 {
+    level: number;
+    expRequired: number;
+    widthPercent: number;
+    fillPercent: number;
+    status: 'completed' | 'current' | 'locked';
+    isMilestone: boolean;
+    isMaxStage: boolean;
+    gainsBadges: string[];
+    gainsSummary: string;
+    stageDesc: string;
+    purpleSpecialTitle?: string;
+    purpleSpecialBonus?: string;
+}
+
+const 格式化某层增益列表 = (detail: 功法数值加成明细, archetype: 功法体系定位): string[] => {
+    if (archetype === 'inner') {
+        const list = [
+            `灵力上限 +${detail.灵力上限}`,
+            `气血上限 +${detail.气血上限}`,
+            `防御 +${detail.防御力}`,
+            `调息 +${detail.调息回复}/息`
+        ];
+        if (detail.攻击力 > 0) list.push(`攻击 +${detail.攻击力}`);
+        return list;
+    }
+    if (archetype === 'movement') {
+        return [`身法 +${detail.身法}`, `闪避 +${detail.闪避率}%`, `防御 +${detail.防御力}`];
+    }
+    if (archetype === 'defense_art') {
+        return [`防御 +${detail.防御力}`, `气血上限 +${detail.气血上限}`, `攻击 +${detail.攻击力}`];
+    }
+    return [`攻击 +${detail.攻击力}`, `暴击 +${detail.暴击率}%`];
+};
+
+const 默认层级火候短句 = (level: number, maxLevel: number, archetype: 功法体系定位): string => {
+    if (level === 1) return archetype === 'inner' ? '引气入脉，初立周天根基' : archetype === 'movement' ? '熟习步位，起步轻灵' : '初窥门径，招路成形';
+    if (level >= maxLevel) return archetype === 'inner' ? '周天圆满，气海生莲，神通自显' : archetype === 'movement' ? '身化惊鸿，踏雪无痕，圆满通神' : '返璞归真，招意合一，圆满神通';
+    const ratio = level / maxLevel;
+    if (ratio < 0.4) return archetype === 'inner' ? '行气顺畅，经脉渐宽' : archetype === 'movement' ? '换气自如，腾挪渐快' : '发力纯熟，招式连贯';
+    if (ratio < 0.7) return archetype === 'inner' ? '小成凝元，吐纳生息绵长' : archetype === 'movement' ? '借风卸力，虚实难测' : '劲力贯通，破防威势大增';
+    return archetype === 'inner' ? '大成归真，丹田气机浑厚如渊' : archetype === 'movement' ? '瞬息数丈，残影留形' : '刚柔并济，出手皆蕴杀机';
+};
+
+export const 构建功法全层级路线图 = (
+    art: Partial<功法结构>,
+    equippedSlot?: 功法槽位键 | null
+): 功法层级分段节点[] => {
+    const archetype = 推断功法体系定位(art);
+    const quality = (trim(art.品质) as 功法品质) || '凡品';
+    const qMult = 品质倍率表[quality] || 1.0;
+    const maxLevel = Math.max(1, Math.min(12, Math.round(toNum(art.最高重数, 10))));
+    const curLevel = Math.max(1, Math.min(maxLevel, Math.round(toNum(art.当前重数, 1))));
+    const curExp = Math.max(0, toNum(art.当前熟练度, 0));
+    const curUpgradeExp = Math.max(50, toNum(art.升级经验, 100));
+    const masteryHalf = Math.max(2, Math.ceil(maxLevel / 2));
+    const slotForCalc: 功法槽位键 = equippedSlot
+        || (archetype === 'inner' ? '主修心法' : archetype === 'movement' ? '身法遁法' : '外功招式');
+
+    // 以当前层的升级经验反推基准首层经验，保证分段经验与当前 35/120 等数值严格对齐
+    const baseFirstExp = curUpgradeExp / Math.pow(1.25, Math.max(0, curLevel - 1));
+    const rawExps: number[] = [];
+    for (let lv = 1; lv <= maxLevel; lv++) {
+        const exp = lv === curLevel
+            ? Math.round(curUpgradeExp)
+            : Math.max(50, Math.round(baseFirstExp * Math.pow(1.25, lv - 1)));
+        rawExps.push(exp);
+    }
+
+    // 用温和幂次分配视觉宽度：低层经验少较短、高层经验多较长，且第1层也足够清晰可悬停点击
+    const weights = rawExps.map((e) => Math.pow(e, 0.55));
+    const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
+
+    const stageMap = new Map<number, string>();
+    for (const s of Array.isArray(art.重数描述映射) ? art.重数描述映射 : []) {
+        const lv = Math.round(toNum(s?.重数, 0));
+        const d = trim(s?.描述);
+        if (lv >= 1 && d && !/青云模板|不再沿用/u.test(d)) {
+            stageMap.set(lv, d);
+        }
+    }
+
+    // 满级专属紫阶神通增益（从第1层起即可预先查看）
+    const purpleSpecial = (() => {
+        if (archetype === 'inner') {
+            return {
+                title: `满级紫阶神通 · 气海归元`,
+                bonus: `圆满额外增益：灵力上限 +${Math.round(20 * qMult)} · 防御 +${Math.round(3 * qMult)} · 调息 +${Math.max(1, Math.round(1.5 * qMult))}/息`
+            };
+        }
+        if (archetype === 'movement') {
+            return {
+                title: `满级紫阶神通 · 踏云无痕`,
+                bonus: `圆满额外增益：身法 +${Math.round(5 * qMult)} · 闪避率 +${(3 * qMult).toFixed(1)}%`
+            };
+        }
+        if (archetype === 'defense_art') {
+            return {
+                title: `满级紫阶神通 · 金刚护体`,
+                bonus: `圆满额外增益：防御 +${Math.round(5 * qMult)} · 气血上限 +${Math.round(24 * qMult)}`
+            };
+        }
+        return {
+            title: `满级紫阶神通 · 招意圆融`,
+            bonus: `圆满额外增益：攻击 +${Math.round(5 * qMult)} · 暴击率 +${(3.5 * qMult).toFixed(1)}%`
+        };
+    })();
+
+    const baseDmgAt1 = Math.max(3, toNum(art.基础伤害, 6) / Math.pow(1.18, Math.max(0, curLevel - 1)));
+
+    return rawExps.map((expReq, idx) => {
+        const lv = idx + 1;
+        const scaledBaseDmg = Math.round(baseDmgAt1 * Math.pow(1.18, lv - 1));
+        const lvDetail = 计算功法数值明细(
+            { ...art, 当前重数: lv, 最高重数: maxLevel, 基础伤害: scaledBaseDmg },
+            slotForCalc
+        );
+        const gainsBadges = 格式化某层增益列表(lvDetail, archetype);
+        const isMaxStage = lv === maxLevel;
+        const isMilestone = lv === masteryHalf && !isMaxStage;
+
+        let status: 'completed' | 'current' | 'locked' = 'locked';
+        let fillPercent = 0;
+        if (lv < curLevel) {
+            status = 'completed';
+            fillPercent = 100;
+        } else if (lv === curLevel) {
+            if (isMaxStage && curExp >= expReq) {
+                status = 'completed';
+                fillPercent = 100;
+            } else {
+                status = 'current';
+                fillPercent = Math.min(100, Math.max(0, Number(((curExp / Math.max(1, expReq)) * 100).toFixed(1))));
+            }
+        }
+
+        return {
+            level: lv,
+            expRequired: expReq,
+            widthPercent: Number(((weights[idx] / weightSum) * 100).toFixed(2)),
+            fillPercent,
+            status,
+            isMilestone,
+            isMaxStage,
+            gainsBadges,
+            gainsSummary: gainsBadges.join(' · '),
+            stageDesc: stageMap.get(lv) || 默认层级火候短句(lv, maxLevel, archetype),
+            ...(isMaxStage
+                ? {
+                    purpleSpecialTitle: purpleSpecial.title,
+                    purpleSpecialBonus: purpleSpecial.bonus
+                }
+                : {})
+        };
+    });
 };

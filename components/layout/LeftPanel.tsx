@@ -10,6 +10,7 @@ import { 计算角色总气血 } from '../../utils/characterVitals';
 import { 格式化世界观BaseAmount, 格式化角色金钱补充字段, 获取角色金钱补充字段, 获取世界观简短货币汇率说明, 获取世界观货币槽位, 获取角色金钱BaseAmount, 获取货币显示模式, 获取货币兼容字段路径, 规范化角色金钱 } from '../../utils/currencyDisplay';
 import { 获取题材资源文案 } from '../../utils/resourceLabels';
 import { 提取人物头像地址, 提取人物头像资源引用 } from '../../utils/personAvatar';
+import { 功法入口应可见 } from '../../utils/worldEra';
 
 interface Props {
     角色: 角色数据结构;
@@ -68,7 +69,7 @@ const LeftPanel: React.FC<Props> = ({ 角色, onOpenCharacter, onOpenVariableMan
     const 金钱 = 规范化角色金钱(角色.金钱);
     const 玩家BUFF列表 = Array.isArray(角色.玩家BUFF) ? 角色.玩家BUFF : [];
     const 启用饱腹口渴系统 = gameConfig?.启用饱腹口渴系统 !== false;
-    const 启用修炼体系 = gameConfig?.启用修炼体系 !== false;
+    const 启用修炼体系 = 功法入口应可见(角色, gameConfig?.启用修炼体系 !== false, gameConfig?.启用修炼体系已手动设置 === true);
     const areaStyle = 构建区域文字样式(visualConfig, '左侧栏');
     const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
     const 玩家头像地址 = 提取人物头像地址(角色);

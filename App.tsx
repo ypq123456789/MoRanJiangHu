@@ -53,6 +53,7 @@ import type { 物品生图结果 } from './types';
 import type { 游戏物品, 物品类型, 物品品质 } from './models/item';
 import { 已习得门派藏经, 获取门派所在状态, 构建门派研习行动 } from './utils/sectLibrary';
 import { 查找记录对应NPC } from './utils/npcNarrativeName';
+import { 功法入口应可见 } from './utils/worldEra';
 import type { 门派藏经 } from './models/sect';
 
 const RELEASE_NOTES_SUPPRESS_DATE_KEY = 'moranjianghu.releaseNotesSuppressDate';
@@ -517,6 +518,9 @@ const App: React.FC = () => {
     const [legacySaveLineageMigrationNoticeClosed, setLegacySaveLineageMigrationNoticeClosed] = React.useState(false);
     const [selectedSocialNpcId, setSelectedSocialNpcId] = React.useState<string | null>(null);
     const [inventoryInitialItemRef, setInventoryInitialItemRef] = React.useState('');
+    const [mapInitialLocationRef, setMapInitialLocationRef] = React.useState('');
+    const [worldInitialTab, setWorldInitialTab] = React.useState<'worldview' | 'events' | 'npcs' | 'overview' | undefined>(undefined);
+    const [worldInitialFactionRef, setWorldInitialFactionRef] = React.useState('');
     const [desktopDetailFullscreen, setDesktopDetailFullscreen] = React.useState(false);
     const [desktopDetailWidths, setDesktopDetailWidths] = React.useState<Record<string, number>>(() => readDesktopDetailWidths());
     const [viewportWidth, setViewportWidth] = React.useState<number>(() => {
@@ -1143,6 +1147,11 @@ const App: React.FC = () => {
         [state.开局配置]
     );
     const 启用修炼体系 = state.gameConfig?.启用修炼体系 !== false;
+    // 功法入口可见性：开关开启，或（玩家未手动关闭且）存档里已经存在功法 / 非凡人境界。见 功法入口应可见 的说明。
+    const 功法入口可见 = React.useMemo(
+        () => 功法入口应可见(state.角色, 启用修炼体系, safeGameConfig?.启用修炼体系已手动设置 === true),
+        [启用修炼体系, state.角色, safeGameConfig?.启用修炼体系已手动设置]
+    );
     const 当前剧情规划 = 启用同人模式 ? state.同人剧情规划 : state.剧情规划;
     const 当前女主剧情规划 = 启用同人模式 ? state.同人女主剧情规划 : state.女主剧情规划;
 
@@ -1569,7 +1578,7 @@ const App: React.FC = () => {
         state.showEquipment ? 题材界面文案.菜单.equipment :
         state.showInventory ? 题材界面文案.菜单.inventory :
         state.showSocial ? 题材界面文案.菜单.social :
-        (启用修炼体系 && state.showKungfu) ? 功法显示名称 :
+        (功法入口可见 && state.showKungfu) ? 功法显示名称 :
         state.showSkills ? 题材界面文案.菜单.skills :
         state.showWorld ? 题材界面文案.菜单.world :
         state.showMap ? 题材界面文案.菜单.map :
@@ -1594,7 +1603,7 @@ const App: React.FC = () => {
         state.showEquipment ? 'equipment' :
         state.showInventory ? 'inventory' :
         state.showSocial ? 'social' :
-        (启用修炼体系 && state.showKungfu) ? 'kungfu' :
+        (功法入口可见 && state.showKungfu) ? 'kungfu' :
         state.showSkills ? 'skills' :
         state.showWorld ? 'world' :
         state.showMap ? 'map' :
@@ -1620,7 +1629,7 @@ const App: React.FC = () => {
         || state.showInventory
         || state.showSocial
         || state.showTeam
-        || (启用修炼体系 && state.showKungfu)
+        || (功法入口可见 && state.showKungfu)
         || state.showSkills
         || state.showWorld
         || state.showMap
@@ -1670,11 +1679,11 @@ const App: React.FC = () => {
     }, []);
     const rightPanelTrackedChangeKeys = React.useMemo(() => {
         const keys = new Set<string>(['背包', '社交', '装备', '任务列表', '战斗', '队伍', '玩家门派', '地图', '约定列表', '剧情', '记忆系统']);
-        if (启用修炼体系) keys.add('功法');
+        if (功法入口可见) keys.add('功法');
         if (state.apiConfig?.功能模型占位?.世界演变功能启用 !== false) keys.add('世界');
         if (state.apiConfig?.功能模型占位?.规划分析功能启用 !== false && safeGameConfig?.启用女主剧情规划 === true) keys.add('剧情规划');
         return keys;
-    }, [启用修炼体系, state.apiConfig?.功能模型占位?.世界演变功能启用, state.apiConfig?.功能模型占位?.规划分析功能启用, safeGameConfig?.启用女主剧情规划]);
+    }, [功法入口可见, state.apiConfig?.功能模型占位?.世界演变功能启用, state.apiConfig?.功能模型占位?.规划分析功能启用, safeGameConfig?.启用女主剧情规划]);
     const hasUnreadRightPanelChanges = React.useMemo(
         () => 判断是否有未读(latestChangedSections, rightPanelTrackedChangeKeys, dismissedRightPanelChangeKeys)
             || Boolean(state.apiConfig?.功能模型占位?.世界演变功能启用 !== false && meta.worldEvolutionEnabled && meta.worldEvolutionUpdating),
@@ -1929,20 +1938,38 @@ const App: React.FC = () => {
         }
     }, [actions, closeAllPanels, setters, state.社交]);
     const openKungfu = React.useCallback(() => {
-        if (!启用修炼体系) return;
+        if (!功法入口可见) return;
         closeAllPanels();
         setters.setShowKungfu(true);
-    }, [closeAllPanels, setters, 启用修炼体系]);
+    }, [closeAllPanels, setters, 功法入口可见]);
     const openSkills = React.useCallback(() => {
         closeAllPanels();
         setters.setShowSkills(true);
     }, [closeAllPanels, setters]);
     const openWorld = React.useCallback(() => {
+        setWorldInitialTab(undefined);
+        setWorldInitialFactionRef('');
         closeAllPanels();
         setters.setShowWorld(true);
     }, [closeAllPanels, setters]);
-    const openMap = React.useCallback(() => {
+    const openFactionFromChat = React.useCallback((factionRef: string) => {
+        const normalizedRef = typeof factionRef === 'string' ? factionRef.trim() : '';
+        if (!normalizedRef) return;
         closeAllPanels();
+        setWorldInitialTab('npcs');
+        setWorldInitialFactionRef(normalizedRef);
+        setters.setShowWorld(true);
+    }, [closeAllPanels, setters]);
+    const openMap = React.useCallback(() => {
+        setMapInitialLocationRef('');
+        closeAllPanels();
+        setters.setShowMap(true);
+    }, [closeAllPanels, setters]);
+    const openMapLocationFromChat = React.useCallback((locationRef: string) => {
+        const normalizedRef = typeof locationRef === 'string' ? locationRef.trim() : '';
+        if (!normalizedRef) return;
+        closeAllPanels();
+        setMapInitialLocationRef(normalizedRef);
         setters.setShowMap(true);
     }, [closeAllPanels, setters]);
     const openSect = React.useCallback(() => {
@@ -2686,7 +2713,7 @@ const App: React.FC = () => {
                 setters.setShowSocial(true);
                 break;
             case '功法':
-                if (启用修炼体系) {
+                if (功法入口可见) {
                     setters.setShowKungfu(true);
                 }
                 break;
@@ -2745,7 +2772,7 @@ const App: React.FC = () => {
             default:
                 break;
         }
-    }, [activeMobileWindow, closeAllPanels, openImageManagerWithCheck, openNovelDecompositionWorkbench, setters, 启用修炼体系]);
+    }, [activeMobileWindow, closeAllPanels, openImageManagerWithCheck, openNovelDecompositionWorkbench, setters, 功法入口可见]);
 
     const toggleAppFullscreen = React.useCallback(async () => {
         const doc = document as Document & {
@@ -2903,10 +2930,10 @@ const App: React.FC = () => {
     }, [isMobile]);
 
     React.useEffect(() => {
-        if (!启用修炼体系 && state.showKungfu) {
+        if (!功法入口可见 && state.showKungfu) {
             setters.setShowKungfu(false);
         }
-    }, [启用修炼体系, setters, state.showKungfu]);
+    }, [功法入口可见, setters, state.showKungfu]);
     const appUpdateProgressPercent = React.useMemo(() => {
         const explicitPercent = Number(appUpdateProgress?.percent || 0);
         if (Number.isFinite(explicitPercent) && explicitPercent > 0) {
@@ -3083,6 +3110,10 @@ const App: React.FC = () => {
                             timeFormat={effectiveTopBarTimeFormat}
                             festivals={state.festivals}
                             visualConfig={effectiveVisualConfig}
+                            world={state.世界}
+                            socialList={state.社交}
+                            onOpenMap={openMap}
+                            onOpenMapLocation={openMapLocationFromChat}
                         />
                     </div>
 
@@ -3215,6 +3246,10 @@ const App: React.FC = () => {
                                     onOpenNpcDetail={openNpcDetailFromChat}
                                     inventoryItems={Array.isArray(state.角色?.物品列表) ? state.角色.物品列表 : []}
                                     onOpenInventoryItem={openInventoryItemFromChat}
+                                    mapNodes={Array.isArray(state.世界?.地图层级) ? state.世界.地图层级 : []}
+                                    onOpenMapLocation={openMapLocationFromChat}
+                                    factions={Array.isArray(state.世界?.势力列表) ? state.世界.势力列表 : []}
+                                    onOpenFaction={openFactionFromChat}
                                     renderCount={effectiveVisualConfig.渲染层数}
                                     suppressAutoScrollToken={meta.chatScrollSuppressToken}
                                     forceScrollToken={meta.chatForceScrollToken}
@@ -3312,7 +3347,7 @@ const App: React.FC = () => {
                                     worldEvolutionUpdating={meta.worldEvolutionUpdating}
                                     enableHeroinePlan={safeGameConfig?.启用女主剧情规划 === true}
                                     enablePlanningPanel={state.apiConfig?.功能模型占位?.规划分析功能启用 !== false}
-                                    enableKungfu={启用修炼体系}
+                                    enableKungfu={功法入口可见}
                                     kungfuLabel={功法显示名称}
                                     onSave={openSave}
                                     onLoad={openLoad}
@@ -3453,7 +3488,7 @@ const App: React.FC = () => {
                         onMenuClick={handleMobileMenuAction}
                         enableHeroinePlan={safeGameConfig?.启用女主剧情规划 === true}
                         enablePlanningPanel={state.apiConfig?.功能模型占位?.规划分析功能启用 !== false}
-                        enableKungfu={启用修炼体系}
+                        enableKungfu={功法入口可见}
                         enableImageManager={true}
                         enableNovelDecomposition={true}
                         sectLabel={组织入口显示名称}
@@ -4223,7 +4258,7 @@ const App: React.FC = () => {
                         </懒加载边界>
                     )}
 
-                    {启用修炼体系 && state.showKungfu && (
+                    {功法入口可见 && state.showKungfu && (
                         <懒加载边界
                             onDismiss={() => setters.setShowKungfu(false)}
                         >
@@ -4298,6 +4333,8 @@ const App: React.FC = () => {
                                     worldEvolutionLastSummary={meta.worldEvolutionLastSummary}
                                     worldEvolutionLastRawText={meta.worldEvolutionLastRawText}
                                     onForceUpdate={actions.handleForceWorldEvolutionUpdate}
+                                    initialTab={worldInitialTab}
+                                    initialFocusFaction={worldInitialFactionRef}
                                     onClose={() => setters.setShowWorld(false)}
                                 />
                             ) : (
@@ -4315,6 +4352,8 @@ const App: React.FC = () => {
                                     worldEvolutionLastSummary={meta.worldEvolutionLastSummary}
                                     worldEvolutionLastRawText={meta.worldEvolutionLastRawText}
                                     onForceUpdate={actions.handleForceWorldEvolutionUpdate}
+                                    initialTab={worldInitialTab}
+                                    initialFocusFaction={worldInitialFactionRef}
                                     onClose={() => setters.setShowWorld(false)}
                                 />
                             )}
@@ -4337,6 +4376,7 @@ const App: React.FC = () => {
                                     onRegenerateMap={handleRegenerateMap}
                                     onInsertCommand={insertChatDraft}
                                     rawResponse={mapRegenerateRawText}
+                                    initialFocusLocation={mapInitialLocationRef}
                                     onClose={() => setters.setShowMap(false)}
                                 />
                             ) : (
@@ -4351,6 +4391,7 @@ const App: React.FC = () => {
                                     onRegenerateMap={handleRegenerateMap}
                                     onInsertCommand={insertChatDraft}
                                     rawResponse={mapRegenerateRawText}
+                                    initialFocusLocation={mapInitialLocationRef}
                                     onClose={() => setters.setShowMap(false)}
                                 />
                             )}

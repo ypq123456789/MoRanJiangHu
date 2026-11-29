@@ -17,6 +17,7 @@ import { 获取世界观货币卡片信息, 获取角色金钱显示列表 } fro
 import { 读取可分配属性点, type 可分配六维属性键 } from '../../../utils/characterAttributePoints';
 import { 获取题材档案文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
 import { NPC是否扶她, NPC是否男娘 } from '../../../utils/npcGenderFlags';
+import { 功法入口应可见 } from '../../../utils/worldEra';
 
 interface Props {
     character: 角色数据结构;
@@ -184,7 +185,7 @@ const MobileCharacter: React.FC<Props> = ({
         [character]
     );
     const 启用饱腹口渴系统 = gameConfig?.启用饱腹口渴系统 !== false;
-    const 启用修炼体系 = gameConfig?.启用修炼体系 !== false;
+    const 启用修炼体系 = 功法入口应可见(character, gameConfig?.启用修炼体系 !== false, gameConfig?.启用修炼体系已手动设置 === true);
     const 身份信息 = useMemo(() => 构建角色身份摘要(character), [character]);
     const normalizedApiConfig = useMemo(() => 规范化接口设置(apiConfig), [apiConfig]);
     const feature = normalizedApiConfig.功能模型占位;

@@ -1,6 +1,7 @@
 import React, { useMemo, useState, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { JudgmentThoughtBlock, NPC结构, 视觉设置结构 } from '../../../types';
+import type { 地图层级结构, 势力结构 } from '../../../models/world';
 import type { 酒馆沙箱动作 } from '../../../models/system';
 import { use图片资源回源预取 } from '../../../hooks/useImageAssetPrefetch';
 import { 构建区域文字样式 } from '../../../utils/visualSettings';
@@ -337,7 +338,7 @@ const 规整旁白换行 = (value: string): string => (
 
 const 规范化物品引用文本 = (value: unknown): string => (
     typeof value === 'string'
-        ? value.trim().replace(/[《》【】\[\]「」『』“”"']/g, '').replace(/\s+/g, '')
+        ? value.trim().replace(/[《》【】\[\]「」『』“”"'<>]/g, '').replace(/\s+/g, '')
         : ''
 );
 
@@ -481,26 +482,244 @@ const CharacterTraitReferenceButton: React.FC<{
     );
 };
 
-const 渲染含档案引用文本 = (
+const 地图层级中文标签: Record<string, string> = {
+    寰宇: '界域',
+    大地点: '大陆',
+    中地点: '地域',
+    小地点: '城镇',
+    区地点: '场所',
+    子地点: '房间',
+};
+
+const 转义正则文本 = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const 查找正文引用地点 = (rawName: string, mapNodes?: 地图层级结构[]): 地图层级结构 | null => {
+    if (!Array.isArray(mapNodes) || mapNodes.length === 0) return null;
+    const normalized = 规范化物品引用文本(rawName);
+    if (!normalized) return null;
+    return mapNodes.find((node) => {
+        const id = typeof node?.ID === 'string' ? node.ID.trim() : '';
+        const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
+        return id === normalized || name === normalized;
+    }) || null;
+};
+
+const 查找正文引用势力 = (rawName: string, factions?: 势力结构[]): 势力结构 | null => {
+    if (!Array.isArray(factions) || factions.length === 0) return null;
+    const normalized = 规范化物品引用文本(rawName);
+    if (!normalized) return null;
+    return factions.find((faction) => {
+        const id = typeof faction?.ID === 'string' ? faction.ID.trim() : '';
+        const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
+        return id === normalized || name === normalized;
+    }) || null;
+};
+
+const LocationReferenceButton: React.FC<{
+    name: string;
+    location: 地图层级结构;
+    onOpenMapLocation?: (locationRef: string) => void;
+    showBrackets?: boolean;
+}> = ({ name, location, onOpenMapLocation, showBrackets = true }) => {
+    const locationName = typeof location?.名称 === 'string' && location.名称.trim() ? location.名称.trim() : name;
+    const locationRef = (typeof location?.ID === 'string' && location.ID.trim()) || locationName;
+    const layerLabel = 地图层级中文标签[location?.层级] || location?.层级 || '地点';
+    const ownerFaction = typeof location?.控制势力 === 'string' ? location.控制势力.trim() : '';
+    const regionParts = [location?.归属?.大地点, location?.归属?.中地点, location?.归属?.小地点]
+        .map((part) => (typeof part === 'string' ? part.trim() : ''))
+        .filter((part) => part && part !== locationName);
+    const description = (typeof location?.描述 === 'string' && location.描述.trim())
+        || (typeof location?.叙事核心 === 'string' && location.叙事核心.trim())
+        || '暂无地点简介。';
+
+    return (
+        <span className="group/loc-ref relative inline-flex align-baseline">
+            <button
+                type="button"
+                onClick={() => onOpenMapLocation?.(locationRef)}
+                className={showBrackets
+                    ? 'inline-flex max-w-full items-center gap-1 rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-emerald-100 shadow-sm transition hover:-translate-y-px hover:border-emerald-300/70 hover:bg-emerald-500/18 hover:shadow-[0_0_12px_rgba(52,211,153,0.22)]'
+                    : 'inline max-w-full rounded px-0.5 align-baseline font-semibold text-emerald-700 underline decoration-emerald-500/45 decoration-dashed underline-offset-4 transition hover:bg-emerald-500/12 hover:text-emerald-600'}
+                title={`点击在舆图中查看 ${locationName}`}
+            >
+                {showBrackets ? (
+                    <>
+                        <span className="opacity-75">《</span>
+                        <span className="truncate">{locationName}</span>
+                        <span className="opacity-75">》</span>
+                    </>
+                ) : (
+                    <span>{name}</span>
+                )}
+            </button>
+            <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-emerald-400/35 bg-[#0e1714]/95 p-3 text-left text-xs leading-5 text-emerald-50 shadow-2xl backdrop-blur group-hover/loc-ref:block group-focus-within/loc-ref:block">
+                <span className="mb-1.5 block">
+                    <span className="block truncate text-sm font-black text-emerald-100">{locationName}</span>
+                    <span className="mt-1 block text-[11px] text-emerald-200/75">
+                        {[layerLabel, ownerFaction ? `势力：${ownerFaction}` : '', regionParts.join(' · ')].filter(Boolean).join(' · ')}
+                    </span>
+                </span>
+                <span className="line-clamp-3 block text-gray-200">{description}</span>
+            </span>
+        </span>
+    );
+};
+
+const FactionReferenceButton: React.FC<{
+    name: string;
+    faction: 势力结构;
+    onOpenFaction?: (factionRef: string) => void;
+    showBrackets?: boolean;
+}> = ({ name, faction, onOpenFaction, showBrackets = true }) => {
+    const factionName = typeof faction?.名称 === 'string' && faction.名称.trim() ? faction.名称.trim() : name;
+    const factionRef = (typeof faction?.ID === 'string' && faction.ID.trim()) || factionName;
+    const factionType = typeof faction?.类型 === 'string' && faction.类型.trim() ? faction.类型.trim() : '势力';
+    const territory = typeof faction?.地盘归属 === 'string' ? faction.地盘归属.trim() : '';
+    const powerLevel = Number(faction?.实力等级);
+    const description = (typeof faction?.描述 === 'string' && faction.描述.trim())
+        || (typeof faction?.当前状态 === 'string' && faction.当前状态.trim())
+        || '暂无势力简介。';
+
+    return (
+        <span className="group/faction-ref relative inline-flex align-baseline">
+            <button
+                type="button"
+                onClick={() => onOpenFaction?.(factionRef)}
+                className={showBrackets
+                    ? 'inline-flex max-w-full items-center gap-1 rounded border border-orange-400/35 bg-orange-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-orange-100 shadow-sm transition hover:-translate-y-px hover:border-orange-300/70 hover:bg-orange-500/18 hover:shadow-[0_0_12px_rgba(251,146,60,0.22)]'
+                    : 'inline max-w-full rounded px-0.5 align-baseline font-semibold text-amber-700 underline decoration-amber-500/45 decoration-dashed underline-offset-4 transition hover:bg-orange-500/12 hover:text-amber-600'}
+                title={`点击在世界势力中查看 ${factionName}`}
+            >
+                {showBrackets ? (
+                    <>
+                        <span className="opacity-75">《</span>
+                        <span className="truncate">{factionName}</span>
+                        <span className="opacity-75">》</span>
+                    </>
+                ) : (
+                    <span>{name}</span>
+                )}
+            </button>
+            <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-orange-400/35 bg-[#1a110b]/95 p-3 text-left text-xs leading-5 text-orange-50 shadow-2xl backdrop-blur group-hover/faction-ref:block group-focus-within/faction-ref:block">
+                <span className="mb-1.5 block">
+                    <span className="block truncate text-sm font-black text-orange-100">{factionName}</span>
+                    <span className="mt-1 block text-[11px] text-orange-200/75">
+                        {[factionType, territory, Number.isFinite(powerLevel) && powerLevel > 0 ? `实力 ${powerLevel}` : ''].filter(Boolean).join(' · ')}
+                    </span>
+                </span>
+                <span className="line-clamp-3 block text-gray-200">{description}</span>
+            </span>
+        </span>
+    );
+};
+
+export const 渲染含档案引用文本 = (
     text: string,
     inventoryItems?: any[],
     onOpenInventoryItem?: (itemRef: string) => void,
     socialList?: NPC结构[],
     onOpenNpcDetail?: (npcId: string) => void,
-    playerProfile?: 玩家资料
+    playerProfile?: 玩家资料,
+    mapNodes?: 地图层级结构[],
+    onOpenMapLocation?: (locationRef: string) => void,
+    factions?: 势力结构[],
+    onOpenFaction?: (factionRef: string) => void
 ): React.ReactNode[] => {
     const source = String(text || '');
+    const entityEntries: Array<
+        | { kind: 'location'; name: string; entity: 地图层级结构 }
+        | { kind: 'faction'; name: string; entity: 势力结构 }
+    > = [];
+    const seenNames = new Set<string>();
+    if (Array.isArray(mapNodes)) {
+        for (const node of mapNodes) {
+            const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
+            if (name.length >= 2 && !seenNames.has(`loc:${name}`)) {
+                seenNames.add(`loc:${name}`);
+                entityEntries.push({ kind: 'location', name, entity: node });
+            }
+        }
+    }
+    if (Array.isArray(factions)) {
+        for (const faction of factions) {
+            const name = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
+            if (name.length >= 2 && !seenNames.has(`fac:${name}`)) {
+                seenNames.add(`fac:${name}`);
+                entityEntries.push({ kind: 'faction', name, entity: faction });
+            }
+        }
+    }
+    entityEntries.sort((a, b) => b.name.length - a.name.length);
+    const plainEntityMap = new Map<string, { kind: 'location' | 'faction'; entity: any }>();
+    for (const entry of entityEntries) {
+        if (!plainEntityMap.has(entry.name)) {
+            plainEntityMap.set(entry.name, { kind: entry.kind, entity: entry.entity });
+        }
+    }
+    const plainPattern = entityEntries.length > 0
+        ? new RegExp(`(${Array.from(plainEntityMap.keys()).map(转义正则文本).join('|')})`, 'g')
+        : null;
+
+    let keySeq = 0;
+    const appendPlainSegment = (segment: string, out: React.ReactNode[]) => {
+        if (!segment) return;
+        if (!plainPattern) {
+            out.push(segment);
+            return;
+        }
+        plainPattern.lastIndex = 0;
+        let plainLast = 0;
+        let plainMatch: RegExpExecArray | null = null;
+        while ((plainMatch = plainPattern.exec(segment)) !== null) {
+            const matchedName = plainMatch[1];
+            const found = plainEntityMap.get(matchedName);
+            if (!found) continue;
+            if (plainMatch.index > plainLast) {
+                out.push(segment.slice(plainLast, plainMatch.index));
+            }
+            if (found.kind === 'location') {
+                out.push(
+                    <LocationReferenceButton
+                        key={`loc-plain-${keySeq++}-${plainMatch.index}`}
+                        name={matchedName}
+                        location={found.entity}
+                        onOpenMapLocation={onOpenMapLocation}
+                        showBrackets={false}
+                    />
+                );
+            } else {
+                out.push(
+                    <FactionReferenceButton
+                        key={`fac-plain-${keySeq++}-${plainMatch.index}`}
+                        name={matchedName}
+                        faction={found.entity}
+                        onOpenFaction={onOpenFaction}
+                        showBrackets={false}
+                    />
+                );
+            }
+            plainLast = plainMatch.index + matchedName.length;
+        }
+        if (plainLast < segment.length) {
+            out.push(segment.slice(plainLast));
+        }
+    };
+
     const parts: React.ReactNode[] = [];
-    const regex = /([《【])([^《》【】\n]{1,32})([》】])/g;
+    const regex = /([《【<])([^《》【】<>\n]{1,32})([》】>])/g;
     let lastIndex = 0;
     let match: RegExpExecArray | null = null;
     while ((match = regex.exec(source)) !== null) {
         const [full, open, rawName, close] = match;
-        const isPaired = (open === '《' && close === '》') || (open === '【' && close === '】');
+        const isPaired = (open === '《' && close === '》')
+            || (open === '【' && close === '】')
+            || (open === '<' && close === '>');
         const item = isPaired ? 查找正文引用物品(rawName, inventoryItems) : null;
         const trait = item ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
-        if (!item && !trait) continue;
-        if (match.index > lastIndex) parts.push(source.slice(lastIndex, match.index));
+        const location = (item || trait) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
+        const faction = (item || trait || location) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        if (!item && !trait && !location && !faction) continue;
+        if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
         if (item) {
             parts.push(
                 <ItemReferenceButton
@@ -523,10 +742,30 @@ const 渲染含档案引用文本 = (
                     isPlayer={isPlayerTrait}
                 />
             );
+        } else if (location) {
+            parts.push(
+                <LocationReferenceButton
+                    key={`loc-ref-${match.index}-${rawName}`}
+                    name={rawName}
+                    location={location}
+                    onOpenMapLocation={onOpenMapLocation}
+                    showBrackets
+                />
+            );
+        } else if (faction) {
+            parts.push(
+                <FactionReferenceButton
+                    key={`fac-ref-${match.index}-${rawName}`}
+                    name={rawName}
+                    faction={faction}
+                    onOpenFaction={onOpenFaction}
+                    showBrackets
+                />
+            );
         }
         lastIndex = match.index + full.length;
     }
-    if (lastIndex < source.length) parts.push(source.slice(lastIndex));
+    if (lastIndex < source.length) appendPlainSegment(source.slice(lastIndex), parts);
     return parts.length > 0 ? parts : [source];
 };
 
@@ -562,15 +801,19 @@ export const NarratorRenderer: React.FC<{
     socialList?: NPC结构[];
     playerProfile?: 玩家资料;
     onOpenNpcDetail?: (npcId: string) => void;
+    mapNodes?: 地图层级结构[];
+    onOpenMapLocation?: (locationRef: string) => void;
+    factions?: 势力结构[];
+    onOpenFaction?: (factionRef: string) => void;
     onOpenRawResponse?: () => void;
-}> = ({ text, visualConfig, inventoryItems, onOpenInventoryItem, socialList, playerProfile, onOpenNpcDetail, onOpenRawResponse }) => {
+}> = ({ text, visualConfig, inventoryItems, onOpenInventoryItem, socialList, playerProfile, onOpenNpcDetail, mapNodes, onOpenMapLocation, factions, onOpenFaction, onOpenRawResponse }) => {
     const style = 构建区域文字样式(visualConfig, '旁白');
     const displayText = useMemo(() => 规整旁白换行(text), [text]);
     return (
         <div className="narrator-renderer w-full my-1 px-8 py-2 pr-12 bg-white/5 backdrop-blur-sm border-x-4 border-wuxia-gold/55 leading-relaxed relative overflow-hidden rounded-md shadow-lg transition-all duration-300" style={style}>
             <RawResponseDebugButton onOpen={onOpenRawResponse} className="absolute right-2 top-2 z-20" />
             <p className="relative z-10 whitespace-pre-wrap break-normal [word-break:normal] [overflow-wrap:break-word] [line-break:strict] tracking-wide" style={{ fontSize: 'inherit', lineHeight: 'inherit' }}>
-                {渲染含档案引用文本(displayText, inventoryItems, onOpenInventoryItem, socialList, onOpenNpcDetail, playerProfile)}
+                {渲染含档案引用文本(displayText, inventoryItems, onOpenInventoryItem, socialList, onOpenNpcDetail, playerProfile, mapNodes, onOpenMapLocation, factions, onOpenFaction)}
             </p>
         </div>
     );
@@ -758,8 +1001,12 @@ export const CharacterRenderer: React.FC<{
     onOpenNpcDetail?: (npcId: string) => void;
     inventoryItems?: any[];
     onOpenInventoryItem?: (itemRef: string) => void;
+    mapNodes?: 地图层级结构[];
+    onOpenMapLocation?: (locationRef: string) => void;
+    factions?: 势力结构[];
+    onOpenFaction?: (factionRef: string) => void;
     onOpenRawResponse?: () => void;
-}> = ({ sender, text, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, onOpenRawResponse }) => {
+}> = ({ sender, text, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, onOpenRawResponse }) => {
     use图片资源回源预取(playerProfile?.头像图片URL, socialList);
     const [avatarPreviewOpen, setAvatarPreviewOpen] = useState(false);
     const displayText = (text || '').replace(/\s*\n+\s*/g, ' ').replace(/[ \t]{2,}/g, ' ').trim();
@@ -817,7 +1064,7 @@ export const CharacterRenderer: React.FC<{
                     <RawResponseDebugButton onOpen={onOpenRawResponse} className="absolute right-2 top-2 z-20" />
                     <div className="absolute top-3.5 sm:top-4 -left-1.5 w-3 h-3 sm:w-4 sm:h-4 bg-[#fcfaf7] rotate-45 border-l border-b border-black/10 -z-10"></div>
                     <p className="font-medium relative z-10 tracking-wide whitespace-normal break-words leading-relaxed text-[#1a1a1a]" style={style}>
-                        {渲染含档案引用文本(displayText, inventoryItems, onOpenInventoryItem, socialList, onOpenNpcDetail, playerProfile)}
+                        {渲染含档案引用文本(displayText, inventoryItems, onOpenInventoryItem, socialList, onOpenNpcDetail, playerProfile, mapNodes, onOpenMapLocation, factions, onOpenFaction)}
                     </p>
                 </div>
             </div>

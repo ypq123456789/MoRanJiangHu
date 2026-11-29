@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, expect, it, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+
+afterEach(() => {
+    cleanup();
+});
 import { formatGameDateTimeTraditional, formatGameTime24hTooltip } from '../utils/gameTimeFormat';
 import { ActSolution, WorldTiers } from '../components/features/World/WorldSpoilers';
 import {
@@ -12,11 +16,19 @@ import {
     计算角色战斗面板属性,
     研习功法一步,
     突破功法重数,
-    获取功法数值悬浮说明
+    获取功法数值悬浮说明,
+    构建功法法门参数视图,
+    构建功法全层级路线图
 } from '../utils/cultivationSystem';
+import KungfuModal from '../components/features/Kungfu/KungfuModal';
+import TopBar from '../components/layout/TopBar';
+import { 构建地点树, 解析标准地点层级链 } from '../utils/locationTree';
+import { getRoomPassages } from '../utils/roomConnections';
 import { 检测移动目的地冲突 } from '../utils/travelConflict';
 import { 创建开局门派状态 } from '../hooks/useGame/storyState';
 import { 构建初始伙伴NPC } from '../utils/openingCompanion';
+import { 渲染含档案引用文本 } from '../components/features/Chat/MessageRenderers';
+import { 推断物品默认类型与描述 } from '../hooks/useGame/stateTransforms';
 
 describe('时间格式、防剧透、功法数值与门派防冲突综合测试', () => {
     it('任务大限与标题时间口径一致，并提供24小时制悬浮说明', () => {
@@ -138,5 +150,371 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         const conflict = 检测移动目的地冲突('前往【青崖真宫】\n去往苍梧城采购灵石');
         expect(conflict.hasConflict).toBe(true);
         expect(conflict.destinations).toEqual(['青崖真宫', '苍梧城采购灵石']);
+    });
+
+    it('正文中 <物品名> 尖括号引用在背包有对应物品时可渲染为点击按钮', () => {
+        const onOpen = vi.fn();
+        render(
+            <div>
+                {渲染含档案引用文本(
+                    '先把这两瓶<清心散>和止血粉收好',
+                    [{ ID: 'item_1', 名称: '清心散', 品质: '凡品', 类型: '丹药' }],
+                    onOpen
+                )}
+            </div>
+        );
+        const btn = screen.getByRole('button', { name: /清心散/ });
+        fireEvent.click(btn);
+        expect(onOpen).toHaveBeenCalledWith('item_1');
+    });
+
+    it('正文中书名号地点与势力可悬浮展示简介并点击跳转', () => {
+        const onOpenMap = vi.fn();
+        const onOpenFaction = vi.fn();
+        const mapNodes = [
+            {
+                ID: 'loc_heishui',
+                名称: '黑水村',
+                层级: '小地点',
+                描述: '城北荒僻村落，外头常有散修出没。',
+                控制势力: '青岚剑宗',
+                归属: { 大地点: '东荒', 中地点: '苍梧郡', 小地点: '黑水村' }
+            }
+        ] as any[];
+        const factions = [
+            {
+                ID: 'fac_qinglan',
+                名称: '青岚剑宗',
+                类型: '宗门',
+                地盘归属: '苍梧郡',
+                实力等级: 75,
+                描述: '盘踞苍梧郡的剑道大宗，戒律森严。'
+            }
+        ] as any[];
+
+        render(
+            <div>
+                {渲染含档案引用文本(
+                    '《黑水村》外头叫《青岚剑宗》的戒律弟子封死了。',
+                    [],
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    mapNodes,
+                    onOpenMap,
+                    factions,
+                    onOpenFaction
+                )}
+            </div>
+        );
+
+        expect(screen.getByText('城北荒僻村落，外头常有散修出没。')).toBeTruthy();
+        expect(screen.getByText('盘踞苍梧郡的剑道大宗，戒律森严。')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: /黑水村/ }));
+        expect(onOpenMap).toHaveBeenCalledWith('loc_heishui');
+
+        fireEvent.click(screen.getByRole('button', { name: /青岚剑宗/ }));
+        expect(onOpenFaction).toHaveBeenCalledWith('fac_qinglan');
+    });
+
+    it('正文纯文本已知地点与势力兜底可悬浮并点击跳转，且按最长名称优先匹配', () => {
+        const onOpenMap = vi.fn();
+        const onOpenFaction = vi.fn();
+        const mapNodes = [
+            { ID: 'loc_qingxi', 名称: '青溪', 层级: '中地点', 描述: '苍梧外围水系。', 归属: { 大地点: '东荒', 中地点: '青溪', 小地点: '' } },
+            { ID: 'loc_qingxizhen', 名称: '青溪镇', 层级: '小地点', 描述: '边陲小集镇，坊市热闹。', 归属: { 大地点: '东荒', 中地点: '青溪', 小地点: '青溪镇' } }
+        ] as any[];
+        const factions = [
+            { ID: 'fac_xuezhangfang', 名称: '血账房', 类型: '暗庄', 地盘归属: '青溪镇', 实力等级: 40, 描述: '专营高利灵石死债的地下账房。' }
+        ] as any[];
+
+        render(
+            <div>
+                {渲染含档案引用文本(
+                    '青溪镇东口刚被封住，血账房的人又在门口晃了一圈。',
+                    [],
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    mapNodes,
+                    onOpenMap,
+                    factions,
+                    onOpenFaction
+                )}
+            </div>
+        );
+
+        const townBtn = screen.getByRole('button', { name: '青溪镇' });
+        expect(screen.queryByRole('button', { name: '青溪' })).toBeNull();
+        expect(screen.getByText('边陲小集镇，坊市热闹。')).toBeTruthy();
+        fireEvent.click(townBtn);
+        expect(onOpenMap).toHaveBeenCalledWith('loc_qingxizhen');
+
+        const factionBtn = screen.getByRole('button', { name: '血账房' });
+        expect(screen.getByText('专营高利灵石死债的地下账房。')).toBeTruthy();
+        fireEvent.click(factionBtn);
+        expect(onOpenFaction).toHaveBeenCalledWith('fac_xuezhangfang');
+    });
+
+    it('回放诊断包真实对话与存档物品：尖括号物品、纯文本地点与势力均可悬浮点击，且清洗剧情获取/剧情物品', () => {
+        const onOpenInventory = vi.fn();
+        const onOpenMap = vi.fn();
+        const onOpenFaction = vi.fn();
+
+        const rawDiagItems = [
+            { ID: 'itm_auto_2', 名称: '清心散', 类型: '剧情物品', 数量: 2, 堆叠数量: 2, 描述: '剧情获取' },
+            { ID: 'itm_auto_3', 名称: '下品灵石', 类型: '剧情物品', 数量: 8, 堆叠数量: 8, 描述: '剧情获取' },
+            { ID: 'itm_auto_4', 名称: '凡俗铜钱', 类型: '剧情物品', 数量: 300, 堆叠数量: 300, 描述: '剧情获取' }
+        ];
+        const sanitizedItems = rawDiagItems.map((it) => ({
+            ...it,
+            ...推断物品默认类型与描述(it.名称, it.类型, it.描述)
+        }));
+
+        expect(sanitizedItems[0].类型).toBe('消耗品');
+        expect(sanitizedItems[0].描述).not.toBe('剧情获取');
+        expect(sanitizedItems[1].类型).toBe('杂物');
+        expect(sanitizedItems[1].描述).toContain('灵石');
+        expect(sanitizedItems[2].类型).toBe('杂物');
+        expect(sanitizedItems[2].描述).toContain('钱币');
+
+        const mapNodes = [
+            { ID: 'loc_powaxiang', 名称: '破瓦巷', 层级: '区地点', 描述: '青溪镇西隅的旧巷，多为贫苦散修聚居。' },
+            { ID: 'loc_qingxizhen', 名称: '青溪镇', 层级: '小地点', 描述: '苍梧郡边陲小集镇，坊市往来颇繁。' },
+            { ID: 'loc_heishui', 名称: '黑水村', 层级: '小地点', 描述: '青溪镇北一炷香外的荒村。' }
+        ] as any[];
+        const factions = [
+            { ID: 'fac_qinglan', 名称: '青岚剑宗', 类型: '宗门', 地盘归属: '苍梧郡', 实力等级: 78, 描述: '苍梧郡剑道大宗，戒律堂素来严苛。' },
+            { ID: 'fac_xuezhangfang', 名称: '血账房', 类型: '暗庄', 地盘归属: '青溪镇', 实力等级: 42, 描述: '专放死债的高利暗庄，认钱不认人。' }
+        ] as any[];
+
+        const realLogs = [
+            '“先把这两瓶<清心散>和止血粉收好，外头那几味活血散瘀的草药我也给你按分量包好了，明天不管遇到什么茬子，身上备着药总比两眼一抹黑强。”',
+            '“青溪镇东口和坊市主街交界的地方，这会儿已经叫青岚剑宗的戒律弟子拿铁木栅栏封死了……三天前黑水村外头有一名剑宗执事丢了踪影。”',
+            '“破瓦巷离黑水村往北走也就一炷香的脚程……更麻烦的是，血账房那边可不会因为剑宗封了镇就宽限日子。”'
+        ];
+
+        render(
+            <div>
+                {realLogs.map((line, i) => (
+                    <p key={i}>
+                        {渲染含档案引用文本(
+                            line,
+                            sanitizedItems,
+                            onOpenInventory,
+                            undefined,
+                            undefined,
+                            undefined,
+                            mapNodes,
+                            onOpenMap,
+                            factions,
+                            onOpenFaction
+                        )}
+                    </p>
+                ))}
+            </div>
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /清心散/ }));
+        expect(onOpenInventory).toHaveBeenCalledWith('itm_auto_2');
+
+        fireEvent.click(screen.getByRole('button', { name: '青溪镇' }));
+        expect(onOpenMap).toHaveBeenCalledWith('loc_qingxizhen');
+
+        fireEvent.click(screen.getAllByRole('button', { name: '黑水村' })[0]);
+        expect(onOpenMap).toHaveBeenCalledWith('loc_heishui');
+
+        fireEvent.click(screen.getByRole('button', { name: '破瓦巷' }));
+        expect(onOpenMap).toHaveBeenCalledWith('loc_powaxiang');
+
+        fireEvent.click(screen.getByRole('button', { name: '青岚剑宗' }));
+        expect(onOpenFaction).toHaveBeenCalledWith('fac_qinglan');
+
+        fireEvent.click(screen.getByRole('button', { name: '血账房' }));
+        expect(onOpenFaction).toHaveBeenCalledWith('fac_xuezhangfang');
+    });
+
+    it('功法系统重构：腿法纠偏为外功槽、传承与境界口径统一、心法/外功/身法差异化参数与最终结果、分段经验条含紫阶满级增益且移除冗余模块', () => {
+        const legArt: any = {
+            ID: 'leg_1',
+            名称: '青崖入门腿法',
+            类型: '被动', // 旧档误标为道基被动
+            品质: '凡品',
+            来源: '青崖真宫藏经阁',
+            境界限制: '杂役弟子', // 旧档误填门派职位
+            当前重数: 1,
+            最高重数: 10,
+            当前熟练度: 20,
+            升级经验: 100,
+            基础伤害: 8,
+            加成属性: '力量',
+            加成系数: 0.5,
+            内力系数: 0.2,
+            消耗类型: '灵力',
+            消耗数值: 6
+        };
+        const breathArt: any = {
+            ID: 'breath_1',
+            名称: '青崖引气诀',
+            类型: '法诀',
+            品质: '凡品',
+            来源: '青崖真宫入门传承',
+            境界限制: '炼气期',
+            当前重数: 2,
+            最高重数: 10,
+            当前熟练度: 35,
+            升级经验: 120,
+            消耗类型: '灵力'
+        };
+        const moveArt: any = {
+            ID: 'move_1',
+            名称: '青崖流云步',
+            类型: '遁法',
+            品质: '良品',
+            来源: '青崖真宫藏经阁',
+            境界限制: '外门弟子',
+            当前重数: 1,
+            最高重数: 8,
+            当前熟练度: 0,
+            升级经验: 100,
+            消耗类型: '灵力'
+        };
+
+        // 1. 旧档错装在辅修心法槽的腿法会自动迁移至外功招式槽
+        const normalizedSlots = 规范化功法装配([legArt, breathArt, moveArt], {
+            主修心法: 'breath_1',
+            辅修心法: ['leg_1'],
+            外功招式: [],
+            身法遁法: null
+        });
+        expect(normalizedSlots.主修心法).toBe('breath_1');
+        expect(normalizedSlots.辅修心法).toEqual([]);
+        expect(normalizedSlots.外功招式).toContain('leg_1');
+
+        // 2. 三类功法的法门参数完全差异化且各自给出最终折算结果
+        const role: any = { 姓名: '杨培强', 力量: 6, 敏捷: 8, 体质: 5, 根骨: 7, 悟性: 6, 境界层级: 3, 功法装配: normalizedSlots };
+        const innerView = 构建功法法门参数视图(breathArt, role, '主修心法');
+        const attackView = 构建功法法门参数视图(legArt, role, '外功招式');
+        const moveView = 构建功法法门参数视图(moveArt, role, '身法遁法');
+
+        expect(innerView.cards.map((c) => c.label)).toEqual(['气海扩容', '根骨养脉', '周天吐纳']);
+        expect(innerView.finalResultBadges.join(' ')).toContain('灵力上限');
+        expect(attackView.cards[0].label).toBe('招式基础威力');
+        expect(attackView.finalResultBadges.join(' ')).toContain('单招总威力');
+        expect(attackView.finalResultBadges.join(' ')).toContain('面板攻击 +');
+        expect(moveView.cards[0].label).toBe('步法提速');
+        expect(moveView.finalResultBadges.join(' ')).toContain('面板身法 +');
+
+        // 3. 分段路线图经验递增、宽度递增、最后一层拥有紫阶神通增益
+        const roadmap = 构建功法全层级路线图(breathArt, '主修心法');
+        expect(roadmap).toHaveLength(10);
+        expect(roadmap[9].expRequired).toBeGreaterThan(roadmap[0].expRequired);
+        expect(roadmap[9].widthPercent).toBeGreaterThan(roadmap[0].widthPercent);
+        expect(roadmap[9].isMaxStage).toBe(true);
+        expect(roadmap[9].purpleSpecialTitle).toContain('满级紫阶神通');
+
+        // 4. 界面渲染验证：传承统一为「青崖真宫传承」、境界要求统一为「炼气期」、移除大成感悟/法门圆满
+        render(
+            <KungfuModal
+                skills={[legArt, breathArt, moveArt]}
+                character={role}
+                topicMode="仙侠"
+                onClose={() => {}}
+            />
+        );
+
+        // 当前默认选中《青崖入门腿法》：传承名与境界要求均已规整
+        expect(screen.getByText('青崖真宫传承')).toBeTruthy();
+        expect(screen.getByText('炼气期')).toBeTruthy();
+        expect(screen.queryByText('杂役弟子')).toBeNull();
+        expect(screen.getAllByText(/单招总威力/).length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText(/满级紫阶神通 · 招意圆融/)).toBeTruthy();
+
+        // 已删除旧版冗余模块
+        expect(screen.queryByText('大成感悟')).toBeNull();
+        expect(screen.queryByText('法门圆满')).toBeNull();
+        expect(screen.queryByText('层层精进：层级总纲')).toBeNull();
+        expect(screen.queryByText('神通显化：境界特效')).toBeNull();
+
+        // 功法界面不再出现无意义的「道基被动」类别，右上角筛选与标签统一为规范类别
+        expect(screen.queryByText(/道基被动/)).toBeNull();
+        expect(screen.getAllByText(/内功心法/).length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText(/外功武技/).length).toBeGreaterThanOrEqual(1);
+
+        // 切换到《青崖引气诀》：传承名依然统一为「青崖真宫传承」，且显示心法专属参数而非基础伤害
+        fireEvent.click(screen.getByText('青崖引气诀'));
+        expect(screen.getByText('青崖真宫传承')).toBeTruthy();
+        expect(screen.getByText('气海扩容')).toBeTruthy();
+        expect(screen.queryByText('基础伤害')).toBeNull();
+        expect(screen.getByText(/满级紫阶神通 · 气海归元/)).toBeTruthy();
+    });
+
+    it('回放诊断包真实错位环境与房间：消除带场所前缀的孤立假房间以恢复通路，且顶栏展示真实六层路径并支持点击跳转舆图', () => {
+        const world: any = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 'p1', 名称: '青岚郡', 层级: '中地点', 父级ID: 'c1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'p1' },
+                { ID: 'v1', 名称: '破瓦巷', 层级: '区地点', 父级ID: 't1' },
+                { ID: 'rm_hall', 名称: '杨家旧屋正堂', 层级: '子地点', 父级ID: 'v1', 描述: '木窗糊麻纸的旧屋堂屋。', 连通房间: ['地下暗窖'] },
+                { ID: 'rm_cellar', 名称: '地下暗窖', 层级: '子地点', 父级ID: 'v1', 描述: '青砖下的隐蔽暗窖。' },
+                // 模拟旧档因粘连前缀误生成的无描述无通路孤立节点
+                { ID: 'room:["v1","破瓦巷杨家旧屋正堂"]', 名称: '破瓦巷杨家旧屋正堂', 层级: '子地点', 父级ID: 'v1', 描述: '' }
+            ]
+        };
+        const messyEnv: any = {
+            时间: '1:01:01:00:30',
+            大地点: '东离州陆/青岚郡/青溪镇',
+            中地点: '破瓦巷',
+            小地点: '青溪镇',
+            具体地点: '破瓦巷杨家旧屋正堂',
+            天气: { 天气: '阴', 结束日期: '1:01:01:06:00' },
+            环境变量: []
+        };
+
+        const tree = 构建地点树(world, messyEnv);
+        // 1. 当前节点精准落回真房间「杨家旧屋正堂」，孤立假房间已被合并消除，且真房间拥有通往「地下暗窖」的通路
+        expect(tree.当前节点?.ID).toBe('rm_hall');
+        expect(tree.当前节点?.名称).toBe('杨家旧屋正堂');
+        expect(tree.当前节点?.描述).toContain('木窗糊麻纸');
+        const venue = tree.节点映射.get('v1')!;
+        expect(venue.子节点.map((c) => c.名称)).toEqual(['杨家旧屋正堂', '地下暗窖']);
+        const passages = getRoomPassages(venue.子节点);
+        expect(passages).toHaveLength(1);
+        expect(passages[0].map((r) => r.名称)).toEqual(['杨家旧屋正堂', '地下暗窖']);
+
+        // 2. 标准六层路径与地图完全一致，不再出现斜杠粘连和重复的「青溪镇」
+        const chain = 解析标准地点层级链(world, messyEnv);
+        expect(chain.map((c) => c.name)).toEqual([
+            '太初灵界',
+            '东离州陆',
+            '青岚郡',
+            '青溪镇',
+            '破瓦巷',
+            '杨家旧屋正堂'
+        ]);
+
+        // 3. 顶部栏渲染完整六层路径，点击任意一级地名直接触发跳转舆图对应节点
+        const onOpenMapLocation = vi.fn();
+        render(
+            <TopBar
+                环境={messyEnv}
+                world={world}
+                timeFormat="传统"
+                onOpenMapLocation={onOpenMapLocation}
+            />
+        );
+
+        const townSeg = screen.getByText('青溪镇');
+        fireEvent.click(townSeg);
+        expect(onOpenMapLocation).toHaveBeenCalledWith('t1');
+
+        const currentRoomSeg = screen.getByText('杨家旧屋正堂');
+        fireEvent.click(currentRoomSeg);
+        expect(onOpenMapLocation).toHaveBeenCalledWith('rm_hall');
     });
 });

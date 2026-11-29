@@ -138,6 +138,34 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(prompt).toContain('杂役弟子');
     });
 
+    it('世界基底生成「世界纪年」：解析开局年份并把纪年钉进导演圣经与世界观', async () => {
+        const { world, nodes, bible } = worldFixture();
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue(
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({
+                世界纪年: { 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8, 纪年说明: '天启帝在位第二十七年，盐路刚开。' },
+                地图层级: nodes
+            })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`
+        );
+        const result = await makeRequest();
+        const prompt = vi.mocked(chatClient.请求模型文本).mock.calls[0][1].at(-1)?.content || '';
+        expect(prompt).toContain('世界纪年');
+        expect(prompt).toContain('禁止写成 1 年或留空');
+        expect(result.世界纪年).toMatchObject({ 纪年名: '天启历', 年号: '天启', 开局年份: 327, 开局月份: 3, 开局日: 8 });
+        expect(result.worldPrompt).toContain('【世界纪年】天启327年·3月8日');
+        expect(result.directorBible.世界观表层摘要).toContain('【世界纪年】');
+        expect(result.directorBible.世界观表层摘要).toContain('盐路刚开');
+    });
+
+    it('世界纪年缺年份时视为无效，不往世界观里塞空纪年', async () => {
+        const { world, nodes, bible } = worldFixture();
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue(
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: { 纪年名: '天启历' }, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`
+        );
+        const result = await makeRequest();
+        expect(result.世界纪年).toBeNull();
+        expect(result.worldPrompt).not.toContain('【世界纪年】');
+    });
+
     it('势力账本遵循显式数量，首次与补写提示都采用玩家难度、数量', async () => {
         const { world, nodes, bible } = worldFixture();
         const requests = vi.mocked(chatClient.请求模型文本)

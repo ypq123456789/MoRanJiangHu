@@ -1,5 +1,6 @@
 import React from 'react';
 import { 聊天记录结构, NPC结构, 视觉设置结构 } from '../../../types';
+import type { 地图层级结构, 势力结构 } from '../../../models/world';
 import type { 酒馆沙箱动作 } from '../../../models/system';
 import TurnItem from './TurnItem';
 import { 构建区域文字样式 } from '../../../utils/visualSettings';
@@ -19,6 +20,10 @@ interface Props {
     onOpenNpcDetail?: (npcId: string) => void;
     inventoryItems?: any[];
     onOpenInventoryItem?: (itemRef: string) => void;
+    mapNodes?: 地图层级结构[];
+    onOpenMapLocation?: (locationRef: string) => void;
+    factions?: 势力结构[];
+    onOpenFaction?: (factionRef: string) => void;
     renderCount?: number;
     suppressAutoScrollToken?: number;
     forceScrollToken?: number;
@@ -98,7 +103,7 @@ const 解析流式草稿显示 = (content: string): 流式草稿显示结构 => 
     };
 };
 
-const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction }) => {
+const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction }) => {
     const normalizedRenderCount = Number.isFinite(renderCount) ? Math.max(1, Math.floor(renderCount)) : 10;
     const chatStyle = 构建区域文字样式(visualConfig, '聊天');
     const 紧凑字号 = 'var(--ui-compact-font-size, 14px)';
@@ -488,6 +493,10 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                                     onOpenNpcDetail={onOpenNpcDetail}
                                     inventoryItems={inventoryItems}
                                     onOpenInventoryItem={onOpenInventoryItem}
+                                    mapNodes={mapNodes}
+                                    onOpenMapLocation={onOpenMapLocation}
+                                    factions={factions}
+                                    onOpenFaction={onOpenFaction}
                                     variableGenerationPending={variableGenerationRunning && absoluteIdx === latestTurnAnchorIndex}
                                     onTavernAction={onTavernAction}
                                 />
