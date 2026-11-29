@@ -362,6 +362,12 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         );
         expect(container.textContent).toBe('《青云剑宗》的弟子来了。');
         expect(screen.queryByRole('button', { name: /青云剑宗/ })).toBeNull();
+        // 不写《》的纯文本同理：不能因为地点先入表就把势力提及变成地点按钮
+        const plain = render(
+            <div>{渲染含档案引用文本('青云剑宗的弟子来了。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap, factions, onOpenFaction)}</div>
+        );
+        expect(plain.container.textContent).toBe('青云剑宗的弟子来了。');
+        expect(screen.queryByRole('button', { name: /青云剑宗/ })).toBeNull();
     });
 
     it('来源、境界、消耗类型都没给线索的功法：默认境界表跟随当前题材（仙侠→炼气期，武侠→三流境界）', () => {

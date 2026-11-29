@@ -671,10 +671,15 @@ export const 渲染含档案引用文本 = (
     // 纯文本匹配表：歧义名占位为 null —— 命中后按原文输出，不生成链接
     const plainEntityMap = new Map<string, { kind: 'location' | 'faction'; entity: any } | null>();
     for (const name of ambiguousNames) {
-        if (!plainEntityMap.has(name)) plainEntityMap.set(name, null);
+        plainEntityMap.set(name, null);
     }
+    // 地点与势力跨类型同名（宗门名同时是驻地节点名）且各自唯一时：正文不写《》就没有区分手段，按歧义处理
+    const locationNames = new Set(entityEntries.filter((e) => e.kind === 'location').map((e) => e.name));
+    const factionNames = new Set(entityEntries.filter((e) => e.kind === 'faction').map((e) => e.name));
     for (const entry of entityEntries) {
-        if (!plainEntityMap.has(entry.name)) {
+        const crossKind = entry.kind === 'location' ? factionNames.has(entry.name) : locationNames.has(entry.name);
+        if (crossKind) plainEntityMap.set(entry.name, null);
+        else if (!plainEntityMap.has(entry.name)) {
             plainEntityMap.set(entry.name, { kind: entry.kind, entity: entry.entity });
         }
     }
