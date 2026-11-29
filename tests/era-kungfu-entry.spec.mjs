@@ -60,6 +60,50 @@ test('修炼开关关闭但存档已有功法：手机端「全部功能」仍�
     await expect(drawer).toBeHidden();
 });
 
+test('手机端设置：接口胶囊排在第一位，切到靠后的 tab 时自动滚进可视区', async ({ page }) => {
+    await mountHtml('<html data-theme="day"><link rel="stylesheet" href="/styles/root-theme.css?direct"><link rel="stylesheet" href="/styles/tailwind.css?direct"><link rel="stylesheet" href="/styles/global.css?direct"><body><div id="mount"></div></body></html>')({ page }, 'mobile-settings-test.html');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(async () => {
+        const { default: React } = await import('/node_modules/.vite/deps/react.js');
+        const { default: ReactDOM } = await import('/node_modules/.vite/deps/react-dom_client.js');
+        const { default: MobileSettingsModal } = await import('/components/features/Settings/mobile/MobileSettingsModal.tsx');
+        window.__tab = 'api';
+        window.__setTab = (id) => { window.__tab = id; render(id); };
+        const render = (tab) => {
+            ReactDOM.createRoot(document.getElementById('mount')).render(React.createElement(MobileSettingsModal, {
+                activeTab: tab,
+                onTabChange: (id) => window.__setTab(id),
+                onClose: () => {},
+                apiConfig: {}, visualConfig: {}, gameConfig: { 启用研发诊断模式: false }, memoryConfig: {},
+                prompts: [], festivals: [], currentTheme: 'default', history: [], socialList: [], runtimeState: {},
+                onSaveApi: () => {}, onSaveVisual: () => {}, onSaveGame: () => {}, onSaveMemory: () => {},
+                onDeleteMemory: () => {}, onCreateNpc: () => {}, onSaveNpc: () => {}, onDeleteNpc: () => {},
+                onUploadNpcImage: () => {}, onReplaceVariableSection: () => {}, onApplyVariableCommand: () => {},
+                onUpdatePrompts: () => {}, onUpdateFestivals: () => {}, onThemeChange: () => {}, requestConfirm: () => {}
+            }));
+        };
+        render('api');
+    });
+    const pills = page.locator('div.overflow-x-auto > div > button');
+    await expect(pills.first()).toHaveText('接口');
+    const labels = await pills.allTextContents();
+    expect(labels.slice(0, 3)).toEqual(['接口', '流程', '文生图']);
+    expect(labels).toContain('游戏');
+    // 切到很靠后的「存储」，胶囊必须仍可见（容器横向滚到位），不能藏在屏幕外
+    await page.evaluate(() => window.__setTab('storage'));
+    const storage = pills.filter({ hasText: /^存储$/ });
+    await expect(storage).toBeVisible();
+    const inView = await storage.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= window.innerWidth;
+    });
+    expect(inView).toBe(true);
+    // 切回接口：仍是第一位且可见
+    await page.evaluate(() => window.__setTab('api'));
+    await expect(pills.first()).toBeVisible();
+    expect(await pills.first().evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+});
+
 test('顶栏地点链：每一级地点都可点击并各自触发舆图跳转到对应节点', async ({ page }) => {
     await mountHtml('<html data-theme="day"><link rel="stylesheet" href="/styles/root-theme.css?direct"><link rel="stylesheet" href="/styles/tailwind.css?direct"><link rel="stylesheet" href="/styles/global.css?direct"><body><div id="mount"></div></body></html>')({ page }, 'topbar-chain-test.html');
     await page.evaluate(async () => {
