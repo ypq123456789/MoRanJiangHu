@@ -57,11 +57,67 @@ describe('旁白中有明确归属的续说', () => {
             .toEqual([正确日志[0], { sender: '旁白', text }]);
     });
 
+    it.each([
+        '目光落在门外，眼神里映着“山河无恙”四个字。',
+        '目光落在门外，眼神里映着，“山河无恙”四个字。',
+        '目光一顿，“山河无恙”四个字跃入眼帘。',
+        '目光一顿，“山河无恙”的字样依然清晰。',
+        '目光一顿，“山河无恙！”这四个字跃入眼帘。'
+    ])('续说动作中的引文仍与解释它的余文同属旁白（%s）', (description) => {
+        const text = '宁中则说着，' + description;
+        const expected = [正确日志[0], { sender: '旁白', text }];
+        expect(parseStoryRawText(正文响应('【宁中则】' + 开场对白, '【旁白】' + text), { validateDialogueFormat: true }).logs).toEqual(expected);
+        expect(规范化可渲染对白日志(expected)).toEqual(expected);
+    });
+
+    it.each(['“请进。”', '“请进”'])('续说原话结束后另接独立动作仍由严格校验指出混写（%s）', (speech) => {
+        const text = '宁中则说着，目光一顿，' + speech + '她转身推开山门。';
+        expect(() => parseStoryRawText(正文响应('【宁中则】' + 开场对白, '【旁白】' + text), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「宁中则」');
+    });
+
     it('连续两人发言时不把下一句的署名倒算到上一句', () => {
         const text = '宁中则说道：“请进。”岳不群说道：“慢着。”';
         expect(() => parseStoryRawText(正文响应('【旁白】' + text), { validateDialogueFormat: true }))
             .toThrow('疑似角色「宁中则」');
         expect(规范化可渲染对白日志([{ sender: '旁白', text }])).toEqual([{ sender: '旁白', text }]);
+    });
+
+    it.each(['门上刻着“正气堂”，', '门上刻着「正气堂」，桌上写着“入内请静”，'])('扫描题字后的直接引语，全部题字与标点都留在旁白 (%s)', (inscription) => {
+        const before = inscription + '宁中则说道：';
+        const text = before + '“请进。”';
+        const raw = 正文响应('【旁白】' + text);
+        expect(() => parseStoryRawText(raw, { validateDialogueFormat: true })).toThrow('疑似角色「宁中则」');
+        const expected = [{ sender: '旁白', text: before }, { sender: '宁中则', text: '“请进。”' }];
+        expect(parseStoryRawText(raw).logs).toEqual(expected);
+        expect(规范化可渲染对白日志([{ sender: '旁白', text }])).toEqual(expected);
+    });
+
+    it('跳过整个题字及其内层引号，不从题字中找说话人', () => {
+        const before = '门上刻着「待客须记宁中则说道：“坐。”」，岳不群接道：';
+        const text = before + '“且慢。”';
+        expect(parseStoryRawText(正文响应('【旁白】' + text)).logs)
+            .toEqual([{ sender: '旁白', text: before }, { sender: '岳不群', text: '“且慢。”' }]);
+    });
+
+    it.each(['转身时岳不群忽然喊道', '抬手之际岳不群突然问道'])('动作期间另有具名人物发声，严格校验指出接话人 (%s)', (interruption) => {
+        const text = '宁中则说着，' + interruption + '：“且慢！”';
+        const raw = 正文响应('【宁中则】' + 开场对白, '【旁白】' + text);
+        expect(() => parseStoryRawText(raw, { validateDialogueFormat: true })).toThrow('疑似角色「岳不群」');
+        expect(parseStoryRawText(raw).logs.filter(log => log.sender === '宁中则')).toEqual([正确日志[0]]);
+    });
+
+    it('动作中有人插话但无法确定身份时，保留原叙述', () => {
+        const text = '宁中则说着，回头时有人忽然喊道：“且慢！”';
+        const raw = 正文响应('【宁中则】' + 开场对白, '【旁白】' + text);
+        expect(parseStoryRawText(raw, { validateDialogueFormat: true }).logs).toEqual([正确日志[0], { sender: '旁白', text }]);
+    });
+
+    it('人物只作为被看向的对象时，续说的台词仍归原说话人', () => {
+        const before = '宁中则说着，回头望向岳不群，语气依旧平静，';
+        const raw = 正文响应('【宁中则】' + 开场对白, '【旁白】' + before + '“请坐。”');
+        expect(parseStoryRawText(raw, { validateDialogueFormat: true }).logs)
+            .toEqual([正确日志[0], { sender: '旁白', text: before }, { sender: '宁中则', text: '“请坐。”' }]);
     });
 
     it('无主语动作与下一行口语相邻时不凭动作修饰词造人', () => {

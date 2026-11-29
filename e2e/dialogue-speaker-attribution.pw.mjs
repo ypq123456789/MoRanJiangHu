@@ -90,9 +90,13 @@ test('发送和编辑重解析均保留宁中则的原话，叙述与模型注�
     await expect(cards.getByText(name, { exact: true })).toBeVisible();
     await expect(cards.getByText(/^微微$/)).toHaveCount(0);
     await page.getByTitle('关闭', { exact: true }).click();
+    const migrationNotice = page.locator('div.fixed').filter({
+        has: page.getByText('旧存档正在转换为新谱系', { exact: true })
+    });
+    await page.addLocatorHandler(migrationNotice, notice => notice.getByRole('button', { name: '关闭', exact: true }).click());
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
-    for (const label of ['收起顶部信息栏', '收起功能栏', '不再显示重roll提示']) {
+    for (const label of ['不再显示重roll提示', '收起顶部信息栏', '收起功能栏']) {
         const button = page.getByRole('button', { name: label, exact: true });
         if (await button.isVisible()) await button.click();
     }

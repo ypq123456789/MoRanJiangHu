@@ -575,7 +575,7 @@ const 拆分旁白行中引号对白 = (log: GameLog, confirmed: Set<string>): G
     let recovered = false;
     for (const line of log.text.split('\n')) {
         const attribution = 识别旁白引号归属(line, confirmed);
-        if (!attribution || (!attribution.recover && !attribution.follows) || 拟声词正则.test(剥离外层引号(attribution.quote))) {
+        if (!attribution?.display || 拟声词正则.test(剥离外层引号(attribution.quote))) {
             parts.push(附加原始片段({ sender: '旁白', text: line }, rawSource));
             continue;
         }
