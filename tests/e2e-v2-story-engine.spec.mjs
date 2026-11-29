@@ -139,7 +139,7 @@ const buildWorldBibleMockResponse = () => {
 
     return [
         `<世界观>${worldProse}</世界观>`,
-        `<世界基底>${JSON.stringify({ 地图层级: mapNodes })}</世界基底>`,
+        `<世界基底>${JSON.stringify({ 世界纪年: { 纪年名: '天启', 开局年份: 327 }, 地图层级: mapNodes })}</世界基底>`,
         `<导演圣经>${JSON.stringify({
             version: 2,
             世界观表层摘要: '云州商道风云诡谲，表面盐铁秩序下暗藏多方势力角逐。',

@@ -34,7 +34,7 @@ export interface 世界纪年结构 {
     纪年名: string;
     /** 当前年号（可有可无，例如「天启」）。 */
     年号: string;
-    /** 开局所处年份（纪年体系内的累计年数，>= 1）。 */
+    /** 开局所处年份（纪年体系内的累计年数，>= 2；第 1 年视为未给出）。 */
     开局年份: number;
     /** 开局所处月份（1-12），为 0 表示未指定。 */
     开局月份: number;
@@ -57,11 +57,14 @@ const 取有界整数 = (value: unknown, min: number, max: number): number => {
 
 const 取文本 = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-/** 从模型返回的任意对象里规范化出世界纪年；缺少年份时返回 null。 */
+/** 开局年份下限：提示词明确要求「禁止写成 1 年」，校验与生成要求保持一致，第 1 年视为无效并触发修补。 */
+const 开局年份下限 = 2;
+
+/** 从模型返回的任意对象里规范化出世界纪年；缺少年份或仍是第 1 年时返回 null。 */
 export const 规范化世界纪年 = (raw: unknown): 世界纪年结构 | null => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const src = raw as Record<string, unknown>;
-    const 开局年份 = 取有界整数(src.开局年份 ?? src.当前年份 ?? src.年份, 1, 999999);
+    const 开局年份 = 取有界整数(src.开局年份 ?? src.当前年份 ?? src.年份, 开局年份下限, 999999);
     if (开局年份 <= 0) return null;
     const 开局月份 = 取有界整数(src.开局月份 ?? src.当前月份 ?? src.月份, 1, 12);
     const 开局日 = 取有界整数(src.开局日 ?? src.当前日 ?? src.日, 1, 31);
@@ -94,7 +97,7 @@ export const 由世界纪年合成开局时间 = (
     era: 世界纪年结构 | null | undefined,
     referenceTime?: string
 ): string | null => {
-    if (!era || !(era.开局年份 > 0)) return null;
+    if (!era || !(era.开局年份 >= 开局年份下限)) return null;
     const ref = normalizeCanonicalGameTime(referenceTime || '') || 默认开局占位时间;
     const [, , , hour = '06', minute = '00'] = ref.split(':');
     const month = String(era.开局月份 > 0 ? era.开局月份 : 1).padStart(2, '0');

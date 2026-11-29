@@ -691,10 +691,12 @@ const App: React.FC = () => {
                 setters.setShowSkills(true);
                 break;
             case 'world':
-                setters.setShowWorld(true);
+                // 走 openWorld：清掉从正文跳转残留的势力标签页/高亮，普通打开不应停留在旧目标
+                openWorld();
                 break;
             case 'map':
-                setters.setShowMap(true);
+                // 走 openMap：清掉从正文/顶栏跳转残留的 initialFocusLocation，普通打开不应仍选中旧地点
+                openMap();
                 break;
             case 'team':
                 setters.setShowTeam(true);
@@ -2721,10 +2723,10 @@ const App: React.FC = () => {
                 setters.setShowSkills(true);
                 break;
             case '世界':
-                setters.setShowWorld(true);
+                openWorld();
                 break;
             case '地图':
-                setters.setShowMap(true);
+                openMap();
                 break;
             case '队伍':
                 setters.setShowTeam(true);
@@ -2772,7 +2774,7 @@ const App: React.FC = () => {
             default:
                 break;
         }
-    }, [activeMobileWindow, closeAllPanels, openImageManagerWithCheck, openNovelDecompositionWorkbench, setters, 功法入口可见]);
+    }, [activeMobileWindow, closeAllPanels, openImageManagerWithCheck, openNovelDecompositionWorkbench, openMap, openWorld, setters, 功法入口可见]);
 
     const toggleAppFullscreen = React.useCallback(async () => {
         const doc = document as Document & {
