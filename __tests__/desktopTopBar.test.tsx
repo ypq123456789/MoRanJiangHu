@@ -74,6 +74,37 @@ describe('桌面顶部状态栏（TopBar）', () => {
         });
     });
 
+    it('地点链回退到环境字段（无 ID）时不按名称跳图：名称可能在地图里重名，只打开舆图总览', () => {
+        const onOpenMapLocation = vi.fn();
+        const onOpenMap = vi.fn();
+        // 地图定位不到当前位置 → 链回退成环境字段；而「青溪镇」在地图里有两条分支同名
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 'c2', 名称: '西漠州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 't2', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c2' }
+            ]
+        } as any;
+        const env = { 大地点: '太初灵界', 中地点: '不存在的郡', 小地点: '青溪镇' } as any;
+        render(
+            <TopBar
+                环境={env}
+                world={world}
+                timeFormat="传统"
+                onOpenMapLocation={onOpenMapLocation}
+                onOpenMap={onOpenMap}
+            />
+        );
+        const segs = screen.getAllByText('青溪镇').filter((el) => el.hasAttribute('data-loc-ref'));
+        expect(segs.length).toBeGreaterThanOrEqual(1);
+        segs.forEach((seg) => expect(seg.getAttribute('data-loc-ref')).toBe(''));
+        fireEvent.click(segs[0]);
+        expect(onOpenMapLocation).not.toHaveBeenCalled();
+        expect(onOpenMap).toHaveBeenCalledTimes(1);
+    });
+
     it('末级地名与上级同名时仍保留末级作为当前地点', () => {
         const { container } = render(
             <TopBar

@@ -1154,7 +1154,9 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                                 if (onOpenMapLocation || onOpenMap) {
                                     closeDesktopPanel(false);
                                     const clickedSeg = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-loc-ref]');
-                                    const ref = clickedSeg?.getAttribute('data-loc-ref') || currentLocationItem?.id || currentLocation;
+                                    // 只有拿到确定的节点 ID 才跳具体地点；回退链只有名称时打开舆图总览（名称可能重名，跳会落到错误分支）
+                                    const segRef = clickedSeg?.getAttribute('data-loc-ref') ?? null;
+                                    const ref = segRef !== null ? segRef : (currentLocationItem?.id || '');
                                     if (onOpenMapLocation && ref) {
                                         onOpenMapLocation(ref);
                                     } else {
@@ -1169,6 +1171,8 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                                 {visibleAncestors.map((token, idx) => {
                                     // 按层级索引取节点：同名祖先（例如两座建筑里都叫「正堂」）不能都绑到第一个
                                     const matchedAncestor = token.type === 'seg' ? ancestorChainItems[token.index] : undefined;
+                                    // 回退到环境字段时链项没有 ID：名称可能在地图里重复（不同分支的同名地点），不能拿名称当跳转引用
+                                    const segRef = matchedAncestor?.id || '';
                                     return (
                                         <React.Fragment key={token.type === 'ellipsis' ? `ellipsis-${idx}` : `${token.text}-${token.index}`}>
                                             {token.type === 'ellipsis' ? (
@@ -1176,7 +1180,7 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                                             ) : (
                                                 <span
                                                     className="topbar-loc-seg"
-                                                    data-loc-ref={matchedAncestor?.id || token.text}
+                                                    data-loc-ref={segRef}
                                                 >
                                                     {token.text}
                                                 </span>
@@ -1189,7 +1193,7 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                                     <span className="topbar-loc-anchor" aria-hidden="true" />
                                     <span
                                         className="topbar-loc-current"
-                                        data-loc-ref={currentLocationItem?.id || currentLocation}
+                                        data-loc-ref={currentLocationItem?.id || ''}
                                     >
                                         {currentLocation}
                                     </span>
