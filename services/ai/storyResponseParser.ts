@@ -1,6 +1,7 @@
 import { GameResponse } from '../../types';
 import { 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
-import { 是否可信正文标签发送者, 是否疑似叙事说话人提取候选, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
+import { 识别旁白引号归属 } from '../../utils/narratedDialogue';
+import { 是否可推断人物主语, 是否可信正文标签发送者, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
 import { 拆分判定日志与后续正文, 提取判定日志前缀, 是否判定日志文本 } from '../../utils/judgmentFormat';
 import { 提取并清理Judge区块 } from '../../utils/judgeBlockExtractor';
 import { parseJsonWithRepair } from '../../utils/jsonRepair';
@@ -1221,6 +1222,7 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
     if (!body || !body.trim()) return [];
     const lines = 预处理未换行标签正文(body).split('\n');
     const logs: Array<{ sender: string; text: string }> = [];
+    const confirmedSpeakers = new Set(declaredNames);
     let current: { sender: string; text: string } | null = null;
     const 写入旁白行 = (value: string) => {
         const text = (value || '').trimEnd();
@@ -1262,6 +1264,7 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
                 写入旁白行(rawLine.trimEnd());
                 continue;
             }
+            if (text && sender !== '旁白') confirmedSpeakers.add(sender);
             current = { sender, text };
             logs.push(current);
             continue;
@@ -1282,7 +1285,8 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
         // 角色对白已经闭合后，后续没有标签的行属于叙事，而不是继续挂在角色气泡里。
         // 这兼容酒馆预设偶尔省略【旁白】标签的输出，同时避免同一角色的下一句对白
         // 与中间叙事合并后只渲染出第一句气泡。
-        if (current && current.sender !== '旁白' && 是否完整闭合的角色对白(current.text)) {
+        if (current && current.sender !== '旁白'
+            && (是否完整闭合的角色对白(current.text) || 识别旁白引号归属(line, confirmedSpeakers)?.recover)) {
             写入旁白行(rawLine.trimEnd());
             continue;
         }
@@ -1305,7 +1309,6 @@ const 无标签非人名短语正则 = /^(?:随着|伴随|当他|当她|当你|�
 const 无标签口语证据正则 = /[我你咱]|[？?！!]|(?:吧|吗|呢|啊|呀|嘛|呗|啦|喂|哼|嗯|唔|哦|行|好|滚|停|走|快|慢着|且慢)[。！？!?…~～]*$/;
 const 显式标签行正则 = /^【\s*([^】]+?)\s*】\s*(.*)$/;
 const 方括号疑似说话人行正则 = /^\[\s*([\p{L}\p{M}0-9_· ’'\-]{1,64})\s*\]\s*(.{1,800})$/u;
-const 显式说话引号正则 = /([A-Za-z0-9_\u4e00-\u9fff·]{1,14})[^。！？!?；;\n]{0,40}(?:说|说道|道|问|问道|喊|喊道|喝|喝道|答|答道|回|回道|唤|唤道|骂|骂道|笑|笑道|叹|叹道|吩咐|提醒|解释|应|应道|接|接道|开口|继续|补充|又道)\s*[：:，,]?\s*[“"「『][^”"」』\n]{1,500}[”"」』]/u;
 const 裸引号整行正则 = /^[“"「『][^”"」』\n]{1,500}[”"」』][。！？!?…~～]*$/u;
 const 孤立标点行正则 = /^[。！？!?；;，,.、…]+$/u;
 const 指节泛白套话正则 = /(?:指节|指关节|指尖|手指|拳头)[^。！？!?；;\n]{0,32}(?:发白|泛白|泛起白|泛起苍白|泛起青白|苍白|惨白|青白|失血色|没有血色)|(?:发白|泛白|苍白|惨白|青白|失血色|没有血色)[^。！？!?；;\n]{0,16}(?:指节|指关节|指尖|手指|拳头)/u;
@@ -1323,7 +1326,7 @@ const 提取无标签动作行人物名 = (line: string, declaredNames?: Set<str
         const name = text.slice(0, length);
         const rest = text.slice(length);
         if (!/^[\u4e00-\u9fff]{2,4}$/.test(name)) continue;
-        if (无标签非人名短语正则.test(name) || 是否疑似叙事说话人提取候选(name, { declaredNames })) continue;
+        if (无标签非人名短语正则.test(name) || !是否可推断人物主语(name, declaredNames)) continue;
         if (/[冷苦轻]$/.test(name) && /^笑/.test(rest)) continue;
         if (无标签人物动作动词正则.test(rest)) return name;
     }
@@ -1339,34 +1342,6 @@ const 是否像无标签口语行 = (line: string): boolean => {
     return 无标签口语起始正则.test(text) || /[？?！!]$/.test(text) || /(?:吧|吗|呢|啊|罢|了)$/.test(text);
 };
 
-const 提取显式说话引号人物名 = (line: string, declaredNames?: Set<string>): string => {
-    const source = (line || '').trim();
-    const quoteIndex = source.search(/[“"「『]/);
-    const prefix = quoteIndex >= 0 ? source.slice(0, quoteIndex) : source;
-    const recent = (prefix.split(/[。！？!?；;\n]/).pop() || prefix).trim();
-    const actionNameRegex = /([\u4e00-\u9fff]{2,4})(?=[^，,。！？!?；;\n]{0,36}(?:正(?:在)?|已|也|还|仍|负手|收剑|抬|回|点|看|盯|望|站|坐|走|停|俯|侧|拱|抱|伸|皱|沉|笑|低|上前|退|转|放|握|按|举|落|扬|垂|敛|挑|拔|收|推|扶|拂|掠|倚|跪|躬|作|朝|向|对|把|将|眼神|声音|语气|声)[^。！？!?；;\n]{0,48}(?:说|说道|道|问|问道|喊|喊道|喝|喝道|答|答道|回|回道|唤|唤道|骂|骂道|笑|笑道|叹|叹道|吩咐|提醒|解释|应|应道|接|接道|开口|继续|补充|又道)\s*[：:，,]?\s*$)/gu;
-    let actionMatch: RegExpExecArray | null = null;
-    let actionSpeaker = '';
-    while ((actionMatch = actionNameRegex.exec(recent)) !== null) {
-        actionSpeaker = actionMatch[1] || actionSpeaker;
-    }
-    if (actionSpeaker) {
-        const sender = 规范化日志发送者(actionSpeaker.replace(/[负收抬回点看盯望站坐走停俯侧拱抱伸皱沉笑低转放握按举落扬垂敛挑拔推扶拂掠倚跪躬作朝向对把将声]$/u, ''));
-        if (是否疑似叙事说话人提取候选(sender, { declaredNames })) return '';
-        if (是否可信正文标签发送者(sender, { allowUnknownName: true, declaredNames })) return sender;
-    }
-
-    const match = source.match(显式说话引号正则);
-    if (!match) return '';
-    const rawSpeaker = (match[1] || '')
-        .split(/[，,、\s]/)
-        .filter(Boolean)
-        .pop() || '';
-    const sender = 规范化日志发送者(rawSpeaker);
-    if (是否疑似叙事说话人提取候选(sender, { declaredNames })) return '';
-    if (!是否可信正文标签发送者(sender, { allowUnknownName: true, declaredNames })) return '';
-    return sender;
-};
 
 const 检测正文引号内换行问题 = (body: string): string | null => {
     const lines = (body || '').replace(/\r\n/g, '\n').split('\n');
@@ -1428,6 +1403,7 @@ const 检测正文对白格式问题 = (body: string, declaredNames?: Set<string
         .filter(line => !是否判定日志文本(line));
     if (lines.length < 1) return null;
 
+    const confirmedSpeakers = new Set(declaredNames);
     const 协议标签开头正则 = /^【\s*(旁白|[^】]+?)\s*】\s*$/;
     const 裸文正文行正则 = /^(?!【\s*[^】]+?\s*】)(?!\[\s*[^\]]+\s*\])(?!<[^>]+>)(?![“"「『]).\S+/;
 
@@ -1445,9 +1421,10 @@ const 检测正文对白格式问题 = (body: string, declaredNames?: Set<string
                 return `正文第${index + 1}行包含高频套话「${stalePhrase}」，必须局部重写该句，避免“指节/指关节/手指/拳头泛白”类描写`;
             }
             if (sender === '旁白') {
-                const quotedSpeaker = 提取显式说话引号人物名(text, declaredNames);
-                if (quotedSpeaker) return `疑似角色「${quotedSpeaker}」的对白写在【旁白】行内`;
+                const attribution = 识别旁白引号归属(text, confirmedSpeakers);
+                if (attribution && !attribution.recover) return `疑似角色「${attribution.speaker}」的对白写在【旁白】行内`;
             } else {
+                if (text && 是否可信正文标签发送者(sender, { declaredNames })) confirmedSpeakers.add(sender);
                 const trailingNarration = 提取首段正文引号对白余文(text);
                 if (trailingNarration) {
                     return `正文第${index + 1}行的【${sender}】对白闭合后又接了旁白「${trailingNarration.slice(0, 40)}」；必须拆成【${sender}】对白行和【旁白】叙事行`;
@@ -1488,12 +1465,13 @@ const 检测正文对白格式问题 = (body: string, declaredNames?: Set<string
             return `疑似角色「${colonLine.sender}」的对白使用了冒号格式，必须改为【${colonLine.sender}】开头`;
         }
 
-        const quotedSpeaker = 提取显式说话引号人物名(line, declaredNames);
-        if (quotedSpeaker) {
-            return `疑似角色「${quotedSpeaker}」的对白嵌在旁白引号中，没有使用【角色名】标签`;
+        const attribution = 识别旁白引号归属(line, confirmedSpeakers);
+        if (attribution) {
+            if (attribution.recover) continue;
+            return `疑似角色「${attribution.speaker}」的对白嵌在旁白引号中，没有使用【角色名】标签`;
         }
 
-        const actionSpeaker = 提取无标签动作行人物名(line, declaredNames);
+        const actionSpeaker = 提取无标签动作行人物名(line, confirmedSpeakers);
         const nextLine = lines[index + 1] || '';
         if (actionSpeaker && (是否像无标签口语行(nextLine) || 裸引号整行正则.test(nextLine))) {
             return `疑似角色「${actionSpeaker}」的对白没有使用【角色名】标签`;
@@ -1942,13 +1920,14 @@ const 解析标签协议响应 = (content: string, options?: Required<StoryParse
         );
     }
 
-    let logs = 规范化对白日志(解析正文日志(bodyJudgeExtraction.cleanBody, declaredNames));
+    const normalizeOptions = { knownSpeakers: [...(declaredNames || [])] };
+    let logs = 规范化对白日志(解析正文日志(bodyJudgeExtraction.cleanBody, declaredNames), normalizeOptions);
     if (logs.length === 0) {
         const fallbackBody = titleSections.正文 || 提取候选正文文本(textWithoutThinking);
         const stripped = 提取正文中的Judge区块(清理正文初始化泄露内容(fallbackBody)).cleanBody
             .replace(/<[^>]+>/g, '\n');
         if (/【[^】]+】/.test(stripped)) {
-            logs = 规范化对白日志(解析正文日志(stripped, declaredNames));
+            logs = 规范化对白日志(解析正文日志(stripped, declaredNames), normalizeOptions);
         }
     }
     const commands = 解析命令块(commandBlock);
@@ -2005,7 +1984,7 @@ const 修复思考区后半段标签协议文本 = (sourceText: string): string 
     return `${prefix}${repairedTail}`;
 };
 
-const 归一化JSON结构响应 = (raw: any): GameResponse => {
+const 归一化JSON结构响应 = (raw: any, knownSpeakers: string[]): GameResponse => {
     const logs = 规范化对白日志(Array.isArray(raw?.logs)
         ? raw.logs
             .map((item: any) => {
@@ -2021,7 +2000,7 @@ const 归一化JSON结构响应 = (raw: any): GameResponse => {
                 return null;
             })
             .filter((item: any) => item && item.text.trim().length > 0)
-        : []);
+        : [], { knownSpeakers });
 
     const thinkingFieldKeys = [
         't_input',
@@ -2137,7 +2116,7 @@ export const parseStoryRawText = (content: string, options?: StoryParseOptions):
 
     const parsed = parseJsonWithRepair<any>(normalizedText);
     if (parsed.value && typeof parsed.value === 'object') {
-        const normalized = 归一化JSON结构响应(parsed.value);
+        const normalized = 归一化JSON结构响应(parsed.value, parseOptions.knownSpeakers);
         const hasRenderableLogs = normalized.logs.some((log) => (
             typeof log?.text === 'string' && log.text.trim().length > 0
         ));

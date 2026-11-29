@@ -1,5 +1,107 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoryRawText } from '../services/ai/storyResponseParser';
+import { 规范化可渲染对白日志 } from '../utils/dialogueLogNormalizer';
+
+const 续说旁白 = '宁中则说着，眼波流转着落回你脸上，微微侧身让出一条通往山门石阶的道来，语气平静坦然得就像再寻常不过的待客之道，';
+const 续说对白 = '“至于这外头的货车，留着小苑和苏姑娘一道清点搬进前院库房便成。”';
+const 开场对白 = '“请进。”';
+const 正文响应 = (...lines: string[]) => ['<正文>', ...lines, '</正文>', '<短期记忆>入山。</短期记忆>'].join('\n');
+const 正确日志 = [
+    { sender: '宁中则', text: 开场对白 },
+    { sender: '旁白', text: 续说旁白 },
+    { sender: '宁中则', text: 续说对白 }
+];
+
+describe('旁白中有明确归属的续说', () => {
+    it.each(['【旁白】', ''])('普通解析和严格重解析均恢复已出场人物的原话，保留动作与原标点 (%s)', (tag) => {
+        const raw = 正文响应('【宁中则】' + 开场对白, tag + 续说旁白 + 续说对白 + '<!-- 依据Prism_Deep要求：隐藏生成注记 -->');
+        for (const validateDialogueFormat of [false, true]) {
+            expect(parseStoryRawText(raw, { validateDialogueFormat }).logs).toEqual(正确日志);
+        }
+    });
+
+    it('旧存档再次显示时执行相同的保守拆分', () => {
+        expect(规范化可渲染对白日志([正确日志[0], { sender: '旁白', text: 续说旁白 + 续说对白 }])).toEqual(正确日志);
+        expect(规范化可渲染对白日志(正确日志)).toEqual(正确日志);
+    });
+
+    it('未确认的续说只提示句首有依据的宁中则', () => {
+        expect(() => parseStoryRawText(正文响应('【旁白】' + 续说旁白 + 续说对白), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「宁中则」');
+    });
+
+    it.each(['“请进。”', '「请进。」', '"请进。"'])('普通叙述中引用的字词保留原文，不把道或微微认成说话证据 (%s)', (quote) => {
+        const text = '她微微侧身，看向门上刻着的待客之道，' + quote;
+        expect(parseStoryRawText(正文响应('【旁白】' + text), { validateDialogueFormat: true }).logs)
+            .toEqual([{ sender: '旁白', text }]);
+    });
+
+    it('续说中另一个人接话时，严格校验指出真正接话的人', () => {
+        const text = '宁中则说着，岳不群走上前，沉声道：“且慢。”';
+        expect(() => parseStoryRawText(正文响应('【宁中则】' + 开场对白, '【旁白】' + text), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「岳不群」');
+    });
+
+    it('仍接受已经声明的同名昵称和清晰发言标签', () => {
+        const raw = 正文响应('【微微】“天色不早了。”', '【旁白】微微说着，转身让开了路，“快走吧。”');
+        expect(parseStoryRawText(raw, { knownSpeakers: ['微微'], validateDialogueFormat: true }).logs).toEqual([
+            { sender: '微微', text: '“天色不早了。”' },
+            { sender: '旁白', text: '微微说着，转身让开了路，' },
+            { sender: '微微', text: '“快走吧。”' }
+        ]);
+    });
+
+    it.each(['指向写着“正气堂”的匾额。', '目光落在匾额上写着的三个字，“正气堂”。'])('同一人说着话时提到的题字仍完整保留在旁白 (%s)', (inscription) => {
+        const text = '宁中则说着，' + inscription;
+        expect(parseStoryRawText(正文响应('【宁中则】' + 开场对白, '【旁白】' + text), { validateDialogueFormat: true }).logs)
+            .toEqual([正确日志[0], { sender: '旁白', text }]);
+    });
+
+    it('连续两人发言时不把下一句的署名倒算到上一句', () => {
+        const text = '宁中则说道：“请进。”岳不群说道：“慢着。”';
+        expect(() => parseStoryRawText(正文响应('【旁白】' + text), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「宁中则」');
+        expect(规范化可渲染对白日志([{ sender: '旁白', text }])).toEqual([{ sender: '旁白', text }]);
+    });
+
+    it('无主语动作与下一行口语相邻时不凭动作修饰词造人', () => {
+        const text = '微微转身，望向山门。\n“请进。”';
+        expect(parseStoryRawText(正文响应(text), { validateDialogueFormat: true }).logs).toEqual([{ sender: '旁白', text }]);
+    });
+
+    it('上一行台词没有引号时，后续独立的续说叙述仍可拆分', () => {
+        expect(parseStoryRawText(正文响应('【宁中则】请进。', 续说旁白 + 续说对白), { validateDialogueFormat: true }).logs)
+            .toEqual([{ sender: '宁中则', text: '请进。' }, ...正确日志.slice(1)]);
+    });
+
+    it('真名后置时，保留原对白和交代说话人的原句', () => {
+        const text = '「请进。」宁中则说道，转身让开山门。';
+        expect(规范化可渲染对白日志([{ sender: '旁白', text }])).toEqual([
+            { sender: '宁中则', text: '「请进。」' },
+            { sender: '旁白', text: '宁中则说道，转身让开山门。' }
+        ]);
+    });
+
+    it.each(['唤道', '骂道', '应道', '接道'])('保留明确的既有言说谓语及其前置、后置署名（%s）', (verb) => {
+        expect(() => parseStoryRawText(正文响应('【旁白】宁中则' + verb + '：‘小心。’'), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「宁中则」');
+        expect(规范化可渲染对白日志([{ sender: '旁白', text: '「小心。」宁中则' + verb + '。' }])).toEqual([
+            { sender: '宁中则', text: '「小心。」' }, { sender: '旁白', text: '宁中则' + verb + '。' }
+        ]);
+    });
+
+    it.each([['散修首领', '喝道'], ['阿紫', '问道'], ['叶青', '压低声音说道']])('直接引语仍提示有依据的未标注人物 %s', (name, predicate) => {
+        expect(() => parseStoryRawText(正文响应('【旁白】' + name + predicate + '：“小心。”'), { validateDialogueFormat: true }))
+            .toThrow('疑似角色「' + name + '」');
+    });
+
+    it('仅以角色名单确认时，XML 与 JSON 的同一段旁白都能归属', () => {
+        const text = 续说旁白 + 续说对白;
+        const options = { knownSpeakers: ['宁中则'], enableTagRepair: false };
+        expect(parseStoryRawText(正文响应('【旁白】' + text), options).logs).toEqual(正确日志.slice(1));
+        expect(parseStoryRawText(JSON.stringify({ logs: [{ sender: '旁白', text }] }), options).logs).toEqual(正确日志.slice(1));
+    });
+});
 
 describe('开局正文对白兜底恢复', () => {
     it('主剧情严格模式检测到无标签台词时触发重试错误', () => {
