@@ -32,25 +32,6 @@ export type 设置组 = {
 
 export const 设置导航分组: 设置组[] = [
     {
-        id: 'group:play',
-        title: '玩法与规则',
-        items: [
-            { id: 'game', label: '游戏设定' },
-            { id: 'reality', label: '真实世界' },
-            { id: 'tavern_preset', label: '酒馆预设' },
-            { id: 'world', label: '世界设定' },
-        ],
-    },
-    {
-        id: 'group:world',
-        title: '角色与世界',
-        items: [
-            { id: 'npc_management', label: 'NPC管理' },
-            { id: 'variable_manager', label: '变量管理' },
-            { id: 'memory', label: '记忆配置' },
-        ],
-    },
-    {
         id: 'group:model',
         title: '模型与接口',
         items: [
@@ -76,6 +57,25 @@ export const 设置导航分组: 设置组[] = [
                 { id: 'novel_decomposition_runtime', label: '当前小说分解注入' },
             ],
         },
+    },
+    {
+        id: 'group:play',
+        title: '玩法与规则',
+        items: [
+            { id: 'game', label: '游戏设定' },
+            { id: 'reality', label: '真实世界' },
+            { id: 'tavern_preset', label: '酒馆预设' },
+            { id: 'world', label: '世界设定' },
+        ],
+    },
+    {
+        id: 'group:world',
+        title: '角色与世界',
+        items: [
+            { id: 'npc_management', label: 'NPC管理' },
+            { id: 'variable_manager', label: '变量管理' },
+            { id: 'memory', label: '记忆配置' },
+        ],
     },
     {
         id: 'group:look',

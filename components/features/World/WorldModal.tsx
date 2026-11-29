@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { 世界数据结构 } from '../../../models/world';
 import { FactionReputationChart } from './FactionReputationChart';
 import { normalizeCanonicalGameTime, 结构化时间转标准串 } from '../../../hooks/useGame/timeUtils';
@@ -22,6 +22,8 @@ interface Props {
     worldEvolutionLastSummary?: string[];
     worldEvolutionLastRawText?: string;
     onForceUpdate?: () => Promise<string | null> | string | null;
+    initialTab?: TabType;
+    initialFocusFaction?: string;
     onClose: () => void;
 }
 
@@ -158,11 +160,29 @@ const WorldModal: React.FC<Props> = ({
     worldEvolutionLastSummary = [],
     worldEvolutionLastRawText = '',
     onForceUpdate,
+    initialTab,
+    initialFocusFaction,
     onClose
 }) => {
-    const [activeTab, setActiveTab] = useState<TabType>('events');
+    const normalizedFocusFaction = typeof initialFocusFaction === 'string' ? initialFocusFaction.trim() : '';
+    const [activeTab, setActiveTab] = useState<TabType>(initialTab || (normalizedFocusFaction ? 'npcs' : 'events'));
     const [localNotice, setLocalNotice] = useState('');
     const [showRawMessage, setShowRawMessage] = useState(false);
+    const focusedFactionCardRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (initialTab) {
+            setActiveTab(initialTab);
+        } else if (normalizedFocusFaction) {
+            setActiveTab('npcs');
+        }
+    }, [initialTab, normalizedFocusFaction]);
+
+    useEffect(() => {
+        if (activeTab === 'npcs' && normalizedFocusFaction && focusedFactionCardRef.current) {
+            focusedFactionCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, [activeTab, normalizedFocusFaction]);
 
     const hasRawMessage = typeof worldEvolutionLastRawText === 'string' && worldEvolutionLastRawText.trim().length > 0;
     const 待执行事件 = Array.isArray(world?.待执行事件) ? world.待执行事件 : [];
@@ -456,8 +476,22 @@ const WorldModal: React.FC<Props> = ({
                                     <FactionReputationChart nodes={势力关系图数据.nodes} />
                                     {势力列表.length > 0 ? (
                                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                                            {势力列表.map((faction, idx) => (
-                                                <div key={`faction-${faction.ID || idx}`} className="rounded-xl border border-orange-900/25 bg-orange-950/10 p-4">
+                                            {势力列表.map((faction, idx) => {
+                                                const factionId = typeof faction?.ID === 'string' ? faction.ID.trim() : '';
+                                                const factionName = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';
+                                                const isFocusedFaction = Boolean(
+                                                    normalizedFocusFaction && (factionId === normalizedFocusFaction || factionName === normalizedFocusFaction)
+                                                );
+                                                return (
+                                                <div
+                                                    key={`faction-${faction.ID || idx}`}
+                                                    ref={isFocusedFaction ? focusedFactionCardRef : undefined}
+                                                    className={`rounded-xl border p-4 transition-all ${
+                                                        isFocusedFaction
+                                                            ? 'border-orange-400 bg-orange-950/35 ring-2 ring-orange-400/50 shadow-[0_0_24px_rgba(251,146,60,0.2)]'
+                                                            : 'border-orange-900/25 bg-orange-950/10'
+                                                    }`}
+                                                >
                                                     <div className="flex items-start justify-between gap-3">
                                                         <div>
                                                             <div className="text-lg font-serif font-bold text-orange-200">{显示单名(faction.名称 || faction.ID, `势力 ${idx + 1}`)}</div>
@@ -484,7 +518,8 @@ const WorldModal: React.FC<Props> = ({
                                                         </div>
                                                     )}
                                                 </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     ) : !势力关系图数据.nodes.length && (
                                         <div className="rounded-xl border border-dashed border-gray-800 bg-black/25 px-4 py-10 text-center text-sm text-gray-500">当前尚未显化江湖势力。</div>

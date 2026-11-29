@@ -84,6 +84,8 @@ export interface WorldFoundationResult {
     worldPrompt: string;
     mapLayers: any[];
     factions: any[];
+    /** 开局纪年锚点（2.0 世界基底生成产出；旧版世界观生成链路为 null/undefined）。 */
+    世界纪年?: import('../../utils/worldEra').世界纪年结构 | null;
     rawText: string;
 }
 

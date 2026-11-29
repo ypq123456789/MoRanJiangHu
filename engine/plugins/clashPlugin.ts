@@ -112,6 +112,12 @@ const 查找主角物品品质 = (role: 角色数据结构, itemRef?: string): s
     return String(item?.品质 || '良品');
 };
 
+const 取有效装备名 = (raw?: unknown): string => {
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (!text || /^(无|暂无|无装备|空|-|—)$/u.test(text)) return '';
+    return text;
+};
+
 export const 获取可选战术交锋目标 = (社交列表: NPC结构[], env: any): ClashTargetCandidate[] => (
     (Array.isArray(社交列表) ? 社交列表 : [])
         .map((npc) => ({ npc, locationCheck: 判断角色对话位置(npc, env) }))
@@ -121,32 +127,38 @@ export const 获取可选战术交锋目标 = (社交列表: NPC结构[], env: a
 export const 构建主角明牌交锋面板 = (role: 角色数据结构): CombatantStanceProfile => {
     const realm = role?.境界 || '凡胎境';
     const baseRealmScore = 境界基础档位(realm, role?.境界层级);
-    const offenseReasons: StatReasonItem[] = [{ label: `境界底子(${realm})`, delta: baseRealmScore }];
-    const defenseReasons: StatReasonItem[] = [{ label: `体魄根骨(${realm})`, delta: Math.max(1, Math.floor(baseRealmScore * 0.8)) }];
-    const agilityReasons: StatReasonItem[] = [{ label: `基础身法`, delta: Math.max(1, Math.floor((Number(role?.敏捷) || 10) / 5)) }];
+    const offenseReasons: StatReasonItem[] = [
+        { label: `境界底子(${realm})`, delta: baseRealmScore, hint: '随修为境界与境界层级提升，决定基础攻势与压制底气。' }
+    ];
+    const defenseReasons: StatReasonItem[] = [
+        { label: `体魄根骨(${realm})`, delta: Math.max(1, Math.floor(baseRealmScore * 0.8)), hint: '随修为与体魄根基提升，用于抵消敌方强攻与反震造成的架势损失。' }
+    ];
+    const agilityReasons: StatReasonItem[] = [
+        { label: `基础身法`, delta: Math.max(1, Math.floor((Number(role?.敏捷) || 10) / 5)), hint: '由人物【敏捷】决定（每 5 点敏捷 +1），影响【虚晃寻隙】与【借势脱身】。' }
+    ];
     const upgradeTips: string[] = [];
 
-    const mainWeapon = (role?.装备?.主武器 || '').trim();
+    const mainWeapon = 取有效装备名(role?.装备?.主武器);
     if (mainWeapon) {
         const quality = 查找主角物品品质(role, mainWeapon);
         const bonus = 品质加值表[quality] || 2;
-        offenseReasons.push({ label: `主武器《${mainWeapon}》(${quality})`, delta: bonus });
+        offenseReasons.push({ label: `主武器《${mainWeapon}》(${quality})`, delta: bonus, hint: '已装备的主手兵刃按品质提供攻势加值；可在乾坤袋更换更高品质武器。' });
     } else {
-        upgradeTips.push('主武器空缺(+0 攻势)：前往坊市购买或从行囊装备称手兵刃可直接 +2~4 攻势。');
+        upgradeTips.push('主武器空缺(+0 攻)：前往坊市购买或从行囊装备称手兵刃可直接 +1~10 攻。');
     }
 
-    const armor = (role?.装备?.盔甲 || role?.装备?.胸部 || '').trim();
+    const armor = 取有效装备名(role?.装备?.盔甲) || 取有效装备名(role?.装备?.胸部) || 取有效装备名((role?.装备 as any)?.外袍);
     if (armor) {
         const quality = 查找主角物品品质(role, armor);
         const bonus = Math.max(1, Math.floor((品质加值表[quality] || 2) * 0.8));
-        defenseReasons.push({ label: `护具《${armor}》`, delta: bonus });
+        defenseReasons.push({ label: `护具《${armor}》(${quality})`, delta: bonus, hint: '身上的护甲与衣衫按品质提供守御加值，降低被压招击退的架势损失。' });
     } else {
-        upgradeTips.push('身上暂无防具(+0 守御)：穿戴护甲或内衬可降低被强攻压崩风险。');
+        upgradeTips.push('身上暂无防具(+0 守)：穿戴护甲或外袍可降低被强攻压崩风险。');
     }
 
-    const subHidden = (role?.装备?.暗器 || role?.装备?.副武器 || '').trim();
+    const subHidden = 取有效装备名(role?.装备?.暗器) || 取有效装备名(role?.装备?.副武器);
     if (subHidden) {
-        agilityReasons.push({ label: `副手/暗器《${subHidden}》`, delta: 2 });
+        agilityReasons.push({ label: `副手/暗器《${subHidden}》`, delta: 2, hint: '佩戴副手或暗器可增强临敌变招与脱身灵活度（+2 敏）。' });
     }
 
     const skills: 功法结构[] = Array.isArray(role?.功法列表) ? role.功法列表 : [];
@@ -154,7 +166,11 @@ export const 构建主角明牌交锋面板 = (role: 角色数据结构): Combat
     const topSkill = sortedSkills[0];
     if (topSkill) {
         const lv = Math.max(1, Number(topSkill.当前重数) || 1);
-        offenseReasons.push({ label: `主修《${topSkill.名称}》(${lv}重)`, delta: Math.min(6, lv) });
+        offenseReasons.push({
+            label: `主修《${topSkill.名称}》(${lv}重)`,
+            delta: Math.min(6, lv),
+            hint: `主修功法每重提供 +1 攻（上限 +6），且交锋时可多耗 1 气力催动绝学额外 +3 压制力。`
+        });
         if (lv <= 2) {
             upgradeTips.push(`主修功法《${topSkill.名称}》仅第 ${lv} 重：多加研习提升重数，每重均可直观增加压制力。`);
         }
@@ -171,7 +187,7 @@ export const 构建主角明牌交锋面板 = (role: 角色数据结构): Combat
         role?.右腿当前血量 / Math.max(1, role?.右腿最大血量 || 100)
     ].filter((ratio) => Number.isFinite(ratio) && ratio < 0.7).length;
     if (hurtCount > 0) {
-        defenseReasons.push({ label: `旧伤/负伤部位(${hurtCount}处)`, delta: -hurtCount });
+        defenseReasons.push({ label: `旧伤/负伤部位(${hurtCount}处)`, delta: -hurtCount, hint: '血量低于 70% 的重伤部位会直接拉低守御韧性；先疗伤恢复即可消除减值。' });
         upgradeTips.push(`身上有 ${hurtCount} 处伤势拉低守御：先服伤药/调息再战更稳妥。`);
     }
 
@@ -199,15 +215,17 @@ export const 构建NPC明牌交锋面板 = (
     const tierHint = Number(npc.境界层级) || cast?.所处层级;
     const realm = npc.境界 || (Number(tierHint) >= 3 ? '高阶好手' : tierHint === 2 ? '中坚人物' : '初入江湖');
     const base = 境界基础档位(npc.境界, tierHint);
-    const offenseReasons: StatReasonItem[] = [{ label: `修为(${realm})`, delta: base }];
-    const defenseReasons: StatReasonItem[] = [{ label: `护体根底`, delta: Math.max(1, Math.floor(base * 0.85)) }];
-    const agilityReasons: StatReasonItem[] = [{ label: `临敌应变`, delta: Math.max(2, Math.floor(base * 0.7)) }];
+    const offenseReasons: StatReasonItem[] = [{ label: `修为(${realm})`, delta: base, hint: '对手当前修为境界提供的基础攻势。' }];
+    const defenseReasons: StatReasonItem[] = [{ label: `护体根底`, delta: Math.max(1, Math.floor(base * 0.85)), hint: '对手当前修为对应的护体韧性。' }];
+    const agilityReasons: StatReasonItem[] = [{ label: `临敌应变`, delta: Math.max(2, Math.floor(base * 0.7)), hint: '对手身法与临敌反应速度。' }];
 
-    if (npc.当前装备?.主武器) {
-        offenseReasons.push({ label: `持械《${npc.当前装备.主武器}》`, delta: 2 });
+    const npcWeapon = 取有效装备名(npc.当前装备?.主武器);
+    if (npcWeapon) {
+        offenseReasons.push({ label: `持械《${npcWeapon}》`, delta: 2, hint: '对手手持兵刃带来的额外攻势。' });
     }
-    if (npc.当前装备?.服装) {
-        defenseReasons.push({ label: `护身甲衣`, delta: 1 });
+    const npcArmor = 取有效装备名(npc.当前装备?.服装);
+    if (npcArmor) {
+        defenseReasons.push({ label: `护身甲衣《${npcArmor}》`, delta: 1, hint: '对手穿着衣物/护甲带来的守御加值。' });
     }
     const sum = (arr: StatReasonItem[]) => Math.max(1, arr.reduce((acc, x) => acc + x.delta, 0));
     return {

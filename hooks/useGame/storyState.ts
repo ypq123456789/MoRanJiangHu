@@ -27,11 +27,13 @@ import { buildWorldMapLayersFromDraft } from '../../utils/newGameDiy';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
 import { 获取境界层级, 获取境界配置 } from '../../utils/realmConfig';
+import { 纠正功法标准类型, 规范化功法传承来源, 规范化功法境界要求 } from '../../utils/cultivationSystem';
 import { 候选名命中模板黑名单 } from '../../utils/templateNameBlacklist';
 import { 获取当前境界配置 } from './stateTransforms';
-import { normalizeCanonicalGameTime } from './timeUtils';
+import { normalizeCanonicalGameTime, 环境时间转标准串 } from './timeUtils';
 import { 确保角色金钱BaseAmount } from '../../utils/currencyDisplay';
-import { 提取世界基底初始落点, 细化环境所在房间 } from '../../utils/locationTree';
+import { 构建地点树, 提取世界基底初始落点, 细化环境所在房间 } from '../../utils/locationTree';
+import { 应用世界纪年到开局时间 } from '../../utils/worldEra';
 import type { WorldFoundationResult } from '../../services/ai/storyTasks';
 
 export type 开场命令基态 = {
@@ -329,9 +331,9 @@ const 对齐势力地盘到地图节点 = (factions: any[], layers: any[]): any[
     });
 };
 
-export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数据结构; 环境?: 环境信息结构 }>(
+export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数据结构; 环境?: 环境信息结构; 游戏初始时间?: string }>(
     openingBase: T,
-    foundation?: Pick<WorldFoundationResult, 'mapLayers' | 'factions'> | null
+    foundation?: Pick<WorldFoundationResult, 'mapLayers' | 'factions' | '世界纪年'> | null
 ): T => {
     if (!foundation) return openingBase;
     const mapLayers = 规范化世界基底地图层级(foundation.mapLayers || []);
@@ -339,11 +341,29 @@ export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数
         规范化世界基底势力列表(foundation.factions || []),
         mapLayers
     );
-    if (mapLayers.length <= 0 && factions.length <= 0) return openingBase;
+    // 开局纪年：玩家没有自定义开局时间（仍是 1:01:01:00:00 占位）时，用世界基底生成的纪年年份替换，
+    // 否则“依据历史沿革确立真实纪年”永远落不了地——环境.时间 会一直是 1 年。
+    const eraAppliedTime = mapLayers.length > 0 || factions.length > 0
+        ? 应用世界纪年到开局时间(
+            (typeof openingBase.游戏初始时间 === 'string' && openingBase.游戏初始时间)
+                || 环境时间转标准串(openingBase.环境)
+                || undefined,
+            foundation.世界纪年
+        )
+        : undefined;
+    if (mapLayers.length <= 0 && factions.length <= 0) {
+        return eraAppliedTime
+            ? {
+                ...openingBase,
+                ...(openingBase.环境 ? { 环境: { ...openingBase.环境, 时间: eraAppliedTime, 天气: { ...(openingBase.环境.天气 || { 天气: '', 结束日期: '' }), 结束日期: eraAppliedTime } } } : {}),
+                游戏初始时间: eraAppliedTime
+            }
+            : openingBase;
+    }
     const currentWorld = openingBase.世界 || 创建开场空白世界();
     const currentEnv = openingBase.环境;
     const initialLoc = mapLayers.length > 0 && !取文本(currentEnv?.具体地点) ? 提取世界基底初始落点(mapLayers, currentEnv) : null;
-    const nextEnv = initialLoc && currentEnv && !取文本(currentEnv.具体地点)
+    let nextEnv = initialLoc && currentEnv && !取文本(currentEnv.具体地点)
         ? {
             ...currentEnv,
             大地点: 取文本(currentEnv.大地点) || initialLoc.大地点,
@@ -352,15 +372,52 @@ export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数
             具体地点: initialLoc.具体地点
         }
         : currentEnv && 细化环境所在房间({ ...currentWorld, 地图层级: mapLayers as any }, currentEnv);
+    if (eraAppliedTime && nextEnv) {
+        nextEnv = {
+            ...nextEnv,
+            时间: eraAppliedTime,
+            天气: { ...(nextEnv.天气 || { 天气: '', 结束日期: '' }), 结束日期: eraAppliedTime }
+        };
+    }
+    const layersWithOpeningExit = ensureOpeningRoomExit(mapLayers as any[], nextEnv);
     return {
         ...openingBase,
         ...(nextEnv ? { 环境: nextEnv } : {}),
+        ...(eraAppliedTime ? { 游戏初始时间: eraAppliedTime } : {}),
         世界: {
             ...currentWorld,
-            地图层级: mapLayers.length > 0 ? mapLayers as any : currentWorld.地图层级,
+            地图层级: layersWithOpeningExit.length > 0 ? layersWithOpeningExit : currentWorld.地图层级,
             势力列表: factions.length > 0 ? factions as any : currentWorld.势力列表
         }
     };
+};
+
+/**
+ * 只给「开局落点房间」补一条通往同场所相邻房间的通路，避免主角开局被困在没有出口的孤岛。
+ * 生成侧不再对任意房间组凭空编通路：模型没写的门 / 走廊不能被当成事实画进地图、进入后续回合的地图提示词。
+ */
+const ensureOpeningRoomExit = (layers: any[], env: any): any[] => {
+    if (!Array.isArray(layers) || layers.length === 0 || !env) return layers;
+    const tree = 构建地点树({ 地图层级: layers } as any, env);
+    const current = tree.当前节点;
+    // 开局落点常是场所本身（具体地点 = 杨家旧屋），此时主角所在房间取该场所的第一个房间
+    const openingRoom = current?.层级 === '子地点'
+        ? current
+        : current?.层级 === '区地点'
+            ? current.子节点.find(node => node.层级 === '子地点') || null
+            : null;
+    if (!openingRoom || !openingRoom.父级ID) return layers;
+    const venue = tree.节点映射.get(openingRoom.父级ID);
+    if (!venue) return layers;
+    const siblings = venue.子节点.filter(node => node.层级 === '子地点' && node.ID !== openingRoom.ID);
+    if (siblings.length === 0) return layers;
+    const hasOut = (openingRoom.连通房间 || []).some(ref => siblings.some(sib => sib.ID === ref || sib.名称 === ref));
+    const hasIn = siblings.some(sib => (sib.连通房间 || []).some(ref => ref === openingRoom.ID || ref === openingRoom.名称));
+    if (hasOut || hasIn) return layers;
+    const target = siblings[0];
+    return layers.map(layer => layer.层级 === '子地点' && (layer.ID === openingRoom.ID || (!layer.ID && layer.名称 === openingRoom.名称))
+        ? { ...layer, 连通房间: [...new Set([...(Array.isArray(layer.连通房间) ? layer.连通房间 : []), target.名称])] }
+        : layer);
 };
 
 const 补全门派职位 = (source: any, totalContribution = 0, fallback = '无'): string => {
@@ -1115,35 +1172,46 @@ const 从藏经阁条目创建功法 = (book: any, sectName: string, openingConf
             境界特效: []
         };
     }
-    const typeMap: Record<string, string> = { 功法: '招式', 剑法: '招式', 刀法: '招式', 拳法: '招式', 身法: '轻功', 心法: '内功', 杂学: '被动' };
+    const isXianxia = /仙侠|玄幻|修仙/u.test(String(openingConfig?.题材模式 || ''));
+    const rawMappedType = inferredType === '身法'
+        ? (isXianxia ? '遁法' : '轻功')
+        : inferredType === '心法'
+            ? (isXianxia ? '法诀' : '内功')
+            : inferredType === '杂学'
+                ? '被动'
+                : '外功';
+    const resolvedType = 纠正功法标准类型(bookName, rawMappedType);
     const quality = 功法品质权重[取文本(book?.品阶)] ? 取文本(book?.品阶) : '凡品';
+    const isInner = resolvedType === '内功' || resolvedType === '法诀';
+    const isMove = resolvedType === '轻功' || resolvedType === '遁法';
+    const energyUnit = isXianxia ? '灵力' : '内力';
     return {
         ID: `sect_${取文本(book?.id, bookName)}`,
         来源藏经ID: 取文本(book?.id),
         名称: bookName,
-        描述: 取文本(book?.简介, '藏经阁所藏典籍。'),
-        类型: typeMap[inferredType] || '招式',
+        描述: 取文本(book?.简介, '本门代代相传的修行典籍。'),
+        类型: resolvedType,
         品质: quality,
-        来源: `${sectName || '门派'}藏经阁`,
+        来源: 规范化功法传承来源(sectName ? `${sectName}传承` : '宗门传承', sectName),
         当前重数: 1,
         最高重数: 10,
         当前熟练度: 0,
         升级经验: 100,
         突破条件: '勤修不辍，实战参悟',
-        境界限制: 取文本(book?.要求职位, '无'),
+        境界限制: 规范化功法境界要求('', quality, isXianxia),
         大成方向: '稳固根基',
-        圆满效果: `${bookName}圆满后可强化对应武学表现。`,
+        圆满效果: `${bookName}修至圆满后解锁紫阶神通增益。`,
         武器限制: [],
-        消耗类型: inferredType === '心法' ? '内力' : '精力',
-        消耗数值: 0,
-        施展耗时: '1息',
+        消耗类型: isInner ? energyUnit : (isMove ? energyUnit : energyUnit),
+        消耗数值: isInner ? 0 : (isMove ? 4 : 6),
+        施展耗时: isInner ? '周天常驻' : '1息',
         冷却时间: '0息',
-        基础伤害: 0,
-        加成属性: inferredType === '身法' ? '敏捷' : inferredType === '心法' ? '根骨' : '力量',
-        加成系数: 0,
-        内力系数: inferredType === '心法' ? 1 : 0,
-        伤害类型: inferredType === '心法' ? '内功' : '物理',
-        目标类型: '自身',
+        基础伤害: isInner || isMove ? 0 : 10,
+        加成属性: isMove ? '敏捷' : isInner ? '根骨' : '力量',
+        加成系数: isMove ? 0.35 : isInner ? 0.4 : 0.55,
+        内力系数: isInner ? 0.5 : (isMove ? 0.15 : 0.25),
+        伤害类型: isInner ? '内功' : '物理',
+        目标类型: isInner || isMove ? '自身' : '单体',
         最大目标数: 1,
         重数描述映射: [{ 重数: 1, 描述: 取文本(book?.简介, '初窥门径。') }],
         附带效果: [],

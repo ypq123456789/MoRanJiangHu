@@ -32,20 +32,77 @@ describe('桌面顶部状态栏（TopBar）', () => {
     it('中段上级地名按级别优先省略，当前地点始终独立保留', () => {
         const ancestors = ['东江州', '青溪镇', '河埠街早市'];
         expect(buildVisibleAncestors(ancestors, 0)).toEqual([
-            { type: 'seg', text: '东江州' },
-            { type: 'seg', text: '青溪镇' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '东江州', index: 0 },
+            { type: 'seg', text: '青溪镇', index: 1 },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 1)).toEqual([
-            { type: 'seg', text: '东江州' },
+            { type: 'seg', text: '东江州', index: 0 },
             { type: 'ellipsis' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 2)).toEqual([
             { type: 'ellipsis' },
-            { type: 'seg', text: '河埠街早市' },
+            { type: 'seg', text: '河埠街早市', index: 2 },
         ]);
         expect(buildVisibleAncestors(ancestors, 3)).toEqual([{ type: 'ellipsis' }]);
+    });
+
+    it('祖先链里有同名地点时，每一段绑定各自层级的节点 ID，而不是都绑到第一个同名节点', () => {
+        const onOpenMapLocation = vi.fn();
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                // 同一条祖先链的两层都叫「听雨楼」：小地点是一整座楼，具体地点是楼里的一个房间
+                { ID: 'b1', 名称: '听雨楼', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 'b1_room', 名称: '听雨楼', 层级: '区地点', 父级ID: 'b1' },
+                { ID: 'desk', 名称: '柜台', 层级: '子地点', 父级ID: 'b1_room' }
+            ]
+        } as any;
+        const env = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '听雨楼', 具体地点: '听雨楼' } as any;
+        render(<TopBar 环境={env} world={world} timeFormat="传统" onOpenMapLocation={onOpenMapLocation} />);
+        const segs = screen.getAllByText('听雨楼').filter((el) => el.getAttribute('data-loc-ref'));
+        // 小地点的「听雨楼」与具体地点的「听雨楼」必须同时出现，且各自带不同 ID
+        expect(segs).toHaveLength(2);
+        const refs = segs.map((el) => el.getAttribute('data-loc-ref'));
+        expect(new Set(refs).size).toBe(2);
+        // 按名称回查会让两段都绑到第一个节点；逐段点击校验回调参数
+        segs.forEach((seg, i) => {
+            fireEvent.click(seg);
+            expect(onOpenMapLocation).toHaveBeenNthCalledWith(i + 1, refs[i]);
+        });
+    });
+
+    it('地点链回退到环境字段（无 ID）时不按名称跳图：名称可能在地图里重名，只打开舆图总览', () => {
+        const onOpenMapLocation = vi.fn();
+        const onOpenMap = vi.fn();
+        // 地图定位不到当前位置 → 链回退成环境字段；而「青溪镇」在地图里有两条分支同名
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 'c2', 名称: '西漠州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 't2', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c2' }
+            ]
+        } as any;
+        const env = { 大地点: '太初灵界', 中地点: '不存在的郡', 小地点: '青溪镇' } as any;
+        render(
+            <TopBar
+                环境={env}
+                world={world}
+                timeFormat="传统"
+                onOpenMapLocation={onOpenMapLocation}
+                onOpenMap={onOpenMap}
+            />
+        );
+        const segs = screen.getAllByText('青溪镇').filter((el) => el.hasAttribute('data-loc-ref'));
+        expect(segs.length).toBeGreaterThanOrEqual(1);
+        segs.forEach((seg) => expect(seg.getAttribute('data-loc-ref')).toBe(''));
+        fireEvent.click(segs[0]);
+        expect(onOpenMapLocation).not.toHaveBeenCalled();
+        expect(onOpenMap).toHaveBeenCalledTimes(1);
     });
 
     it('末级地名与上级同名时仍保留末级作为当前地点', () => {

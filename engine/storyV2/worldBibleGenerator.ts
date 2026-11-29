@@ -13,6 +13,7 @@ import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import type { OpeningConfig, 角色数据结构, 地图层级结构, 游戏设置结构 } from '../../types';
 import type { 当前可用接口结构 } from '../../utils/apiConfig';
 import { parseJsonWithRepair } from '../../utils/jsonRepair';
+import { 规范化世界纪年, 格式化世界纪年, type 世界纪年结构 } from '../../utils/worldEra';
 import { 读取伙伴列表 } from '../../utils/openingCompanion';
 import { 题材是否仙侠 } from '../../utils/topicModeProfiles';
 import type { StoryV2Config } from './types';
@@ -33,6 +34,42 @@ const 地图层级深度: Record<string, number> = {
     区地点: 4,
     子区域: 4,
     子地点: 5
+};
+
+/**
+ * 地图修补整体替换后，把上一版已有、修补结果漏掉的房间通路补回来。
+ * 只补「旧有新无」且对端在修补结果里仍存在的通路；不给原本没有通路的房间新增出口。
+ */
+const 恢复修补丢失的房间通路 = (previous: 地图层级结构[], repaired: 地图层级结构[]): 地图层级结构[] => {
+    const newIds = new Set(repaired.map((n) => n.ID).filter(Boolean));
+    const newNames = new Map<string, number>();
+    for (const node of repaired) {
+        const name = typeof node.名称 === 'string' ? node.名称.trim() : '';
+        if (name) newNames.set(name, (newNames.get(name) || 0) + 1);
+    }
+    const 对端仍存在 = (ref: string): boolean => {
+        const text = typeof ref === 'string' ? ref.trim() : '';
+        return Boolean(text) && (newIds.has(text) || (newNames.get(text) || 0) > 0);
+    };
+    // 旧节点索引：ID 优先，名称唯一时兜底（修补模型偶尔会重排 ID）
+    const oldById = new Map<string, 地图层级结构>();
+    for (const node of previous) if (node.ID) oldById.set(node.ID, node);
+    const oldByName = new Map<string, 地图层级结构 | null>();
+    for (const node of previous) {
+        const name = typeof node.名称 === 'string' ? node.名称.trim() : '';
+        if (!name) continue;
+        oldByName.set(name, oldByName.has(name) ? null : node);
+    }
+    return repaired.map((node) => {
+        if (node.层级 !== '子地点') return node;
+        const old = (node.ID && oldById.get(node.ID)) || oldByName.get(node.名称?.trim() || '') || null;
+        const oldExits = readRoomExits(old?.连通房间);
+        if (!oldExits.length) return node;
+        const keptExits = readRoomExits(node.连通房间);
+        const lost = oldExits.filter((ref) => !keptExits.includes(ref) && 对端仍存在(ref));
+        if (!lost.length) return node;
+        return { ...node, 连通房间: [...keptExits, ...lost] };
+    });
 };
 
 const 校验地图树结构 = (mapLayers: 地图层级结构[]): string[] => {
@@ -103,6 +140,8 @@ export interface WorldBibleGenerationResult {
     worldPrompt: string;
     mapLayers: 地图层级结构[];
     directorBible: DirectorWorldBible;
+    /** 开局纪年锚点；模型未给出有效年份时为 null。 */
+    世界纪年: 世界纪年结构 | null;
     rawText: string;
 }
 
@@ -140,7 +179,7 @@ const 规范化地图节点数组 = (raw: unknown): 地图层级结构[] => {
         };
     };
 
-    return Array.from(byId.values()).map((item: any) => {
+    const resultLayers = Array.from(byId.values()).map((item: any) => {
         const x = Number.isFinite(Number(item.坐标X)) ? Number(item.坐标X) : 50;
         const y = Number.isFinite(Number(item.坐标Y)) ? Number(item.坐标Y) : 50;
         const r = Number.isFinite(Number(item.范围半径)) ? Number(item.范围半径) : 10;
@@ -169,6 +208,11 @@ const 规范化地图节点数组 = (raw: unknown): 地图层级结构[] => {
             人物ID列表: Array.isArray(item.人物ID列表) ? item.人物ID列表 : []
         } as 地图层级结构;
     });
+
+    // 注意：这里不要给「同场所的任意房间组」自动补通路。模型没写的门、走廊不能凭空编出来，
+    // 否则会被当成事实画进地图、并进入后续回合的地图提示词。主角开局被困的兜底放在
+    // 合并世界基底到开场状态 里，只对开局落点房间做一次。
+    return resultLayers;
 };
 
 const 评估圣经完整度 = (bible: DirectorWorldBible, map: 地图层级结构[], partnerNames: string[], factionCount?: number): string[] => {
@@ -319,10 +363,11 @@ export const 生成世界与导演圣经V2 = async (params: {
         '',
         '<世界基底>',
         '输出紧凑合法 JSON，包含：',
+        '- 世界纪年：`{ "纪年名": "...", "年号": "...", "开局年份": 0, "开局月份": 0, "开局日": 0, "纪年说明": "..." }`。必须依据世界历史沿革给出真实的累计年份（仙侠/武侠通常为数百至数千年，现代题材为公历年份），禁止写成 1 年或留空；月份与日期按开局剧情所处的季节定（1-12 / 1-31）；纪年说明用一句话交代当前年号、在位者与最近一次影响局势的大事。',
         `- 地图层级：至少 ${地图节点下限} 个节点；从唯一寰宇依次下设大地点、中地点、小地点、区地点和子地点，开局所在分支必须包括全部六层。逐个铺满大陆与地域的直接下级，然后深入开局场所；按实际分支数量增加节点。`,
         '  其中每个节点字段为 `{ "ID": "DT-001", "名称": "...", "层级": "寰宇|大地点|中地点|小地点|区地点|子地点", "父级ID": "...", "描述": "...", "叙事核心": "仅关键地点填写该处的历史隐患或暗流", "坐标X": 50, "坐标Y": 50, "范围半径": 10 }`。',
         地图层级命名契约,
-        '- 子地点只登记开局已知的房间；只有剧情或设定明确有门、楼梯或直通走廊时，在一端的「连通房间」数组写对端同场所房名，未知空间留待探索。未注明连接的房间不能直接穿行。',
+        '- 子地点只登记开局已知的房间；只有剧情或设定明确有门、楼梯或直通走廊时，在一端的「连通房间」数组写对端同场所房名，未知空间留待探索。主角开局所在的初始子地点房间必须至少与同场所内一处相邻出入口房间（如正堂连天井/庭院/暗窖/走廊）在「连通房间」中建立通路，严禁让开局所在房间成为无路可走的零通路孤岛。',
         地图层级命名自检,
         '</世界基底>',
         '',
@@ -400,9 +445,10 @@ export const 生成世界与导演圣经V2 = async (params: {
         const baseParsed = baseBlock ? parseJsonWithRepair<any>(baseBlock).value : null;
         const bibleParsed = bibleBlock ? parseJsonWithRepair<any>(bibleBlock).value : null;
         const mapLayers = 规范化地图节点数组(baseParsed?.地图层级 || baseParsed?.mapLayers || []);
+        const 世界纪年 = 规范化世界纪年(baseParsed?.世界纪年);
         const rawBible = 规范化导演圣经(bibleParsed);
         const directorBible = 确保核心结构兜底(rawBible, { charData, openingConfig });
-        return { worldPrompt, mapLayers, directorBible, rawText };
+        return { worldPrompt, mapLayers, directorBible, 世界纪年, rawText };
     };
 
     const enabledPartnerNames = enabledPartners.map((item) => item.name);
@@ -411,24 +457,38 @@ export const 生成世界与导演圣经V2 = async (params: {
         ...校验地图树结构(candidate.mapLayers),
         ...评估圣经完整度(candidate.directorBible, candidate.mapLayers, enabledPartnerNames, factionCount)
     ];
+    // 纪年缺失 / 无效不算致命结构问题（不能因此中断开局），但必须触发修补轮，否则开局时间会静默退回第 1 年。
+    const 纪年问题 = (candidate: WorldBibleGenerationResult): string[] =>
+        candidate.世界纪年 ? [] : ['<世界基底>缺少有效的「世界纪年」（需给出累计年份 >= 1，禁止写成 1 年或留空）'];
 
     let res = parseBundle(await callGen(messages, 0.75));
     let issues = countIssues(res);
+    let eraIssues = 纪年问题(res);
     let lastRepairError: unknown = null;
 
     // Up to 2 targeted repair/regenerate passes if structural count gates failed
-    for (let repairAttempt = 1; repairAttempt <= 2 && issues.length > 0; repairAttempt += 1) {
+    for (let repairAttempt = 1; repairAttempt <= 2 && (issues.length > 0 || eraIssues.length > 0); repairAttempt += 1) {
         try {
             const needMapRepair = 校验地图树结构(res.mapLayers).length > 0;
             const needWorldPromptRepair = !res.worldPrompt || res.worldPrompt.length < 220;
+            const needEraRepair = eraIssues.length > 0;
             const bibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
-            const sections = [needWorldPromptRepair && '世界观', needMapRepair && '世界基底', bibleIssues.length > 0 && '导演圣经'].filter((tag): tag is string => typeof tag === 'string');
+            const sections = [
+                needWorldPromptRepair && '世界观',
+                (needMapRepair || needEraRepair) && '世界基底',
+                bibleIssues.length > 0 && '导演圣经'
+            ].filter((tag): tag is string => typeof tag === 'string');
             params.onRepair?.(repairAttempt, sections);
             const repairPrompt = [
                 `本次只输出：${sections.map((tag) => `<${tag}>`).join('、')}。使用原协议完整闭合各块，保留已有设定，只修复下列问题。`,
                 ...issues.map((issue) => `- ${issue}`),
+                ...eraIssues.map((issue) => `- ${issue}`),
                 `上一版表层设定：${res.worldPrompt || res.directorBible.世界观表层摘要}`,
-                needMapRepair ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述 }) => ({ ID, 名称, 层级, 父级ID, 描述 })))}` : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
+                needMapRepair
+                    ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述, 连通房间 }) => ({ ID, 名称, 层级, 父级ID, 描述, 连通房间 })))}`
+                    : needEraRepair
+                        ? `已定地点（保持不变，只需补全「世界纪年」）：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`
+                        : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
                 bibleIssues.length ? `待修导演圣经：${JSON.stringify(res.directorBible)}` : `保留已定势力及其地图引用：${JSON.stringify(res.directorBible.势力暗账.map(({ 名称, 地盘 }) => ({ 名称, 地盘 })))}`
             ].join('\n');
             const repairedRaw = await callGen([
@@ -439,13 +499,21 @@ export const 生成世界与导演圣经V2 = async (params: {
             const onlyBible = sections.length === 1 && sections[0] === '导演圣经';
             const repaired = parseBundle(onlyBible && 清理代码块(repairedRaw).startsWith('{') ? `<导演圣经>${repairedRaw}</导演圣经>` : repairedRaw);
             if (needWorldPromptRepair && repaired.worldPrompt.length > res.worldPrompt.length) res.worldPrompt = repaired.worldPrompt;
-            if (needMapRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0) res.mapLayers = repaired.mapLayers;
+            if (needMapRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0) {
+                // 修补模型常把非待修节点的「连通房间」整个漏掉。整体替换会把已知通路洗掉（生成侧已不再自动连通），
+                // 所以只把「旧节点有、新节点没有、且对端仍存在」的通路补回去；不给原本无通路的房间凭空加门。
+                res.mapLayers = 恢复修补丢失的房间通路(res.mapLayers, repaired.mapLayers);
+            }
+            // 修补轮只重写了圣经/世界观时，世界基底块为空，不要用它把首轮已生成的纪年覆盖成 null。
+            if (repaired.世界纪年) res.世界纪年 = repaired.世界纪年;
+            else if (needEraRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0 && !res.mapLayers.length) res.mapLayers = repaired.mapLayers;
             const remainingBibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
             if (remainingBibleIssues.length && 评估圣经完整度(repaired.directorBible, res.mapLayers, enabledPartnerNames, factionCount).length < remainingBibleIssues.length) {
                 res.directorBible = repaired.directorBible;
             }
             res.rawText += `\n\n<!-- REPAIRED_BIBLE_${repairAttempt} -->\n${repairedRaw}`;
             issues = countIssues(res);
+            eraIssues = 纪年问题(res);
         } catch (err: any) {
             if (err?.name === 'AbortError' || signal?.aborted) {
                 throw err;
@@ -459,6 +527,16 @@ export const 生成世界与导演圣经V2 = async (params: {
         throw new Error(`2.0 世界观与导演圣经未通过完整性校验：${issues.join('；')}${repairDetail}`);
     }
     if (!res.directorBible.世界观表层摘要) res.directorBible.世界观表层摘要 = res.worldPrompt.slice(0, 500);
+    // 把纪年锚点钉进导演圣经，后续所有回合的时间推进都从这里延续年份，不会再退回 1 年。
+    if (res.世界纪年) {
+        const eraLine = `【世界纪年】${格式化世界纪年(res.世界纪年)}${res.世界纪年.纪年说明 ? `。${res.世界纪年.纪年说明}` : ''}`;
+        if (!res.directorBible.世界观表层摘要.includes('【世界纪年】')) {
+            res.directorBible.世界观表层摘要 = `${res.directorBible.世界观表层摘要}\n${eraLine}`.trim();
+        }
+        res.worldPrompt = res.worldPrompt.includes('【世界纪年】')
+            ? res.worldPrompt
+            : `${res.worldPrompt.trim()}\n\n${eraLine}`;
+    }
 
     // Ensure faction cross-ledger bidirectionally links existing factions cleanly if any still missing
     if (res.directorBible.势力暗账.length >= 2) {

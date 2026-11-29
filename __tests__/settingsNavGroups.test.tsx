@@ -71,8 +71,21 @@ describe('设置页左侧导航分组', () => {
         expect(默认收起组()).toContain('model:sub');
     });
 
-    it('默认五组全收：首屏只有组标题，看不到任何设置项', () => {
+    it('「模型与接口」是第一组：填 API / 换模型是玩家最先要做的设置，不能被玩法分组压在下面', () => {
+        expect(设置导航分组[0].id).toBe('group:model');
+        expect(设置导航分组[0].title).toBe('模型与接口');
+        expect(设置导航分组[0].items.map((项) => 项.id)).toEqual(['api', 'workflow_graph', 'image_generation']);
+        // 展平顺序：接口连接必须是 30 项里的第一项
+        expect(展平设置项()[0].id).toBe('api');
+        // 剩下四组顺序不变
+        expect(设置导航分组.slice(1).map((组) => 组.id)).toEqual(['group:play', 'group:world', 'group:look', 'group:data']);
+    });
+
+    it('默认五组全收：首屏只有组标题，「模型与接口」排在最前，看不到任何设置项', () => {
         render(<SettingsModal {...构造Props('context')} />);
+        const 组标题按钮 = screen.getAllByRole('button').filter((el) => 设置导航分组.some((组) => (el.textContent || '').includes(组.title)));
+        expect(组标题按钮.length).toBeGreaterThanOrEqual(5);
+        expect(组标题按钮[0].textContent).toContain('模型与接口');
         for (const 组 of 设置导航分组) {
             expect(screen.getByRole('button', { name: new RegExp(组.title) })).toBeTruthy();
         }
@@ -169,8 +182,9 @@ describe('设置页左侧导航分组', () => {
         expect(侧栏项('接口连接')).toHaveLength(1);
         expect(侧栏项('剧情回忆')).toHaveLength(收起抽屉 ? 0 : 1);
         fireEvent.click(screen.getByRole('button', { name: /玩法与规则/ }));
+        // 收起列表按新分组顺序回传（模型组已提到第一位）
         expect(读折叠状态()).toEqual([
-            'group:world', 'group:model', 'group:look', 'group:data', ...(收起抽屉 ? ['model:sub'] : []),
+            'group:model', 'group:world', 'group:look', 'group:data', ...(收起抽屉 ? ['model:sub'] : []),
         ]);
     });
 

@@ -7,7 +7,7 @@ import {
     type TurnDirectorBrief
 } from '../../models/directorBible';
 import { 构建即时记忆条目, 构建短期记忆条目, 写入四段记忆, 规范化记忆配置 } from '../../hooks/useGame/memoryUtils';
-import { 规范化环境信息, 规范化社交列表 } from '../../hooks/useGame/stateTransforms';
+import { 推断物品默认类型与描述, 规范化环境信息, 规范化社交列表 } from '../../hooks/useGame/stateTransforms';
 import { 构建环境位置路径, 同步在场NPC当前位置, 判断NPC本回合是否在场 } from '../../hooks/useGame/responseCommandProcessor';
 import { 标准时间串转结构化, 环境时间转标准串, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
 import { 规范化文本补全消息链, 请求模型文本, type 通用消息 } from '../../services/ai/chatCompletionClient';
@@ -304,12 +304,13 @@ export const 执行导演后处理V2 = async (params: {
                 existing.数量 = curCount + item.count;
                 if ('堆叠数量' in existing) existing.堆叠数量 = curCount + item.count;
             } else {
+                const { 类型, 描述 } = 推断物品默认类型与描述(item.name, item.type, item.desc);
                 nextRole.物品列表.push({
                     名称: item.name,
-                    类型: item.type || '剧情物品',
+                    类型,
                     数量: item.count,
                     堆叠数量: item.count,
-                    描述: item.desc || '剧情获取'
+                    描述
                 });
             }
         }

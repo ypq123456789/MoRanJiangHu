@@ -20,6 +20,7 @@ import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import { 生成世界与导演圣经V2, 从圣经初始化世界势力与社交 } from '../../engine/storyV2/worldBibleGenerator';
 import { 从状态构建2_0导演圣经 } from '../../engine/storyV2/legacySaveBridge';
 import { 将导演圣经投影为剧情规划视图, type DirectorWorldBible } from '../../models/directorBible';
+import type { WorldFoundationResult } from '../../services/ai/storyTasks';
 import { 合并世界基底到开场状态 } from './storyState';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
 
@@ -630,7 +631,7 @@ export const 执行世界生成工作流 = async (
             && normalizedGameConfig.启用2_0剧情引擎 !== false;
         let generatedDirectorBible: DirectorWorldBible | undefined = undefined;
         let generatedV2InitialSocial: any[] = [];
-        const generatedWorldResult = useManualWorldPrompt
+        const generatedWorldResult: WorldFoundationResult = useManualWorldPrompt
             ? {
                 worldPrompt: textAIService.解析世界观提示词内容(normalizedManualWorldPrompt),
                 mapLayers: [],
@@ -712,6 +713,7 @@ export const 执行世界生成工作流 = async (
                         worldPrompt: bibleRes.worldPrompt,
                         mapLayers: bibleRes.mapLayers,
                         factions,
+                        世界纪年: bibleRes.世界纪年,
                         rawText: bibleRes.rawText
                     };
                 }, { idleTimeout: openingRequestStreaming })

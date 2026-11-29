@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { 环境信息结构, 节日结构, 视觉设置结构 } from '../../types';
+import { 环境信息结构, 节日结构, 视觉设置结构, 世界数据结构, NPC结构 } from '../../types';
 import { 构建区域文字样式 } from '../../utils/visualSettings';
 import { normalizeCanonicalGameTime } from '../../hooks/useGame/timeUtils';
 import { mapHourToWuxia, mapMinuteToKe, formatGameTime24hTooltip } from '../../utils/gameTimeFormat';
 import { setNativeSystemBarsHidden } from '../../utils/nativeRuntime';
 import { 计算游戏历程天数 } from '../../utils/gameTimeJourney';
+import { 解析标准地点层级链, type 地点层级类型 } from '../../utils/locationTree';
 import './TopBar.css';
 
 interface Props {
@@ -13,7 +14,20 @@ interface Props {
     timeFormat: '传统' | '数字';
     festivals?: 节日结构[];
     visualConfig?: 视觉设置结构;
+    world?: 世界数据结构 | null;
+    socialList?: NPC结构[];
+    onOpenMap?: () => void;
+    onOpenMapLocation?: (locationRef: string) => void;
 }
+
+const 顶栏地点层级中文名: Record<地点层级类型, string> = {
+    寰宇: '界域',
+    大地点: '大陆',
+    中地点: '地域',
+    小地点: '城镇',
+    区地点: '场所',
+    子地点: '房间',
+};
 
 const 颜色转透明度 = (color: string | undefined, alpha: number, fallback: string): string => {
     const source = (color || '').trim();
@@ -29,32 +43,34 @@ const 颜色转透明度 = (color: string | undefined, alpha: number, fallback: 
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
-type AncestorToken = { type: 'seg'; text: string } | { type: 'ellipsis' };
+/** seg 带 index：渲染时要按它在祖先链里的位置取节点，不能按名称回查（同名祖先会绑到第一个）。 */
+type AncestorToken = { type: 'seg'; text: string; index: number } | { type: 'ellipsis' };
 
 export const buildVisibleAncestors = (ancestors: string[], collapseLevel: number): AncestorToken[] => {
     if (ancestors.length === 0) return [];
     if (ancestors.length === 1) {
-        return collapseLevel >= 1 ? [{ type: 'ellipsis' }] : [{ type: 'seg', text: ancestors[0] }];
+        return collapseLevel >= 1 ? [{ type: 'ellipsis' }] : [{ type: 'seg', text: ancestors[0], index: 0 }];
     }
     if (ancestors.length === 2) {
-        if (collapseLevel <= 0) return [{ type: 'seg', text: ancestors[0] }, { type: 'seg', text: ancestors[1] }];
-        if (collapseLevel === 1) return [{ type: 'ellipsis' }, { type: 'seg', text: ancestors[1] }];
+        if (collapseLevel <= 0) return [{ type: 'seg', text: ancestors[0], index: 0 }, { type: 'seg', text: ancestors[1], index: 1 }];
+        if (collapseLevel === 1) return [{ type: 'ellipsis' }, { type: 'seg', text: ancestors[1], index: 1 }];
         return [{ type: 'ellipsis' }];
     }
+    const last = ancestors.length - 1;
     if (collapseLevel <= 0) {
-        return ancestors.map((text) => ({ type: 'seg' as const, text }));
+        return ancestors.map((text, index) => ({ type: 'seg' as const, text, index }));
     }
     if (collapseLevel === 1) {
         return [
-            { type: 'seg', text: ancestors[0] },
+            { type: 'seg', text: ancestors[0], index: 0 },
             { type: 'ellipsis' },
-            { type: 'seg', text: ancestors[ancestors.length - 1] },
+            { type: 'seg', text: ancestors[last], index: last },
         ];
     }
     if (collapseLevel === 2) {
         return [
             { type: 'ellipsis' },
-            { type: 'seg', text: ancestors[ancestors.length - 1] },
+            { type: 'seg', text: ancestors[last], index: last },
         ];
     }
     return [{ type: 'ellipsis' }];
@@ -373,7 +389,7 @@ const MobileInfoButton: React.FC<{
     </button>
 );
 
-const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festivals = [], visualConfig }) => {
+const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festivals = [], visualConfig, world, socialList, onOpenMap, onOpenMapLocation }) => {
     const [expandedType, setExpandedType] = useState<ExpandedType>(null);
     const [desktopExpandedType, setDesktopExpandedType] = useState<ExpandedType>(null);
     const [pinnedType, setPinnedType] = useState<ExpandedType>(null);
@@ -483,25 +499,17 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
 
     const weatherEnd = (环境 as any)?.天气?.结束日期 || '长久';
 
-    const locationSegments = useMemo(() => {
-        const rawSmall = typeof 环境?.小地点 === 'string' ? 环境.小地点.trim() : '';
-        const rawSpecific = typeof 环境?.具体地点 === 'string' ? 环境.具体地点.trim() : '';
-        let normalizedSpecific = rawSpecific;
-        if (rawSmall && rawSpecific.startsWith(rawSmall)) {
-            const stripped = rawSpecific.slice(rawSmall.length).replace(/^[\s\-—>·/|，,、。:：]+/, '').trim();
-            if (stripped) normalizedSpecific = stripped;
-        }
-        const segments = [环境?.大地点, 环境?.中地点, rawSmall, normalizedSpecific]
-            .map((part) => (typeof part === 'string' ? part.trim() : ''))
-            .filter(Boolean);
-        // Only collapse adjacent duplicates so the deepest valid field is never dropped when it shares a name with a higher ancestor.
-        const dedupedSegments = segments.filter((part, idx) => idx === 0 || part !== segments[idx - 1]);
-        return dedupedSegments.length > 0 ? dedupedSegments : ['未知地点'];
-    }, [环境?.大地点, 环境?.中地点, 环境?.小地点, 环境?.具体地点]);
+    const locationChain = useMemo(
+        () => 解析标准地点层级链(world, 环境, socialList),
+        [world, 环境, socialList]
+    );
+    const locationSegments = useMemo(() => locationChain.map((item) => item.name), [locationChain]);
 
     const locationSlashPath = useMemo(() => locationSegments.join(' / '), [locationSegments]);
-    const currentLocation = locationSegments[locationSegments.length - 1] || '未知地点';
+    const currentLocationItem = locationChain[locationChain.length - 1];
+    const currentLocation = currentLocationItem?.name || '未知地点';
     const ancestorLocations = useMemo(() => locationSegments.slice(0, -1), [locationSegments]);
+    const ancestorChainItems = useMemo(() => locationChain.slice(0, -1), [locationChain]);
     const maxCollapseLevel = getMaxCollapseLevel(ancestorLocations.length);
     const measureKey = `${locationSlashPath}|${barSize}|${desktopEnvText}|${hasActiveFestival ? festivalDisplay : ''}|${weatherDisplay}|${derivedDayCount}|${customTopBarEnabled ? `${desktopFontScale}:${String(topBarStyle.fontFamily || '')}` : 'default'}|${fontLoadTick}`;
     const effectiveCollapseLevel = collapseState.key === measureKey ? Math.min(collapseState.level, maxCollapseLevel) : 0;
@@ -511,19 +519,9 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
     );
 
     const mobileLocationBadge = useMemo(() => {
-        const rawSmall = typeof 环境?.小地点 === 'string' ? 环境.小地点.trim() : '';
-        const rawSpecific = typeof 环境?.具体地点 === 'string' ? 环境.具体地点.trim() : '';
-        let normalizedSpecific = rawSpecific;
-        if (rawSmall && rawSpecific.startsWith(rawSmall)) {
-            const stripped = rawSpecific.slice(rawSmall.length).replace(/^[\s\-—>·/|，,、。:：]+/, '').trim();
-            if (stripped) normalizedSpecific = stripped;
-        }
-        const segments = [环境?.中地点, rawSmall, normalizedSpecific]
-            .map((part) => (typeof part === 'string' ? part.trim() : ''))
-            .filter(Boolean);
-        const uniqueSegments = segments.filter((part, idx) => segments.indexOf(part) === idx);
-        return uniqueSegments.length > 0 ? uniqueSegments.join(' - ') : '未知地点';
-    }, [环境?.中地点, 环境?.小地点, 环境?.具体地点]);
+        const tail = locationSegments.slice(-3).filter((part, idx, arr) => arr.indexOf(part) === idx);
+        return tail.length > 0 ? tail.join(' - ') : '未知地点';
+    }, [locationSegments]);
 
     useEffect(() => {
         const syncSystemBars = () => {
@@ -836,12 +834,70 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
         },
         location: {
             title: '当前地点',
-            content: (
+            content: locationChain.some((c) => c.layer) ? (
+                <div className="space-y-2">
+                    {locationChain.map((entry, idx) => (
+                        <p key={`${entry.id || entry.name}-${idx}`} className="flex items-center justify-between gap-2">
+                            <span>
+                                <span className="text-wuxia-gold/60">{entry.layer ? `${顶栏地点层级中文名[entry.layer]}：` : `第${idx + 1}级：`}</span>
+                                {onOpenMapLocation ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            closeDesktopPanel(false);
+                                            closeExpandedPanel();
+                                            onOpenMapLocation(entry.id || entry.name);
+                                        }}
+                                        className="underline decoration-dotted decoration-wuxia-gold/50 underline-offset-2 hover:text-wuxia-gold"
+                                    >
+                                        {entry.name}
+                                    </button>
+                                ) : entry.name}
+                            </span>
+                        </p>
+                    ))}
+                    {(onOpenMapLocation || onOpenMap) && (
+                        <div className="pt-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    closeDesktopPanel(false);
+                                    closeExpandedPanel();
+                                    if (onOpenMapLocation) {
+                                        onOpenMapLocation(currentLocationItem?.id || currentLocation);
+                                    } else {
+                                        onOpenMap?.();
+                                    }
+                                }}
+                                className="rounded border border-wuxia-gold/40 bg-wuxia-gold/12 px-2.5 py-1 text-xs text-wuxia-gold hover:bg-wuxia-gold/22"
+                            >
+                                打开山河舆图
+                            </button>
+                        </div>
+                    )}
+                </div>
+            ) : (
                 <div className="space-y-2">
                     <p><span className="text-wuxia-gold/60">大地点：</span>{环境?.大地点 || '未知'}</p>
                     <p><span className="text-wuxia-gold/60">中地点：</span>{环境?.中地点 || '未知'}</p>
                     <p><span className="text-wuxia-gold/60">小地点：</span>{环境?.小地点 || '未知'}</p>
                     <p><span className="text-wuxia-gold/60">具体地点：</span>{环境?.具体地点 || '未知'}</p>
+                    {(onOpenMapLocation || onOpenMap) && (
+                        <div className="pt-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    closeDesktopPanel(false);
+                                    closeExpandedPanel();
+                                    if (onOpenMapLocation) onOpenMapLocation(currentLocation);
+                                    else onOpenMap?.();
+                                }}
+                                className="rounded border border-wuxia-gold/40 bg-wuxia-gold/12 px-2.5 py-1 text-xs text-wuxia-gold hover:bg-wuxia-gold/22"
+                            >
+                                打开山河舆图
+                            </button>
+                        </div>
+                    )}
                 </div>
             ),
         },
@@ -1091,25 +1147,56 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                             type="button"
                             className={`topbar-btn topbar-location-btn ${effectiveCollapseLevel >= maxCollapseLevel ? 'topbar-location-btn--final-fallback' : ''}`}
                             aria-expanded={desktopExpandedType === 'location'}
-                            aria-label={`当前地点：${locationSlashPath}，查看完整层级`}
-                            title={locationSlashPath}
+                            aria-label={`当前地点：${locationSlashPath}，${onOpenMapLocation || onOpenMap ? '点击跳转舆图' : '查看完整层级'}`}
+                            title={onOpenMapLocation || onOpenMap ? `${locationSlashPath}（点击任一层级直接打开舆图）` : locationSlashPath}
                             data-collapse-level={effectiveCollapseLevel}
-                            onClick={() => toggleDesktopPin('location')}
+                            onClick={(event) => {
+                                if (onOpenMapLocation || onOpenMap) {
+                                    closeDesktopPanel(false);
+                                    const clickedSeg = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-loc-ref]');
+                                    // 只有拿到确定的节点 ID 才跳具体地点；回退链只有名称时打开舆图总览（名称可能重名，跳会落到错误分支）
+                                    const segRef = clickedSeg?.getAttribute('data-loc-ref') ?? null;
+                                    const ref = segRef !== null ? segRef : (currentLocationItem?.id || '');
+                                    if (onOpenMapLocation && ref) {
+                                        onOpenMapLocation(ref);
+                                    } else {
+                                        onOpenMap?.();
+                                    }
+                                    return;
+                                }
+                                toggleDesktopPin('location');
+                            }}
                         >
                             <span ref={locationInnerRef} className="topbar-location-inner">
-                                {visibleAncestors.map((token, idx) => (
-                                    <React.Fragment key={token.type === 'ellipsis' ? `ellipsis-${idx}` : `${token.text}-${idx}`}>
-                                        {token.type === 'ellipsis' ? (
-                                            <span className="topbar-loc-ellipsis" aria-hidden="true">…</span>
-                                        ) : (
-                                            <span className="topbar-loc-seg">{token.text}</span>
-                                        )}
-                                        <span className="topbar-loc-sep" aria-hidden="true">›</span>
-                                    </React.Fragment>
-                                ))}
+                                {visibleAncestors.map((token, idx) => {
+                                    // 按层级索引取节点：同名祖先（例如两座建筑里都叫「正堂」）不能都绑到第一个
+                                    const matchedAncestor = token.type === 'seg' ? ancestorChainItems[token.index] : undefined;
+                                    // 回退到环境字段时链项没有 ID：名称可能在地图里重复（不同分支的同名地点），不能拿名称当跳转引用
+                                    const segRef = matchedAncestor?.id || '';
+                                    return (
+                                        <React.Fragment key={token.type === 'ellipsis' ? `ellipsis-${idx}` : `${token.text}-${token.index}`}>
+                                            {token.type === 'ellipsis' ? (
+                                                <span className="topbar-loc-ellipsis" aria-hidden="true">…</span>
+                                            ) : (
+                                                <span
+                                                    className="topbar-loc-seg"
+                                                    data-loc-ref={segRef}
+                                                >
+                                                    {token.text}
+                                                </span>
+                                            )}
+                                            <span className="topbar-loc-sep" aria-hidden="true">›</span>
+                                        </React.Fragment>
+                                    );
+                                })}
                                 <span className="topbar-loc-current-wrap">
                                     <span className="topbar-loc-anchor" aria-hidden="true" />
-                                    <span className="topbar-loc-current">{currentLocation}</span>
+                                    <span
+                                        className="topbar-loc-current"
+                                        data-loc-ref={currentLocationItem?.id || ''}
+                                    >
+                                        {currentLocation}
+                                    </span>
                                     <ChevronDownIcon />
                                 </span>
                             </span>

@@ -2,6 +2,7 @@ import React from 'react';
 import { 世界数据结构 } from '../../../models/world';
 import { 环境信息结构 } from '../../../models/environment';
 import type { 题材界面文案 } from '../../../utils/resourceLabels';
+import { 解析标准地点层级链 } from '../../../utils/locationTree';
 import LocationBrowser from './LocationBrowser';
 
 interface Props {
@@ -16,9 +17,15 @@ interface Props {
     onInsertCommand?: (text: string) => void;
     rawResponse?: string;
     uiLabels?: 题材界面文案;
+    initialFocusLocation?: string;
 }
 
-const MapModal: React.FC<Props> = ({ world, env, onClose, onRegenerateMap, onInsertCommand, rawResponse, socialList, playerName, uiLabels }) => (
+const MapModal: React.FC<Props> = ({ world, env, onClose, onRegenerateMap, onInsertCommand, rawResponse, socialList, playerName, uiLabels, initialFocusLocation }) => {
+    const breadcrumbText = React.useMemo(
+        () => 解析标准地点层级链(world, env, socialList).map((item) => item.name).join(' / '),
+        [world, env, socialList]
+    );
+    return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/95 p-2 backdrop-blur-sm animate-fadeIn">
         <div className="relative flex h-[95vh] max-h-[95vh] w-full max-w-[min(1680px,calc(100vw-16px))] flex-col overflow-hidden rounded-2xl border border-wuxia-gold/20 bg-ink-black/95 shadow-[0_0_80px_rgba(0,0,0,0.9)]">
             <div className="pointer-events-none absolute inset-0 z-0">
@@ -33,7 +40,7 @@ const MapModal: React.FC<Props> = ({ world, env, onClose, onRegenerateMap, onIns
                         <div className="min-w-0">
                             <h3 className="truncate font-serif text-xl font-bold tracking-[0.18em] text-wuxia-gold">{uiLabels?.标题?.地图 || '江湖舆图'}</h3>
                             <div className="mt-1 truncate text-[11px] tracking-widest text-gray-400">
-                                {env?.大地点 || '未知'} / {env?.中地点 || '未知'} / {env?.小地点 || '未知'} / {env?.具体地点 || uiLabels?.标题?.地图未知地点 || '未知'}
+                                {breadcrumbText || uiLabels?.标题?.地图未知地点 || '未知'}
                             </div>
                         </div>
                     </div>
@@ -58,10 +65,12 @@ const MapModal: React.FC<Props> = ({ world, env, onClose, onRegenerateMap, onIns
                     rawResponse={rawResponse}
                     socialList={socialList}
                     playerName={playerName}
+                    initialFocusLocation={initialFocusLocation}
                 />
             </div>
         </div>
     </div>
-);
+    );
+};
 
 export default MapModal;

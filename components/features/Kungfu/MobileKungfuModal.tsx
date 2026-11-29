@@ -13,10 +13,15 @@ import {
     装配功法到槽位,
     卸下功法槽位,
     计算功法数值明细,
-    获取功法数值悬浮说明,
     研习功法一步,
-    突破功法重数
+    突破功法重数,
+    纠正功法标准类型,
+    规范化功法传承来源,
+    规范化功法境界要求,
+    构建功法法门参数视图,
+    构建功法全层级路线图
 } from '../../../utils/cultivationSystem';
+import { 取题材专属功法类型 } from '../../../hooks/useGame/stateTransforms';
 
 interface Props {
     skills: 功法结构[];
@@ -58,9 +63,28 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
     const 显示类别 = (value?: string) => (
         使用自定义类别 ? 格式化能力类别(value, topicMode as 题材模式类型 | undefined, runtimeProfile) : value
     );
-    const safeSkills = useMemo(() => (Array.isArray(skills) ? skills : []), [skills]);
+    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || ''));
+    const safeSkills = useMemo(() => (
+        (Array.isArray(skills) ? skills : []).map((s) => {
+            const inferXianxia = isXianxiaTopic
+                || /灵|仙|真宫|剑宗|引气|炼气|筑基|法诀|术法|神通|遁法/u.test(`${s.名称 || ''} ${s.来源 || ''} ${s.消耗类型 || ''} ${s.类型 || ''}`);
+            // 题材专属能力类型（西幻「魔法」、现代「医疗」等）原样保留，不能被武学纠正规则改成「外功」
+            const genreType = 取题材专属功法类型(s.类型, { 题材: topicMode as 题材模式类型 | undefined, runtimeProfile });
+            const rawCorrected = genreType ?? 纠正功法标准类型(s.名称, s.类型, inferXianxia);
+            const correctedType = genreType ?? (inferXianxia
+                ? (rawCorrected === '内功' ? '法诀' : rawCorrected === '轻功' ? '遁法' : rawCorrected)
+                : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected));
+            return {
+                ...s,
+                类型: correctedType,
+                来源: 规范化功法传承来源(s.来源),
+                境界限制: 规范化功法境界要求(s.境界限制, s.品质, inferXianxia)
+            };
+        })
+    ), [skills, isXianxiaTopic, topicMode, runtimeProfile]);
     const [selectedId, setSelectedId] = useState<string | null>(safeSkills.length > 0 ? safeSkills[0].ID : null);
     const [actionFeedback, setActionFeedback] = useState<string>('');
+    const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);
     const slots = useMemo(
         () => 规范化功法装配(safeSkills, character?.功法装配),
         [safeSkills, character?.功法装配]
@@ -76,6 +100,9 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
         () => safeSkills.find((s) => s.ID === selectedId) || null,
         [safeSkills, selectedId]
     );
+    useEffect(() => {
+        setInspectedStageLevel(null);
+    }, [current?.ID, current?.当前重数]);
     const effects = Array.isArray(current?.附带效果) ? current.附带效果 : [];
 
     return (
@@ -136,112 +163,187 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                 <p className="text-xs text-gray-300 mt-3 leading-relaxed">{current.描述}</p>
                             </div>
 
-                            <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-2">
-                                <div className="text-[10px] text-gray-500 tracking-[0.2em]">{文案.params}</div>
-                                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                                    <div title={获取功法数值悬浮说明('基础伤害', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.baseValue}: {current.基础伤害}</div>
-                                    <div title={获取功法数值悬浮说明('属性加成', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">属性加成: x{current.加成系数 || 0} ({current.加成属性 || '力量'})</div>
-                                    <div title={获取功法数值悬浮说明('灵力系数', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.energyFactor}: x{current.内力系数}</div>
-                                    <div title={获取功法数值悬浮说明('施展耗时', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.castTime}: {current.施展耗时}</div>
-                                    <div title={获取功法数值悬浮说明('冷却时间', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.cooldown}: {current.冷却时间}</div>
-                                    <div title={获取功法数值悬浮说明('消耗数值', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.cost}: {current.消耗数值}{current.消耗类型}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300 col-span-2">{文案.target}: {current.目标类型}({current.最大目标数})</div>
-                                </div>
-                                {(() => {
-                                    const equippedSlot = 查询功法已装配槽位(slots, current);
-                                    const detail = 计算功法数值明细(current, equippedSlot);
-                                    const allowedSlots = 判定功法适用槽位(current);
-                                    const canBreakthrough = current.当前熟练度 >= Math.max(current.升级经验 || 100, 1) && current.当前重数 < (current.最高重数 || 10);
-                                    return (
-                                        <div className="pt-2 space-y-2 border-t border-gray-800/80">
-                                            <div className="text-[11px] text-emerald-300 font-mono flex flex-wrap gap-2">
-                                                {detail.攻击力 > 0 && <span>攻击+{detail.攻击力}</span>}
-                                                {detail.防御力 > 0 && <span>防御+{detail.防御力}</span>}
-                                                {detail.身法 > 0 && <span>身法+{detail.身法}</span>}
-                                                {detail.气血上限 > 0 && <span>气血+{detail.气血上限}</span>}
-                                                {detail.灵力上限 > 0 && <span>灵力+{detail.灵力上限}</span>}
+                            {(() => {
+                                const equippedSlot = 查询功法已装配槽位(slots, current);
+                                const detail = 计算功法数值明细(current, equippedSlot);
+                                const allowedSlots = 判定功法适用槽位(current);
+                                const maxLv = Math.max(1, current.最高重数 || 10);
+                                const canBreakthrough = current.当前熟练度 >= Math.max(current.升级经验 || 100, 1) && current.当前重数 < maxLv;
+                                const roadmap = 构建功法全层级路线图(current, equippedSlot);
+                                const activeStage = roadmap.find((s) => s.level === (inspectedStageLevel ?? current.当前重数))
+                                    || roadmap[Math.min(roadmap.length - 1, Math.max(0, (current.当前重数 || 1) - 1))]
+                                    || roadmap[0];
+                                const maxStage = roadmap[roadmap.length - 1];
+                                const paramView = 构建功法法门参数视图(current, character, equippedSlot);
+
+                                return (
+                                    <>
+                                        {/* 分段式全层级经验条 + 满级紫阶神通 */}
+                                        <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-2.5">
+                                            <div className="flex justify-between items-center text-[11px] text-gray-400">
+                                                <span className="font-bold text-wuxia-gold">{文案.progress} · 第{current.当前重数}/{maxLv}{文案.unit}</span>
+                                                <span className="font-mono text-gray-300">{current.当前熟练度} / {current.升级经验}</span>
                                             </div>
-                                            {character && onUpdateCharacter && (
-                                                <div className="flex flex-wrap gap-2">
-                                                    {equippedSlot ? (
+                                            <div className="flex w-full items-stretch gap-1" role="group" aria-label="全层级修行火候分段条">
+                                                {roadmap.map((seg) => {
+                                                    const isInspected = activeStage?.level === seg.level;
+                                                    return (
                                                         <button
+                                                            key={`mseg-${seg.level}`}
                                                             type="button"
-                                                            onClick={() => {
-                                                                const nextSlots = 卸下功法槽位(slots, current);
-                                                                const msg = `已从「${equippedSlot}」卸下「${current.名称}」。`;
-                                                                setActionFeedback(msg);
-                                                                onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
-                                                            }}
-                                                            className="rounded border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] text-amber-200"
+                                                            onClick={() => setInspectedStageLevel(seg.level)}
+                                                            style={{ width: `${seg.widthPercent}%` }}
+                                                            className={`flex flex-col justify-between rounded border px-1 py-1 text-left min-w-[26px] ${
+                                                                seg.isMaxStage
+                                                                    ? isInspected
+                                                                        ? 'border-purple-400 bg-purple-950/50'
+                                                                        : 'border-purple-500/45 bg-purple-950/25'
+                                                                    : isInspected
+                                                                        ? 'border-wuxia-gold bg-wuxia-gold/15'
+                                                                        : seg.status === 'completed'
+                                                                            ? 'border-wuxia-gold/40 bg-wuxia-gold/10'
+                                                                            : 'border-gray-800 bg-black/50'
+                                                            }`}
                                                         >
-                                                            卸下（{equippedSlot}）
+                                                            <span className={`text-[9px] font-mono font-bold truncate ${seg.isMaxStage ? 'text-purple-300' : 'text-wuxia-gold'}`}>
+                                                                {seg.level}{seg.isMaxStage ? '极' : ''}
+                                                            </span>
+                                                            <div className="mt-1 h-1.5 w-full rounded-full bg-gray-900 overflow-hidden">
+                                                                <div
+                                                                    className={`h-full ${seg.isMaxStage ? 'bg-purple-500' : 'bg-wuxia-gold'}`}
+                                                                    style={{ width: `${seg.fillPercent}%` }}
+                                                                />
+                                                            </div>
                                                         </button>
-                                                    ) : (
-                                                        allowedSlots.map((slotName) => (
+                                                    );
+                                                })}
+                                            </div>
+                                            {activeStage && (
+                                                <div className={`rounded-lg border p-2.5 text-[11px] space-y-1 ${
+                                                    activeStage.isMaxStage ? 'border-purple-500/45 bg-purple-950/25 text-purple-100' : 'border-gray-800 bg-black/45 text-gray-300'
+                                                }`}>
+                                                    <div className="flex flex-wrap justify-between gap-1">
+                                                        <span className="font-bold">第 {activeStage.level} {文案.unit}（满熟练 {activeStage.expRequired}）</span>
+                                                        <span className="font-mono text-emerald-300">{activeStage.gainsSummary}</span>
+                                                    </div>
+                                                    <div className="text-gray-400">{activeStage.stageDesc}</div>
+                                                </div>
+                                            )}
+                                            {maxStage?.purpleSpecialBonus && (
+                                                <div className="rounded-lg border border-purple-500/40 bg-purple-950/25 p-2.5 text-[11px] text-purple-200">
+                                                    ★ 第 {maxStage.level} {文案.unit}圆满 · {maxStage.purpleSpecialTitle}：{maxStage.purpleSpecialBonus}
+                                                </div>
+                                            )}
+
+                                            <div className="pt-1 space-y-2 border-t border-gray-800/80">
+                                                <div className="text-[11px] text-emerald-300 font-mono flex flex-wrap gap-2">
+                                                    {detail.攻击力 > 0 && <span>攻击+{detail.攻击力}</span>}
+                                                    {detail.防御力 > 0 && <span>防御+{detail.防御力}</span>}
+                                                    {detail.身法 > 0 && <span>身法+{detail.身法}</span>}
+                                                    {detail.气血上限 > 0 && <span>气血+{detail.气血上限}</span>}
+                                                    {detail.灵力上限 > 0 && <span>灵力+{detail.灵力上限}</span>}
+                                                </div>
+                                                {character && onUpdateCharacter && (
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {equippedSlot ? (
                                                             <button
-                                                                key={slotName}
                                                                 type="button"
                                                                 onClick={() => {
-                                                                    const res = 装配功法到槽位(safeSkills, slots, current, slotName);
-                                                                    setActionFeedback(res.message);
-                                                                    onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                    const nextSlots = 卸下功法槽位(slots, current);
+                                                                    const msg = `已从「${equippedSlot}」卸下「${current.名称}」。`;
+                                                                    setActionFeedback(msg);
+                                                                    onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
                                                                 }}
-                                                                className="rounded border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-[11px] text-emerald-200"
+                                                                className="rounded border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] text-amber-200"
                                                             >
-                                                                装配{slotName}
+                                                                卸下（{equippedSlot}）
                                                             </button>
-                                                        ))
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            const res = 研习功法一步(character, current.ID || current.名称);
-                                                            setActionFeedback(res.message);
-                                                            if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
-                                                        }}
-                                                        className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-2.5 py-1 text-[11px] text-wuxia-gold"
-                                                    >
-                                                        研习（-10精力）
-                                                    </button>
-                                                    {canBreakthrough && (
+                                                        ) : (
+                                                            allowedSlots.map((slotName) => (
+                                                                <button
+                                                                    key={slotName}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const res = 装配功法到槽位(safeSkills, slots, current, slotName);
+                                                                        setActionFeedback(res.message);
+                                                                        onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                    }}
+                                                                    className="rounded border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-[11px] text-emerald-200"
+                                                                >
+                                                                    装配{slotName}
+                                                                </button>
+                                                            ))
+                                                        )}
                                                         <button
                                                             type="button"
                                                             onClick={() => {
-                                                                const res = 突破功法重数(character, current.ID || current.名称);
+                                                                const res = 研习功法一步(character, current.ID || current.名称);
                                                                 setActionFeedback(res.message);
                                                                 if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
                                                             }}
-                                                            className="rounded border border-purple-400/50 bg-purple-950/60 px-2.5 py-1 text-[11px] text-purple-200"
+                                                            className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-2.5 py-1 text-[11px] text-wuxia-gold"
                                                         >
-                                                            突破第 {current.当前重数 + 1} 层
+                                                            研习（-10精力）
                                                         </button>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {actionFeedback && <div className="text-[11px] text-wuxia-cyan">{actionFeedback}</div>}
-                                        </div>
-                                    );
-                                })()}
-                            </div>
+                                                        {canBreakthrough && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const res = 突破功法重数(character, current.ID || current.名称);
+                                                                    setActionFeedback(res.message);
+                                                                    if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                                }}
+                                                                className="rounded border border-purple-400/50 bg-purple-950/60 px-2.5 py-1 text-[11px] text-purple-200"
+                                                            >
+                                                                突破第 {current.当前重数 + 1} 层
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                {actionFeedback && <div className="text-[11px] text-wuxia-cyan">{actionFeedback}</div>}
+                                            </div>
 
-                            <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
-                                <div className="flex justify-between text-[10px] text-gray-500 mb-1">
-                                    <span>{文案.progress}</span>
-                                    <span className="font-mono text-gray-300">{current.当前熟练度}/{current.升级经验}</span>
-                                </div>
-                                <div className="h-2 bg-gray-900 border border-gray-800 rounded-full overflow-hidden">
-                                    <div
-                                        className="h-full bg-wuxia-gold"
-                                        style={{ width: `${Math.min((current.当前熟练度 / Math.max(current.升级经验, 1)) * 100, 100)}%` }}
-                                    />
-                                </div>
-                                <div className="grid grid-cols-1 gap-2 mt-3 text-[11px]">
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.breakthrough}: {current.突破条件 || '无'}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.limit}: {current.境界限制 || '无'}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.direction}: {current.大成方向 || '暂无'}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.maxed}: {current.圆满效果 || '暂无'}</div>
-                                </div>
-                            </div>
+                                            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                                                <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.limit}: {current.境界限制}</div>
+                                                <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.breakthrough}: {current.突破条件 || '勤修参悟'}</div>
+                                            </div>
+                                        </div>
+
+                                        {/* 差异化法门参数与最终结果 */}
+                                        <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-2.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-[10px] text-gray-500 tracking-[0.2em]">{文案.params}</span>
+                                                <span className="text-[10px] text-wuxia-gold">{paramView.archetypeBadge}</span>
+                                            </div>
+                                            <div className="grid grid-cols-3 gap-2 text-[11px]">
+                                                {paramView.cards.map((c, idx) => (
+                                                    <div key={`mc-${idx}`} title={c.tooltip} className="border border-gray-800 rounded p-2 text-center">
+                                                        <div className="text-[10px] text-gray-500">{c.label}</div>
+                                                        <div className="font-mono font-bold text-wuxia-gold text-sm mt-0.5">{c.value}</div>
+                                                        <div className="text-[9px] text-gray-400 mt-0.5 truncate">{c.sub}</div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                                {paramView.cadenceItems.map((ci, idx) => (
+                                                    <span key={`mci-${idx}`} title={ci.tooltip} className="border border-gray-800 rounded px-2 py-1 text-gray-300">
+                                                        {ci.label}: {ci.value}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                            <div className="rounded-lg border border-wuxia-gold/35 bg-wuxia-gold/10 p-2.5 text-[11px] space-y-1">
+                                                <div className="font-bold text-wuxia-gold">◆ {paramView.finalResultLabel}</div>
+                                                <div className="flex flex-wrap gap-1.5 font-mono text-wuxia-gold">
+                                                    {paramView.finalResultBadges.map((b, idx) => (
+                                                        <span key={`mfr-${idx}`} className="rounded bg-black/50 px-1.5 py-0.5 border border-wuxia-gold/30">{b}</span>
+                                                    ))}
+                                                </div>
+                                                <div className="text-[10px] text-gray-300">{paramView.finalFormulaNote}</div>
+                                            </div>
+                                        </div>
+                                    </>
+                                );
+                            })()}
 
                             {effects.length > 0 && (
                                 <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
