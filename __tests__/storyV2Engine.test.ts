@@ -43,6 +43,30 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
     } as any, { gameConfig: { ...默认游戏设置, ...gameConfig }, openingConfig: {}, worldConfig: { worldName: '九州' },
         apiConfig: { id: 'main', model: 'test' } } as any, playerInput, { stream: false, minBodyLength });
 
+    it.each(['工坊', '文件导入'])('%s的相同预设在 2.0 普通回合保留文风并过滤旧十选项', async source => {
+        const preset = {
+            prompts: [
+                { identifier: 'style', role: 'system', content: '船期写得简洁明了。' },
+                { identifier: 'legacy_options', role: 'system', content: '必须生成完整10条旅行相册备选结局。' }
+            ],
+            prompt_order: [{ character_id: 100001, order: [
+                { identifier: 'style', enabled: true }, { identifier: 'legacy_options', enabled: true }
+            ] }]
+        };
+        const local = source === '文件导入';
+        const id = local ? 'local-journal' : 'workshop:journal';
+        const entry = { id, 名称: '渡口札记', 预设: preset, 角色ID: 100001, 导入时间: 1 };
+        const request = vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<正文>【旁白】船夫打开船期簿。</正文><短期记忆>玩家询问船期。</短期记忆>'
+        );
+        await renderTurn({ 启用行动选项: false, 启用酒馆预设模式: true, 当前酒馆预设ID: id, 酒馆预设: preset,
+            酒馆预设列表: local ? [entry] : [], 酒馆预设角色ID: 100001 }, 0, '询问两个船夫今天的船期。');
+        const messages = request.mock.calls[0][1].map(message => message.content).join('\n');
+        expect(messages).toContain('船期写得简洁明了。');
+        expect(messages).not.toContain('必须生成完整10条旅行相册备选结局。');
+        expect(preset.prompt_order[0].order[1].enabled).toBe(true);
+    });
+
     it('门派研习时只登记模型确认习得的典籍', async () => {
         const request = vi.mocked(chatClient.请求模型文本);
         const opening = '<正文>【旁白】你习得了引泉诀。</正文><短期记忆>习得引泉诀。</短期记忆>';
