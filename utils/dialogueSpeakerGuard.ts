@@ -35,6 +35,13 @@ const 是否像中文姓名 = (value: string): boolean => (
     && (姓名含已知中文姓氏(value) || 额外常见姓氏.has(value[0]))
 );
 
+// 从未标注的自然叙事中推断主语，需要姓名、称谓或已登记角色作依据。
+export const 是否可推断人物主语 = (name: string, declaredNames?: Set<string>): boolean => (
+    (declaredNames?.has(name) || 是否像中文姓名(name) || 是否像临场角色称谓(name) || /^阿[\u4e00-\u9fff]{1,2}$/u.test(name))
+    && !是否疑似叙事说话人提取候选(name, { declaredNames })
+    && 是否可信角色发送者(name, { declaredNames })
+);
+
 const 是否可接受未知中文角色名 = (value: string): boolean => {
     if (!/^[\u4e00-\u9fa5]{2,6}$/u.test(value)) return false;
     if (四字非复姓名词正则.test(value)) return false;

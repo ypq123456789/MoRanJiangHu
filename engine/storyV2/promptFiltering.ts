@@ -104,6 +104,9 @@ export const 净化2_0酒馆预设 = (gameConfig: 游戏设置结构): 游戏设
         });
     }
 
+    // 普通回合会再次从本地预设列表读取当前项；与当前运行副本保持一致。
+    const localEntry = cloned.酒馆预设列表?.find(entry => entry.id === cloned.当前酒馆预设ID);
+    if (localEntry) localEntry.预设 = targetPreset;
     return cloned;
 };
 
