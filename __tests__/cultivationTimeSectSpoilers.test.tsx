@@ -7,6 +7,7 @@ import { ActSolution, WorldTiers } from '../components/features/World/WorldSpoil
 import {
     规范化功法装配,
     装配功法到槽位,
+    卸下功法槽位,
     计算功法数值明细,
     计算角色战斗面板属性,
     研习功法一步,
@@ -110,6 +111,11 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         const reEquip = 装配功法到槽位([innerArt, outerArt], slots, innerArt, '辅修心法');
         expect(reEquip.ok).toBe(true);
         expect(reEquip.slots.辅修心法).toContain('art_1');
+
+        const emptied = 卸下功法槽位(卸下功法槽位(slots, innerArt), outerArt);
+        const keptEmpty = 规范化功法装配([innerArt, outerArt], emptied);
+        expect(keptEmpty.主修心法).toBeNull();
+        expect(keptEmpty.外功招式).toEqual([]);
     });
 
     it('藏经阁典籍无脱戏模板文案，且门派月俸非通胀化', () => {

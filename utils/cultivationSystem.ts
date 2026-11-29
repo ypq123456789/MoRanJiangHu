@@ -148,9 +148,13 @@ export const 规范化功法装配 = (arts: 功法结构[], raw?: Partial<功法
         身法遁法: pickValid(raw?.身法遁法)
     };
 
-    // 若尚未显式配置槽位（新开局或旧存档），按现有功法自动装配首轮可用槽位
+    // 仅对缺少槽位配置的旧存档/新开局执行首次自动装配；玩家显式卸空时保留全空状态
+    const hasExplicitSlotObject = Boolean(
+        raw && typeof raw === 'object'
+        && ('主修心法' in raw || '辅修心法' in raw || '外功招式' in raw || '身法遁法' in raw)
+    );
     const hasAnyEquipped = Boolean(next.主修心法 || next.身法遁法 || next.辅修心法.length || next.外功招式.length);
-    if (!hasAnyEquipped && list.length > 0) {
+    if (!hasExplicitSlotObject && !hasAnyEquipped && list.length > 0) {
         for (const art of list) {
             const key = 取功法唯一键(art);
             if (!key || seen.has(key)) continue;
