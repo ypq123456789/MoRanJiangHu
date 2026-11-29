@@ -543,11 +543,23 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
         await expect(page.getByText(/九州疆域辽阔/).first()).toBeVisible();
         await expect(page.getByText('云州下城码头', { exact: false })).toHaveCount(0);
         await expect(page.getByText('在围追堵截中查明账簿下落并稳住同路人')).toHaveCount(0);
-        await page.getByRole('button', { name: '揭示第 1 幕破局方向' }).click();
-        await expect(page.getByText('在围追堵截中查明账簿下落并稳住同路人')).toBeVisible();
-        await page.getByRole('button', { name: '揭示天地空间阶梯' }).click();
-        await expect(page.getByText('云州下城码头', { exact: false }).first()).toBeVisible();
+        const actSpoilerBtn = page.getByRole('button', { name: '长按查看第 1 幕破局方向' });
+        await actSpoilerBtn.scrollIntoViewIfNeeded();
+        const actBox = await actSpoilerBtn.boundingBox();
+        await page.mouse.move(actBox.x + actBox.width / 2, actBox.y + actBox.height / 2);
+        await page.mouse.down();
+        await expect(page.getByText('在围追堵截中查明账簿下落并稳住同路人')).toBeVisible({ timeout: 3000 });
+        await page.mouse.up();
+        await expect(page.getByText('在围追堵截中查明账簿下落并稳住同路人')).toHaveCount(0);
+
+        const tierSpoilerBtn = page.getByRole('button', { name: '长按查看天地空间阶梯' });
+        await tierSpoilerBtn.scrollIntoViewIfNeeded();
+        const tierBox = await tierSpoilerBtn.boundingBox();
+        await page.mouse.move(tierBox.x + tierBox.width / 2, tierBox.y + tierBox.height / 2);
+        await page.mouse.down();
+        await expect(page.getByText('云州下城码头', { exact: false }).first()).toBeVisible({ timeout: 3000 });
         await page.screenshot({ path: testInfo.outputPath('worldview-day.png'), animations: 'disabled' });
+        await page.mouse.up();
         await page.getByRole('button', { name: '关闭世界' }).click();
 
         await page.getByRole('button', { name: '地图', exact: true }).click();
@@ -675,8 +687,13 @@ test.describe('MoRanJiangHu 2.0 E2E (dist/)', () => {
         await page.getByRole('button', { name: '总纲', exact: true }).click();
         await expect(page.getByText(/九州疆域辽阔/).first()).toBeVisible();
         await expect(page.getByText('云州下城码头', { exact: false })).toHaveCount(0);
-        await page.getByRole('button', { name: '揭示天地空间阶梯' }).click();
-        await expect(page.getByText('云州下城码头', { exact: false }).first()).toBeVisible();
+        const mobileTierBtn = page.getByRole('button', { name: '长按查看天地空间阶梯' });
+        await mobileTierBtn.scrollIntoViewIfNeeded();
+        const mobileTierBox = await mobileTierBtn.boundingBox();
+        await page.mouse.move(mobileTierBox.x + mobileTierBox.width / 2, mobileTierBox.y + mobileTierBox.height / 2);
+        await page.mouse.down();
+        await expect(page.getByText('云州下城码头', { exact: false }).first()).toBeVisible({ timeout: 3000 });
+        await page.mouse.up();
         await page.getByRole('button', { name: '关闭世界' }).click();
         await page.getByRole('button', { name: '地图', exact: true }).click({ timeout: 8000 });
         await expect(page.locator('[data-people-node="DT-032"]')).toContainText('林秋水');

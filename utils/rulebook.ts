@@ -1,6 +1,7 @@
 import type { 战斗状态结构, 角色数据结构 } from '../types';
 import type { 游戏物品, 物品词条 } from '../models/item';
 import { 规范化消耗品使用效果 } from './itemEffects';
+import { 计算角色战斗面板属性 } from './cultivationSystem';
 
 export interface 规则说明 {
     名称: string;
@@ -245,10 +246,11 @@ export const 生成战斗可视化数据 = (
     const maxHp = hpParts.reduce((sum, part) => sum + Math.max(0, 读数(character?.[`${part}最大血量`])), 0);
     const staminaRatio = Math.max(0, Math.min(1, 读数(character?.当前精力) / Math.max(1, 读数(character?.最大精力, 1))));
     const realm = Math.max(1, 读数(character?.境界层级, 1));
+    const 战斗面板 = 计算角色战斗面板属性(character);
     const player = {
-        攻势: Math.round(读数(character?.力量) * 2 + 读数(character?.敏捷) * 0.8 + realm * 8 + equip.攻势),
-        守势: Math.round(读数(character?.体质) * 1.4 + 读数(character?.根骨) * 1.2 + realm * 4 + equip.守势),
-        身法: Math.round(读数(character?.敏捷) * 1.5 + staminaRatio * 20 + equip.身法),
+        攻势: Math.round(战斗面板.拆解.基础攻击 + 战斗面板.拆解.境界攻击 + 战斗面板.拆解.功法攻击 + equip.攻势),
+        守势: Math.round(战斗面板.拆解.基础防御 + 战斗面板.拆解.境界防御 + 战斗面板.拆解.功法防御 + equip.守势),
+        身法: Math.round(战斗面板.身法 + staminaRatio * 20 + equip.身法),
         续航: Math.round((Math.max(0, currentHp) / Math.max(1, maxHp)) * 50 + staminaRatio * 50),
         装备攻势: Math.round(equip.攻势),
         装备守势: Math.round(equip.守势),

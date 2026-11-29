@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { 获取队列阶段重新生成动作 } from '../../../utils/queueStageActions';
 import { formatGenerationErrorForDisplay } from '../../../utils/generationErrorDisplay';
 import { 门派研习标记 } from '../../../utils/sectLibrary';
+import { 检测移动目的地冲突 } from '../../../utils/travelConflict';
 
 type QuickRestartMode = 'world_only' | 'opening_only' | 'all';
 
@@ -266,6 +267,7 @@ const InputArea: React.FC<Props> = ({
     stageStreamMode = {}
 }) => {
     const [content, setContent] = useState('');
+    const [travelConflictError, setTravelConflictError] = useState('');
     const [isStreaming, setIsStreaming] = useState(isStreamingDefault);
     const [lastSentContent, setLastSentContent] = useState('');
     const appliedDraftToken = useRef<number | null>(null);
@@ -527,6 +529,12 @@ const InputArea: React.FC<Props> = ({
     const handleSend = async () => {
         if (!content.trim()) return;
         if (loading || isPreparing) return;
+        const travelConflict = 检测移动目的地冲突(content);
+        if (travelConflict.hasConflict) {
+            setTravelConflictError(`检测到多个互相冲突的移动目的地（${travelConflict.destinations.join(' 与 ')}），请仅保留一个目标后再发送。`);
+            return;
+        }
+        setTravelConflictError('');
         setSendingContent(content);
         let restoreDraft = true;
         setErrorModal(prev => ({ ...prev, open: false }));
@@ -1667,6 +1675,11 @@ const InputArea: React.FC<Props> = ({
                     )}
                 </div>
 
+                {travelConflictError && (
+                    <div role="alert" className="mb-2 rounded border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs text-amber-200">
+                        {travelConflictError}
+                    </div>
+                )}
                 <div className={`action-input min-w-0 flex items-center overflow-hidden rounded-lg border border-gray-700/50 bg-black/40 shadow-inner md:px-4 ${busy ? 'opacity-50' : 'focus-within:border-wuxia-gold/50'}`}>
                     <textarea
                         ref={textareaRef}

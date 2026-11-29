@@ -3,6 +3,17 @@ import { OpeningConfig, 角色数据结构, NPC结构 } from '../../../types';
 import { 获取题材界面文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
 import { 获取图片展示地址, 获取图片资源文本地址 } from '../../../utils/imageAssets';
 import { IconHeart, IconSwords, IconUsers, IconYinYang } from '../../ui/Icons';
+import { 计算角色战斗面板属性 } from '../../../utils/cultivationSystem';
+
+const 属性悬浮说明: Record<string, string> = {
+    力: '力量：决定物理攻击力与近战招式威力',
+    敏: '敏捷：决定身法先手、闪避率与外功命中',
+    体: '体质：决定基础防御力、各部位气血上限与抗击打能力',
+    根: '根骨：决定灵力/内力上限、护体防御与打坐调息恢复效率',
+    悟: '悟性：决定研习功法熟练度获取速度与境界突破成功率',
+    福: '福源：影响奇遇触发、秘宝品质与暴击判定',
+    境层: '当前境界层级：每提升 1 层，直接提高攻击、防御与身法基础'
+};
 
 interface Props {
     character: 角色数据结构;
@@ -175,16 +186,19 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
         const hp = 读取资源展示(character, 资源文案.气血当前字段, 资源文案.气血最大字段, { allowBodyParts: true });
         const sp = 读取资源展示(character, 资源文案.精力当前字段, 资源文案.精力最大字段);
         const qi = 读取资源展示(character, 资源文案.能量当前字段, 资源文案.能量最大字段);
-        const 基础属性 = [
-            ['力', 读取数值((character as any).力量)],
-            ['敏', 读取数值((character as any).敏捷)],
-            ['体', 读取数值((character as any).体质)],
-            ['根', 读取数值((character as any).根骨)],
-            ['悟', 读取数值((character as any).悟性)],
-            ['福', 读取数值((character as any).福源)],
-            ['境层', 读取数值((character as any).境界层级, 1)],
-            ['攻', 读取数值((character as any).攻击力)],
-            ['防', 读取数值((character as any).防御力)]
+        const 面板 = 计算角色战斗面板属性(character);
+        const 攻说明 = `攻击力 ${面板.攻击力}（基础 ${面板.拆解.基础攻击} + 境界 ${面板.拆解.境界攻击} + 功法 ${面板.拆解.功法攻击} + 装备 ${面板.拆解.装备攻击}）`;
+        const 防说明 = `防御力 ${面板.防御力}（基础 ${面板.拆解.基础防御} + 境界 ${面板.拆解.境界防御} + 功法 ${面板.拆解.功法防御} + 装备 ${面板.拆解.装备防御}）`;
+        const 基础属性: Array<[string, number, string]> = [
+            ['力', 读取数值((character as any).力量), 属性悬浮说明.力],
+            ['敏', 读取数值((character as any).敏捷), 属性悬浮说明.敏],
+            ['体', 读取数值((character as any).体质), 属性悬浮说明.体],
+            ['根', 读取数值((character as any).根骨), 属性悬浮说明.根],
+            ['悟', 读取数值((character as any).悟性), 属性悬浮说明.悟],
+            ['福', 读取数值((character as any).福源), 属性悬浮说明.福],
+            ['境层', 读取数值((character as any).境界层级, 1), 属性悬浮说明.境层],
+            ['攻', 面板.攻击力, 攻说明],
+            ['防', 面板.防御力, 防说明]
         ];
         const hpPct = Math.max(0, Math.min(100, (hp.current / hp.max) * 100));
         const spPct = Math.max(0, Math.min(100, (sp.current / sp.max) * 100));
@@ -236,8 +250,8 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 <div className="text-sm font-bold tracking-widest text-wuxia-gold/80">{界面文案.标题.基础属性}</div>
                             </div>
                             <div className="grid grid-cols-3 gap-3">
-                                {基础属性.map(([label, value]) => (
-                                    <div key={label} className="flex flex-col items-center justify-center rounded-xl border border-wuxia-gold/10 bg-black/50 p-3">
+                                {基础属性.map(([label, value, tip]) => (
+                                    <div key={label} title={tip} className="flex flex-col items-center justify-center rounded-xl border border-wuxia-gold/10 bg-black/50 p-3 cursor-help">
                                         <span className="mb-1 text-xs tracking-widest text-wuxia-gold/50">{label}</span>
                                         <span className="font-mono text-xl font-bold text-gray-100">{value}</span>
                                     </div>
@@ -296,16 +310,21 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
         const spPct = Math.max(0, Math.min(100, (safeSpCur / safeSpMax) * 100));
         const qiPct = Math.max(0, Math.min(100, (safeQiCur / safeQiMax) * 100));
         const lastUpdate = 读取队员最后更新时间(npc);
-        const 基础属性 = [
-            ['力', 读取数值((npc as any).力量)],
-            ['敏', 读取数值((npc as any).敏捷)],
-            ['体', 读取数值((npc as any).体质)],
-            ['根', 读取数值((npc as any).根骨)],
-            ['悟', 读取数值((npc as any).悟性)],
-            ['福', 读取数值((npc as any).福源)],
-            ['境层', 读取数值((npc as any).境界层级, 1)],
-            ['攻', 读取数值(npc.攻击力)],
-            ['防', 读取数值(npc.防御力)]
+        const 面板 = 计算角色战斗面板属性(npc);
+        const 攻击力 = Math.max(面板.攻击力, 读取数值(npc.攻击力));
+        const 防御力 = Math.max(面板.防御力, 读取数值(npc.防御力));
+        const 攻说明 = `攻击力 ${攻击力}（基础 ${面板.拆解.基础攻击} + 境界 ${面板.拆解.境界攻击} + 功法 ${面板.拆解.功法攻击} + 装备 ${面板.拆解.装备攻击}）`;
+        const 防说明 = `防御力 ${防御力}（基础 ${面板.拆解.基础防御} + 境界 ${面板.拆解.境界防御} + 功法 ${面板.拆解.功法防御} + 装备 ${面板.拆解.装备防御}）`;
+        const 基础属性: Array<[string, number, string]> = [
+            ['力', 读取数值((npc as any).力量), 属性悬浮说明.力],
+            ['敏', 读取数值((npc as any).敏捷), 属性悬浮说明.敏],
+            ['体', 读取数值((npc as any).体质), 属性悬浮说明.体],
+            ['根', 读取数值((npc as any).根骨), 属性悬浮说明.根],
+            ['悟', 读取数值((npc as any).悟性), 属性悬浮说明.悟],
+            ['福', 读取数值((npc as any).福源), 属性悬浮说明.福],
+            ['境层', 读取数值((npc as any).境界层级, 1), 属性悬浮说明.境层],
+            ['攻', 攻击力, 攻说明],
+            ['防', 防御力, 防说明]
         ];
         
         const isFemale = npc.性别 === '女';
@@ -377,8 +396,8 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 <div className="text-sm text-wuxia-gold/80 font-serif tracking-widest font-bold">{界面文案.标题.基础属性}</div>
                             </div>
                             <div className="grid grid-cols-3 gap-3">
-                                {基础属性.map(([label, value]) => (
-                                    <div key={label} className="bg-black/50 border border-wuxia-gold/10 rounded-xl p-3 flex flex-col items-center justify-center hover:border-wuxia-gold/30 transition-colors">
+                                {基础属性.map(([label, value, tip]) => (
+                                    <div key={label} title={tip} className="bg-black/50 border border-wuxia-gold/10 rounded-xl p-3 flex flex-col items-center justify-center hover:border-wuxia-gold/30 transition-colors cursor-help">
                                         <span className="text-xs text-wuxia-gold/50 font-serif tracking-widest mb-1">{label}</span>
                                         <span className="text-xl font-mono font-bold text-gray-100">{value}</span>
                                     </div>

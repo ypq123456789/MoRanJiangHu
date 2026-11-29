@@ -13,6 +13,7 @@ interface Props extends 同门资料来源 {
     onLearnBook?: (book: any) => void;
     onClaimMonthlyStipend?: () => void;
     onExchange?: (goodId: string, price: number) => void;
+    onGoToSect?: () => void;
     sectLocation?: 门派所在状态;
     learnedBookIds?: string[];
     env?: 环境信息结构;
@@ -229,7 +230,7 @@ const 估算月俸数量 = (sectData: 详细门派结构): number => {
     return Math.max(0, base + contributionBonus + scaleBonus);
 };
 
-const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers }) => {
+const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, onGoToSect, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers }) => {
     const [activeTab, setActiveTab] = useState<Tab>('hall');
     const 文案 = useMemo(() => 获取组织显示文案(sectData), [sectData]);
     const 显示职位 = (rank?: string) => 文案.rankMap[String(rank || '').trim()] || rank || '无';
@@ -362,17 +363,26 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
                                     <div className="mt-3 rounded border border-emerald-400/20 bg-emerald-950/15 p-2 text-[10px] leading-5 text-emerald-100">
                                         {文案.stipend}：基础 {sectData.月俸规则.基础俸禄}，贡献系数 {sectData.月俸规则.贡献系数}，规模系数 {sectData.月俸规则.规模系数}。
                                         <div className="mt-1 text-emerald-200">{文案.nextStipend}：{计算下次月俸领取时间(sectData, env)}</div>
+                                        {sectLocation !== '门内' && onGoToSect && (
+                                            <button
+                                                type="button"
+                                                onClick={onGoToSect}
+                                                className="mt-2 w-full rounded border border-wuxia-gold/50 bg-wuxia-gold/15 px-3 py-1.5 text-[11px] font-bold text-wuxia-gold"
+                                            >
+                                                前往门派（{sectData.名称}）
+                                            </button>
+                                        )}
                                         <button
                                             type="button"
-                                            disabled={!月俸可领取 || !onClaimMonthlyStipend}
+                                            disabled={!月俸可领取 || sectLocation !== '门内' || !onClaimMonthlyStipend}
                                             onClick={onClaimMonthlyStipend}
                                             className={`mt-2 w-full rounded px-3 py-2 text-[11px] font-bold ${
-                                                月俸可领取 && onClaimMonthlyStipend
+                                                月俸可领取 && sectLocation === '门内' && onClaimMonthlyStipend
                                                     ? 'border border-emerald-300/60 bg-emerald-400/15 text-emerald-100'
                                                     : 'cursor-not-allowed border border-gray-700 bg-black/30 text-gray-500'
                                             }`}
                                         >
-                                            {月俸可领取 ? `${文案.claimStipend} ${月俸数量}` : 文案.claimedStipend}
+                                            {!月俸可领取 ? 文案.claimedStipend : sectLocation !== '门内' ? '需在门内领取' : `${文案.claimStipend} ${月俸数量}`}
                                         </button>
                                     </div>
                                 )}

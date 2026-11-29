@@ -120,7 +120,7 @@ const 按种子取项 = <T,>(items: T[], seed: number, offset = 0): T => (
 );
 
 const 含幕后生成占位文本 = (value: any): boolean => (
-    typeof value === 'string' && /待\s*AI|AI\s*生成|请由AI|开局模板|不得沿用固定|待AI生成|待AI评定|待AI评估/u.test(value)
+    typeof value === 'string' && /待\s*AI|AI\s*生成|请由AI|开局模板|不得沿用固定|不再沿用固定青云模板|按品质保持一致|后续由变量生成继续补档|待AI生成|待AI评定|待AI评估/u.test(value)
 );
 
 const 门派职位贡献门槛: Record<string, number> = {
@@ -956,7 +956,7 @@ const 创建默认藏经阁列表 = (sectName = '本门', openingConfig?: Openin
                 名称: '精神力扫描',
                 类型: '精神能力',
                 品阶: '基础',
-                简介: `${sectName}用于感知附近生命反应、敌意波动和异常剧情节点的入门精神力能力，适合新人先建立任务警戒。`,
+                简介: `${sectName}用于感知附近生命反应、敌意波动与异样气息的入门精神力法门，适合新人先建立周边警戒。`,
                 要求职位: '新人',
                 要求累计贡献: 0
             },
@@ -965,7 +965,7 @@ const 创建默认藏经阁列表 = (sectName = '本门', openingConfig?: Openin
                 名称: '念动力牵引',
                 类型: '超能力',
                 品阶: '进阶',
-                简介: `${sectName}以精神负荷牵引轻型物体、干扰敌方动作或在恐怖片场景中触发远程机关的基础超能力。`,
+                简介: `${sectName}以精神负荷牵引轻型物体、干扰敌方动作或在险境之中隔空触发远程机关的基础法门。`,
                 要求职位: '正式队员',
                 要求累计贡献: 120
             },
@@ -1040,7 +1040,7 @@ const 创建默认藏经阁列表 = (sectName = '本门', openingConfig?: Openin
             名称: `${prefix}入门${martialStyle}`,
             类型: martialStyle.includes('步') || martialStyle.includes('身') ? '身法' : '功法',
             品阶: '凡品',
-            简介: `${sectName}给新进弟子打基础的入门典籍，招路贴合本门传承，不再沿用固定青云模板。`,
+            简介: `${sectName}传授新进弟子的入门典籍，招路承自本门一脉，重在固本培元、夯实根基。`,
             要求职位: '杂役弟子',
             要求累计贡献: 0
         },
@@ -1702,9 +1702,9 @@ const 推导门派规模数据 = (source: any, displayName: string) => {
         战力分布: rawDistribution,
         财富评级: wealth,
         月俸规则: {
-            基础俸禄: 取数字(stipend?.基础俸禄, level.includes('一流') ? 900 : level.includes('二流') ? 500 : level.includes('三流') ? 260 : 120),
-            贡献系数: 取数字(stipend?.贡献系数, 0.08),
-            规模系数: 取数字(stipend?.规模系数, total >= 500 ? 1.6 : total >= 120 ? 1.25 : total >= 30 ? 1 : 0.75),
+            基础俸禄: 取数字(stipend?.基础俸禄, level.includes('一流') ? 36 : level.includes('二流') ? 26 : level.includes('三流') ? 18 : 12),
+            贡献系数: 取数字(stipend?.贡献系数, 0.02),
+            规模系数: 取数字(stipend?.规模系数, total >= 500 ? 0.06 : total >= 120 ? 0.04 : 0.02),
             发放说明: 取文本(stipend?.发放说明, isApocalypse
                 ? `${displayName}按贡献、岗位、风险和库存情况分配口粮、药品、弹药、燃油或通行资源。`
                 : isInfinite

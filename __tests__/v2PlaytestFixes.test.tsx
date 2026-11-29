@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { clearDiagnosticLogs, getDiagnosticLogs, recordDiagnosticLog } from '../services/diagnosticLog';
 import { 构建地点树, 提取世界基底初始落点 } from '../utils/locationTree';
 import { 合并世界基底到开场状态, 创建开场空白角色 } from '../hooks/useGame/storyState';
@@ -372,20 +372,33 @@ describe('V2 试玩反馈综合修复验证', () => {
         const desktopTab = desktop.getByText('世界总纲');
         fireEvent.click(desktopTab);
         const 验证按需揭示剧透 = () => {
+            vi.useFakeTimers();
             expect(screen.getByText(/驿站失窃案牵出灵兽地窖秘密/)).toBeTruthy();
             expect(screen.queryByText(/查明兽药去向/)).toBeNull();
             expect(screen.queryByText(/底层散修坊镇/)).toBeNull();
             expect(screen.queryByText(/一阶兽药与回春驿/)).toBeNull();
-            fireEvent.click(screen.getByRole('button', { name: '揭示第 1 幕破局方向' }));
+            const actBtn = screen.getByRole('button', { name: '长按查看第 1 幕破局方向' });
+            fireEvent.mouseDown(actBtn);
+            act(() => {
+                vi.advanceTimersByTime(400);
+            });
             expect(screen.getByText(/查明兽药去向/)).toBeTruthy();
             expect(screen.queryByText(/盘缠与保命符/)).toBeNull();
-            fireEvent.click(screen.getByRole('button', { name: '揭示天地空间阶梯' }));
+            fireEvent.mouseUp(actBtn);
+            expect(screen.queryByText(/查明兽药去向/)).toBeNull();
+
+            const tierBtn = screen.getByRole('button', { name: '长按查看天地空间阶梯' });
+            fireEvent.mouseDown(tierBtn);
+            act(() => {
+                vi.advanceTimersByTime(400);
+            });
             expect(screen.getByText(/底层散修坊镇/)).toBeTruthy();
             expect(screen.getByText(/盘缠与保命符/)).toBeTruthy();
             expect(screen.getByText(/一阶兽药与回春驿/)).toBeTruthy();
-            fireEvent.click(screen.getByRole('button', { name: '收起第 1 幕破局方向' }));
-            expect(screen.queryByText(/查明兽药去向/)).toBeNull();
+            fireEvent.mouseUp(tierBtn);
+            expect(screen.queryByText(/底层散修坊镇/)).toBeNull();
             expect(screen.queryByText(/FUTURE_PATH/)).toBeNull();
+            vi.useRealTimers();
         };
         验证按需揭示剧透();
         expect(desktop.getByText(/九洲分五域/)).toBeTruthy();
