@@ -28,7 +28,8 @@ import { 检测移动目的地冲突 } from '../utils/travelConflict';
 import { 创建开局门派状态 } from '../hooks/useGame/storyState';
 import { 构建初始伙伴NPC } from '../utils/openingCompanion';
 import { 渲染含档案引用文本 } from '../components/features/Chat/MessageRenderers';
-import { 推断物品默认类型与描述, 规范化角色物品容器映射, 设置默认技艺运行时配置 } from '../hooks/useGame/stateTransforms';
+import { 推断物品默认类型与描述, 规范化角色物品容器映射, 设置默认技艺运行时配置, 收口功法类型 } from '../hooks/useGame/stateTransforms';
+import MobileKungfuModal from '../components/features/Kungfu/MobileKungfuModal';
 
 describe('时间格式、防剧透、功法数值与门派防冲突综合测试', () => {
     it('任务大限与标题时间口径一致，并提供24小时制悬浮说明', () => {
@@ -334,6 +335,35 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(screen.queryByRole('button', { name: '青云' })).toBeNull();
     });
 
+    it('《X》没解析到实体时整段按原文输出，不再把 X 的子串链到别的实体', () => {
+        const onOpenMap = vi.fn();
+        // 地图只有「青溪」；正文显式写了《青溪镇》，不能变成一个指向「青溪」的按钮
+        const nodes = [{ ID: 'loc_qingxi', 名称: '青溪', 层级: '小地点', 描述: '一条穿城的溪。' }] as any[];
+        const { container } = render(
+            <div>{渲染含档案引用文本('你到了《青溪镇》歇脚。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap)}</div>
+        );
+        expect(container.textContent).toBe('你到了《青溪镇》歇脚。');
+        expect(screen.queryByRole('button', { name: /青溪/ })).toBeNull();
+        // 同一段里独立出现的「青溪」仍然正常链接
+        render(
+            <div>{渲染含档案引用文本('过了《青溪镇》，你沿青溪走。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap)}</div>
+        );
+        expect(screen.getAllByRole('button', { name: '青溪' })).toHaveLength(1);
+    });
+
+    it('地点与势力跨类型同名时，《名称》不生成链接，而不是永远打开舆图', () => {
+        const onOpenMap = vi.fn();
+        const onOpenFaction = vi.fn();
+        // 宗门「青云剑宗」同时也是它的驻地节点名
+        const nodes = [{ ID: 'DT-001', 名称: '青云剑宗', 层级: '区地点', 描述: '宗门驻地。' }] as any[];
+        const factions = [{ ID: 'fac_qingyun', 名称: '青云剑宗', 类型: '宗门', 描述: '宗门本体。' }] as any[];
+        const { container } = render(
+            <div>{渲染含档案引用文本('《青云剑宗》的弟子来了。', [], undefined, undefined, undefined, undefined, nodes, onOpenMap, factions, onOpenFaction)}</div>
+        );
+        expect(container.textContent).toBe('《青云剑宗》的弟子来了。');
+        expect(screen.queryByRole('button', { name: /青云剑宗/ })).toBeNull();
+    });
+
     it('来源、境界、消耗类型都没给线索的功法：默认境界表跟随当前题材（仙侠→炼气期，武侠→三流境界）', () => {
         const bareArt = { ID: 'kf_bare', 名称: '基础吐纳功', 类型: '内功', 品质: '凡品' };
         设置默认技艺运行时配置('仙侠');
@@ -348,6 +378,35 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         // 显式给出的有效境界限制不被题材默认值覆盖
         const explicit = 规范化角色物品容器映射({ 功法列表: [{ ...bareArt, 境界限制: '金丹期' }] } as any, {} as any) as any;
         expect(explicit.功法列表[0].境界限制).toBe('金丹期');
+    });
+
+    it('功法面板与存档规范化同一口径：题材专属能力类型（魔法 / 医疗）原样保留，不被武学纠正改成外功', () => {
+        // 西幻存档里的「魔法」
+        设置默认技艺运行时配置('西方奇幻');
+        try {
+            expect(收口功法类型('火球术', '魔法')).toBe('魔法');
+            const stored = 规范化角色物品容器映射({ 功法列表: [{ ID: 'kf_fire', 名称: '火球术', 类型: '魔法', 品质: '凡品' }] } as any, {} as any) as any;
+            expect(stored.功法列表[0].类型).toBe('魔法');
+            // 桌面与手机面板渲染时也必须保留类别：筛选标签与「能力类别 · 魔法」不能变成「外功」
+            //（槽位名仍是武学口径的「外功招式」槽：攻击型题材能力沿用该槽位装配，不在本次改动范围）
+            const { container, unmount } = render(
+                <KungfuModal skills={stored.功法列表} character={{ 姓名: '法师', 功法列表: stored.功法列表, 功法装配: { 主修心法: null, 辅修心法: [], 外功招式: [], 身法遁法: null } } as any} topicMode="西方奇幻" onClose={() => {}} />
+            );
+            expect(container.textContent).toContain('能力类别 · 魔法');
+            expect(screen.getAllByText('魔法').length).toBeGreaterThanOrEqual(1);
+            expect(container.textContent).not.toMatch(/能力类别 · 外功/);
+            unmount();
+            const mobile = render(
+                <MobileKungfuModal skills={stored.功法列表} character={{ 姓名: '法师', 功法列表: stored.功法列表, 功法装配: { 主修心法: null, 辅修心法: [], 外功招式: [], 身法遁法: null } } as any} topicMode="西方奇幻" onClose={() => {}} />
+            );
+            expect(mobile.container.textContent).toContain('魔法');
+            expect(mobile.container.textContent).not.toMatch(/能力类别 · 外功/);
+        } finally {
+            设置默认技艺运行时配置('武侠');
+        }
+        // 武侠题材下「魔法」不在列表里，仍按武学规则纠正
+        expect(收口功法类型('火球术', '魔法')).toBe('外功');
+        expect(收口功法类型('基础吐纳功', '')).toBe('内功');
     });
 
     it('回放诊断包真实对话与存档物品：尖括号物品、纯文本地点与势力均可悬浮点击，且清洗剧情获取/剧情物品', () => {

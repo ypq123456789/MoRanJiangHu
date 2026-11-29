@@ -742,11 +742,21 @@ export const 渲染含档案引用文本 = (
             || (open === '<' && close === '>');
         const item = isPaired ? 查找正文引用物品(rawName, inventoryItems) : null;
         const trait = item ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
+        // 地点与势力跨类型同名时无法判断指哪个：都不链接（正文写法没有区分手段，宁可不出按钮）
         const location = (item || trait) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
-        const faction = (item || trait || location) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
-        if (!item && !trait && !location && !faction) continue;
+        const crossKindConflict = Boolean(location) && Boolean(isPaired && !item && !trait && 查找正文引用势力(rawName, factions));
+        const resolvedLocation = crossKindConflict ? null : location;
+        const faction = (item || trait || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
+        // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。
+        // 尖括号未命中仍原样跳过：那多半是泄漏的协议标签或 HTML，不是实体引用，交给上层的清洗处理。
+        const bookStyleReference = isPaired && (open === '《' || open === '【');
+        const unresolved = !item && !trait && !resolvedLocation && !faction;
+        if (unresolved && !(bookStyleReference || crossKindConflict)) continue;
         if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
-        if (item) {
+        if (unresolved) {
+            parts.push(full);
+        } else if (item) {
             parts.push(
                 <ItemReferenceButton
                     key={`item-ref-${match.index}-${rawName}`}
@@ -768,12 +778,12 @@ export const 渲染含档案引用文本 = (
                     isPlayer={isPlayerTrait}
                 />
             );
-        } else if (location) {
+        } else if (resolvedLocation) {
             parts.push(
                 <LocationReferenceButton
                     key={`loc-ref-${match.index}-${rawName}`}
                     name={rawName}
-                    location={location}
+                    location={resolvedLocation}
                     onOpenMapLocation={onOpenMapLocation}
                     showBrackets
                 />

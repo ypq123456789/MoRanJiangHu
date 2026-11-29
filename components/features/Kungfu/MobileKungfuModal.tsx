@@ -21,6 +21,7 @@ import {
     构建功法法门参数视图,
     构建功法全层级路线图
 } from '../../../utils/cultivationSystem';
+import { 取题材专属功法类型 } from '../../../hooks/useGame/stateTransforms';
 
 interface Props {
     skills: 功法结构[];
@@ -67,10 +68,12 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
         (Array.isArray(skills) ? skills : []).map((s) => {
             const inferXianxia = isXianxiaTopic
                 || /灵|仙|真宫|剑宗|引气|炼气|筑基|法诀|术法|神通|遁法/u.test(`${s.名称 || ''} ${s.来源 || ''} ${s.消耗类型 || ''} ${s.类型 || ''}`);
-            const rawCorrected = 纠正功法标准类型(s.名称, s.类型, inferXianxia);
-            const correctedType = inferXianxia
+            // 题材专属能力类型（西幻「魔法」、现代「医疗」等）原样保留，不能被武学纠正规则改成「外功」
+            const genreType = 取题材专属功法类型(s.类型, { 题材: topicMode as 题材模式类型 | undefined, runtimeProfile });
+            const rawCorrected = genreType ?? 纠正功法标准类型(s.名称, s.类型, inferXianxia);
+            const correctedType = genreType ?? (inferXianxia
                 ? (rawCorrected === '内功' ? '法诀' : rawCorrected === '轻功' ? '遁法' : rawCorrected)
-                : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected);
+                : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected));
             return {
                 ...s,
                 类型: correctedType,
@@ -78,7 +81,7 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                 境界限制: 规范化功法境界要求(s.境界限制, s.品质, inferXianxia)
             };
         })
-    ), [skills, isXianxiaTopic]);
+    ), [skills, isXianxiaTopic, topicMode, runtimeProfile]);
     const [selectedId, setSelectedId] = useState<string | null>(safeSkills.length > 0 ? safeSkills[0].ID : null);
     const [actionFeedback, setActionFeedback] = useState<string>('');
     const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);

@@ -24,6 +24,7 @@ import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
 import { 补齐自动丹药预设, 古风丹药预设名称集合, 生存补给预设名称集合 } from '../../utils/autoConsumables';
 import type { ModeRuntimeProfile, 题材模式类型, ExpandedCurrencySystem } from '../../models/system';
+import type { 功法类型 } from '../../models/kungfu';
 import { 获取展开货币系统 } from '../../utils/apiConfig';
 import { 获取境界配置, 规范化境界显示文本 as 规范化境界显示文本共享, 获取境界层级, 获取境界名称列表 } from '../../utils/realmConfig';
 import { 确保角色金钱BaseAmount, 规范化角色金钱, 题材货币字段别名, 底层总值转角色金钱, 计算角色货币底层总值 } from '../../utils/currencyDisplay';
@@ -1135,6 +1136,37 @@ const 功法品质预算: Record<string, {
 
 const 功法品质列表 = Object.keys(功法品质预算);
 const 功法类型列表 = (): string[] => 当前题材默认值().kungfuTypes;
+
+/**
+ * 题材专属能力类型（西幻「魔法」、现代「医疗」等）在当前题材列表里时原样返回，否则返回 undefined 交给武学纠正。
+ * 「被动」在所有题材列表里都有，但旧档也把它当所有功法的泛称（道基被动），不按专属类型放行，交给名称推断。
+ */
+export const 取题材专属功法类型 = (
+    rawType: unknown,
+    options?: { 题材?: 题材模式类型; runtimeProfile?: ModeRuntimeProfile | null }
+): 功法类型 | undefined => {
+    const rawTypeText = 规范化文本(rawType);
+    if (!rawTypeText || rawTypeText === '被动') return undefined;
+    const allowedTypes = options?.题材
+        ? 合并运行时覆写(题材组默认定制(options.题材), options.runtimeProfile ?? null).kungfuTypes
+        : 功法类型列表();
+    // 题材能力列表（西幻「魔法」等）本身就是运行时认可的功法类型，这里只是 TS 声明还停在武学十类
+    return allowedTypes.includes(rawTypeText) ? (rawTypeText as 功法类型) : undefined;
+};
+
+/**
+ * 功法类型的统一收口（存档规范化与两个功法面板必须同一口径，否则面板会把「魔法」显示成「外功」）：
+ * 题材专属类型原样保留；其余按武学规则纠正。面板有可见的题材 prop 时必须传入：它不一定等于全局题材。
+ */
+export const 收口功法类型 = (
+    name: string,
+    rawType: unknown,
+    options?: { 题材?: 题材模式类型; runtimeProfile?: ModeRuntimeProfile | null; 按仙侠纠正?: boolean }
+): string => {
+    const rawTypeText = 规范化文本(rawType);
+    return 取题材专属功法类型(rawTypeText, options)
+        ?? 纠正功法标准类型(规范化文本(name, '未命名功法'), rawTypeText || '被动', options?.按仙侠纠正);
+};
 const 功法消耗类型列表 = (): string[] => 当前题材默认值().resourceTypes;
 const 功法伤害类型列表 = ['物理', '内功', '真实', '混合'];
 const 功法目标类型列表 = ['单体', '全体', '扇形', '自身', '随机'];
@@ -1306,12 +1338,8 @@ const 标准化功法列表 = (raw: any): any[] => {
             const 名称 = 规范化文本(item?.名称, `未命名功法${index + 1}`) || `未命名功法${index + 1}`;
             const 品质 = 规范化功法枚举(item?.品质, 功法品质列表, '凡品');
             const rawTypeText = 规范化文本(item?.类型);
-            const allowedTypes = 功法类型列表();
-            // 当前题材允许的能力类型（西幻的「魔法」、现代的「医疗」等）原样保留；
-            // 只有不在题材列表里的值（空值、旧档的「被动/招式/功法」、误标类型）才按武学规则纠正。
-            const 类型: string = allowedTypes.includes(rawTypeText)
-                ? rawTypeText
-                : 纠正功法标准类型(名称, rawTypeText || '被动');
+            // 与功法面板同一口径（收口功法类型）：题材专属类型原样保留，「被动」等泛称按名称推断
+            const 类型: string = 收口功法类型(名称, rawTypeText);
             const budget = 功法品质预算[品质] || 功法品质预算.凡品;
             const passiveLike = 功法偏被动(类型);
             const 最高重数 = Math.max(1, 规范化整数(item?.最高重数, budget.最高重数), budget.最高重数);
