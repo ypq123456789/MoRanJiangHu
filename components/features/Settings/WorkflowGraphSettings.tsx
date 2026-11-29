@@ -527,20 +527,32 @@ const WorkflowGraphSettings: React.FC<{
     const mainModel = trim(mainApi?.model);
 
     // 换 API 时逐个阶段手改渠道 + 模型非常容易漏配，这里一次性对齐到当前主剧情。
-    const applyMainModelToStages = async () => {
+    const applyMainModelToStages = () => {
         if (!onSave) return;
         const result = 套用主剧情模型到生成阶段(form);
         if (!result.ok) {
             setFollowMessage({ ok: false, text: result.原因 || '套用失败。' });
             return;
         }
-        try {
-            await onSave(result.设置);
+        const applySuccess = () => {
             setForm(result.设置);
             setFollowMessage({
                 ok: true,
                 text: `已把 ${result.阶段.length} 个阶段改为「${result.渠道名称} · ${result.模型}」。以后更换主剧情模型或渠道时，这些阶段会一起更新。单独修改某个阶段的接口后，该阶段使用自己的设置。`
             });
+        };
+        try {
+            const maybePromise = onSave(result.设置);
+            if (maybePromise && typeof (maybePromise as Promise<void>).then === 'function') {
+                void (maybePromise as Promise<void>).then(applySuccess, (error: any) => {
+                    setFollowMessage({
+                        ok: false,
+                        text: `套用失败：未能保存到本地（${error?.message || '写入本地存储失败'}）。`
+                    });
+                });
+                return;
+            }
+            applySuccess();
         } catch (error: any) {
             setFollowMessage({
                 ok: false,

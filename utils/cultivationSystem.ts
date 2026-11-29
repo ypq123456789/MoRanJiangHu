@@ -368,10 +368,10 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
             : `第 ${masteryHalf} 层大成：攻击 +${Math.round(3 * qMult)}、暴击率 +${(2.5 * qMult).toFixed(1)}%`;
 
     const 圆满特效描述 = isInner
-        ? `气海归元（${maxLevel}层圆满）：灵力上限 +${Math.round(20 * qMult)}、防御 +${Math.round(3 * qMult)}、调息回复 +${Math.max(1, Math.round(1.5 * qMult))}/息`
+        ? `气海归元（${quality}·${maxLevel}层圆满）：灵力上限 +${Math.round(20 * qMult)}、防御 +${Math.round(3 * qMult)}、调息回复 +${Math.max(1, Math.round(1.5 * qMult))}/息`
         : isMove
-            ? `踏云无痕（${maxLevel}层圆满）：身法 +${Math.round(5 * qMult)}、闪避率 +${(3 * qMult).toFixed(1)}%`
-            : `招意圆融（${maxLevel}层圆满）：攻击 +${Math.round(5 * qMult)}、暴击率 +${(3.5 * qMult).toFixed(1)}%`;
+            ? `踏云无痕（${quality}·${maxLevel}层圆满）：身法 +${Math.round(5 * qMult)}、闪避率 +${(3 * qMult).toFixed(1)}%`
+            : `招意圆融（${quality}·${maxLevel}层圆满）：攻击 +${Math.round(5 * qMult)}、暴击率 +${(3.5 * qMult).toFixed(1)}%`;
 
     return {
         攻击力,
