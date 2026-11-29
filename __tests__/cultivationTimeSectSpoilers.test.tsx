@@ -544,5 +544,11 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         // 地图能定位时仍然 100% 采用地图树的真实六层路径
         const envOnMap = { 大地点: '太初灵界', 中地点: '东离州陆', 小地点: '青溪镇' } as any;
         expect(解析标准地点层级链(world, envOnMap).map((c) => c.name)).toEqual(['太初灵界', '东离州陆', '青溪镇']);
+
+        // 最深字段是复合路径、地图只收录了前缀时（具体地点「青溪镇/未收录房间」），不能算定位成功
+        const envCompositeTailMissing = { 大地点: '东离州陆', 中地点: '青溪镇', 小地点: '青溪镇', 具体地点: '青溪镇/未收录房间' } as any;
+        const compositeChain = 解析标准地点层级链(world, envCompositeTailMissing).map((c) => c.name);
+        expect(compositeChain).toContain('未收录房间');
+        expect(compositeChain).not.toEqual(['太初灵界', '东离州陆', '青溪镇']);
     });
 });

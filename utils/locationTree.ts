@@ -254,7 +254,11 @@ export const 构建地点树 = (
             const raw = 取文本(env[field]);
             if (!raw) continue;
             const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean);
+            // 复合路径必须整段走完：只有「最后一个路径段」也定位成功，才算地图收录了当前位置。
+            // 只匹配到前缀（如 具体地点「青溪镇/未收录房间」里的青溪镇）不算，否则顶栏会显示半截地图路径。
+            let 末段已定位 = false;
             for (const [index, name] of parts.entries()) {
+                const isLastPart = index === parts.length - 1;
                 const parent: 地点树节点 | null = currentNode;
                 const isDescendantOfParent = (n: 地点树节点) => {
                     if (!parent) return true;
@@ -277,7 +281,7 @@ export const 构建地点树 = (
                 }
                 if (local.length === 1) {
                     currentNode = local[0];
-                    if (field === deepestField) 当前位置已在地图定位 = true;
+                    if (isLastPart) 末段已定位 = true;
                 } else if (parent?.层级 === '区地点' && field === '具体地点') {
                     const cleanRoomName = strippedName || name;
                     if (local.length || index !== parts.length - 1 || /^(未知|无|不明|未指定|待定)$/u.test(cleanRoomName)) break;
@@ -290,9 +294,10 @@ export const 构建地点树 = (
                     parent.子节点.push(room);
                     节点映射.set(room.ID, room);
                     currentNode = 待补录房间 = room;
-                    当前位置已在地图定位 = true;
+                    末段已定位 = true;
                 }
             }
+            if (field === deepestField) 当前位置已在地图定位 = 末段已定位;
         }
     }
     // 仅在同场队友明确记录了同一房间且其余位置证据也在这条分支上时细化。
