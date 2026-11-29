@@ -268,6 +268,87 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect((await makeRequest()).directorBible.世界观表层摘要).toBe(`${world}\n【世界纪年】天启327年`);
     });
 
+    it('定向修补两轮后地图仍不足时自动整份重生成，而不是抛错让玩家手动重试', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        // 首稿只给 13 个节点：这是「规模不足」，定向修补把残缺骨架喂回去几乎救不回来
+        const tooShort = nodes.slice(0, 13);
+        const envelope = (map: unknown[], extraBible: Record<string, unknown> = {}) =>
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify({ ...bible, ...extraBible })}</导演圣经>`;
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(envelope(tooShort))
+            .mockResolvedValueOnce(envelope(tooShort))
+            .mockResolvedValueOnce(envelope(tooShort))
+            .mockResolvedValueOnce(envelope(nodes));
+        const regenerateEvents: Array<[number, string[]]> = [];
+        const result = await 生成世界与导演圣经V2({
+            worldConfig: { worldName: '九州' }, charData: { 姓名: '渡客' } as any,
+            apiConfig: { model: 'fixture-model' } as any, openingConfig: {} as any, stream: false,
+            onRegenerate: (attempt, issues) => regenerateEvents.push([attempt, issues])
+        });
+        // 首稿 + 2 轮修补 + 1 轮整份重生成（新稿一次过，不再进修补）
+        expect(requests).toHaveBeenCalledTimes(4);
+        expect(regenerateEvents).toHaveLength(1);
+        expect(regenerateEvents[0][0]).toBe(1);
+        expect(regenerateEvents[0][1].join('')).toContain('地图层级仅 13 个');
+        // 重生成提示不残缺地图，只附上被驳回的原因
+        const regeneratePrompt = requests.mock.calls[3][1].at(-1)?.content || '';
+        expect(regeneratePrompt).toContain('上一版被驳回的原因');
+        expect(regeneratePrompt).toContain('地图层级仅 13 个');
+        expect(regeneratePrompt).not.toContain('待修地图');
+        expect(regeneratePrompt).toContain('请重新完整输出 <世界观>、<世界基底>、<导演圣经>');
+        expect(result.mapLayers).toHaveLength(24);
+        expect(JSON.parse(getDiagnosticLogs().find((entry) => entry.message === '2.0 开局世界观生成完成')?.detail || '{}').requestCount).toBe(4);
+    });
+
+    it('整份重生成的新稿更差时保留原稿，重生成次数不超上限', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const envelope = (map: unknown[], extraBible: Record<string, unknown> = {}) =>
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify({ ...bible, ...extraBible })}</导演圣经>`;
+        // 首稿地图 13 个（致命，定向修补救不回）；重生成稿返回同样的残缺稿 → 新稿不比原稿好，保留原稿并最终抛错
+        const tooShort = nodes.slice(0, 13);
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue(envelope(tooShort));
+        const regenerateEvents: number[] = [];
+        await expect(生成世界与导演圣经V2({
+            worldConfig: { worldName: '九州' }, charData: { 姓名: '渡客' } as any,
+            apiConfig: { model: 'fixture-model' } as any, openingConfig: {} as any, stream: false,
+            onRegenerate: (attempt) => regenerateEvents.push(attempt)
+        })).rejects.toThrow(/未通过完整性校验.*地图层级仅 13 个/);
+        // 首稿 + 2 修补 + 1 重生成 + 2 修补 = 6 次；上限 1 轮重生成，不会无限循环
+        expect(vi.mocked(chatClient.请求模型文本)).toHaveBeenCalledTimes(6);
+        expect(regenerateEvents).toEqual([1]);
+    });
+
+    it('跨势力账目只差 1 条时自动补「暗中制衡」凑数，不打回重写', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const sparse = bible.势力暗账.map((f, i) => ({ ...f, 跨势力账目: [{ 对方势力: '转运司' }, { 对方势力: '船行' }].slice(0, 1 + (i % 2)) }));
+        const requests = vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: sparse })}</导演圣经>`
+        );
+        const result = await makeRequest();
+        // 0 条的势力仍留给模型；1 条的自动补齐后合格，所以整份一次通过、没有修补轮
+        expect(requests).toHaveBeenCalledTimes(1);
+        for (const ledger of result.directorBible.势力暗账) {
+            expect(ledger.跨势力账目.length).toBeGreaterThanOrEqual(2);
+        }
+        // 夹具里偶数索引只有 1 条（转运司），奇数索引有 2 条（转运司、船行）
+        const patched = result.directorBible.势力暗账[0];
+        expect(patched.跨势力账目).toHaveLength(2);
+        expect(patched.跨势力账目[1]).toMatchObject({ 对方势力: '盐商1', 关系: '暗中制衡' });
+        expect(patched.跨势力账目[1].具体渊源.length).toBeGreaterThan(0);
+    });
+
+    it('跨势力账目一条都没有的势力仍触发修补轮，不凭空编关系网', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const empty = bible.势力暗账.map((f) => ({ ...f, 跨势力账目: [] }));
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: empty })}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify(bible));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        expect(requests.mock.calls[1][1].at(-1)?.content).toContain('跨势力账目不足 2 条');
+        expect(result.directorBible.势力暗账[0].跨势力账目).toHaveLength(2);
+    });
+
     it.each(['世界观', '世界基底', '导演圣经'])('仅补写未达标的%s，并保留第一轮已验收的内容', async (missingTag) => {
         const { world, nodes, bible, era } = worldFixture();
         const valid: Record<string, string> = { 世界观: world, 世界基底: JSON.stringify({ 世界纪年: era, 地图层级: nodes }), 导演圣经: JSON.stringify(bible) };

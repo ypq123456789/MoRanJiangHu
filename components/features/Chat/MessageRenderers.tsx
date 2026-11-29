@@ -1,4 +1,4 @@
-import React, { useMemo, useState, lazy, Suspense } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { JudgmentThoughtBlock, NPC结构, 视觉设置结构 } from '../../../types';
 import type { 地图层级结构, 势力结构 } from '../../../models/world';
@@ -392,6 +392,114 @@ const 查找正文引用角色特质 = (
     return null;
 };
 
+
+type EntityTooltipPlacement = 'top' | 'bottom';
+
+type EntityTooltipRect = { left: number; top: number; placement: EntityTooltipPlacement };
+
+const ENTITY_TOOLTIP_GAP = 8;
+const ENTITY_TOOLTIP_WIDTH = 256;
+const ENTITY_TOOLTIP_MARGIN = 8;
+
+/**
+ * 正文里的名词悬浮框不能再用「absolute 挂在按钮下方」的做法：
+ * 旁白/气泡容器带 overflow-hidden（配合圆角与毛玻璃），正文第一行的名词向上弹出时整块被裁掉，
+ * 只剩贴着名词的一小条。这里改为 portal 到 body + position: fixed，
+ * 按触发按钮的 getBoundingClientRect() 定位，不受任何祖先 overflow / transform / backdrop-filter 影响；
+ * 上方空间不足时自动翻到下方，左右按视口夹紧。
+ */
+const 计算悬浮框位置 = (
+    anchor: DOMRect,
+    tooltipSize: { width: number; height: number },
+    viewport: { width: number; height: number }
+): EntityTooltipRect => {
+    const anchorCenterX = anchor.left + anchor.width / 2;
+    const maxLeft = Math.max(ENTITY_TOOLTIP_MARGIN, viewport.width - tooltipSize.width - ENTITY_TOOLTIP_MARGIN);
+    const left = Math.min(Math.max(ENTITY_TOOLTIP_MARGIN, anchorCenterX - tooltipSize.width / 2), maxLeft);
+    const spaceAbove = anchor.top - ENTITY_TOOLTIP_MARGIN;
+    const spaceBelow = viewport.height - anchor.bottom - ENTITY_TOOLTIP_MARGIN;
+    const placement: EntityTooltipPlacement = spaceAbove >= tooltipSize.height || spaceAbove >= spaceBelow ? 'top' : 'bottom';
+    const top = placement === 'top'
+        ? Math.max(ENTITY_TOOLTIP_MARGIN, anchor.top - tooltipSize.height - ENTITY_TOOLTIP_GAP)
+        : Math.min(viewport.height - tooltipSize.height - ENTITY_TOOLTIP_MARGIN, anchor.bottom + ENTITY_TOOLTIP_GAP);
+    return { left, top, placement };
+};
+
+const EntityTooltip: React.FC<{
+    anchorRef: React.RefObject<HTMLElement | null>;
+    open: boolean;
+    tone: 'item' | 'trait' | 'location' | 'faction';
+    children: React.ReactNode;
+}> = ({ anchorRef, open, tone, children }) => {
+    const [rect, setRect] = useState<EntityTooltipRect | null>(null);
+    const tooltipRef = React.useRef<HTMLSpanElement | null>(null);
+
+    const update = useCallback(() => {
+        const anchor = anchorRef.current;
+        const tooltip = tooltipRef.current;
+        if (!anchor || !tooltip || !anchor.isConnected) return;
+        const anchorRect = anchor.getBoundingClientRect();
+        const tooltipSize = { width: tooltip.offsetWidth, height: tooltip.offsetHeight };
+        setRect(计算悬浮框位置(anchorRect, tooltipSize, { width: window.innerWidth, height: window.innerHeight }));
+    }, [anchorRef]);
+
+    useEffect(() => {
+        if (!open) {
+            setRect(null);
+            return;
+        }
+        update();
+        const onReposition = () => update();
+        window.addEventListener('resize', onReposition);
+        window.addEventListener('scroll', onReposition, true);
+        return () => {
+            window.removeEventListener('resize', onReposition);
+            window.removeEventListener('scroll', onReposition, true);
+        };
+    }, [open, update]);
+
+    useEffect(() => {
+        if (!open) return;
+        const frame = requestAnimationFrame(update);
+        return () => cancelAnimationFrame(frame);
+    }, [open, update]);
+
+    if (!open || typeof document === 'undefined') return null;
+
+    const toneClass = {
+        item: 'border-wuxia-gold/35 bg-[#11100d]/95 text-amber-50',
+        trait: 'border-violet-400/35 bg-[#111020]/95 text-violet-50',
+        location: 'border-emerald-400/35 bg-[#0e1714]/95 text-emerald-50',
+        faction: 'border-orange-400/35 bg-[#1a110b]/95 text-orange-50'
+    }[tone];
+
+    return createPortal(
+        <span
+            ref={tooltipRef}
+            data-entity-tooltip={tone}
+            className={`pointer-events-none fixed z-[9999] block rounded-lg border p-3 text-left text-xs leading-5 shadow-2xl backdrop-blur ${toneClass}`}
+            style={{
+                left: rect ? rect.left : anchorRef.current ? anchorRef.current.getBoundingClientRect().left : 0,
+                top: rect ? rect.top : 0,
+                width: ENTITY_TOOLTIP_WIDTH,
+                maxWidth: `min(${ENTITY_TOOLTIP_WIDTH}px, calc(100vw - ${ENTITY_TOOLTIP_MARGIN * 2}px))`,
+                visibility: rect ? 'visible' : 'hidden'
+            }}
+        >
+            {children}
+        </span>,
+        document.body
+    );
+};
+
+/** 引用按钮共用：hover / focus 打开，离开 / blur 关闭；触摸设备点击时切换。 */
+const useEntityTooltipOpen = () => {
+    const [open, setOpen] = useState(false);
+    const openNow = useCallback(() => setOpen(true), []);
+    const closeNow = useCallback(() => setOpen(false), []);
+    return { open, openNow, closeNow };
+};
+
 const ItemReferenceButton: React.FC<{
     name: string;
     item: any;
@@ -407,20 +515,26 @@ const ItemReferenceButton: React.FC<{
     const handleClick = () => {
         onOpenInventoryItem?.(itemRef);
     };
+    const anchorRef = React.useRef<HTMLButtonElement | null>(null);
+    const { open, openNow, closeNow } = useEntityTooltipOpen();
 
     return (
         <span className="group/item-ref relative inline-flex align-baseline">
             <button
+                ref={anchorRef}
                 type="button"
                 onClick={handleClick}
+                onMouseEnter={openNow}
+                onMouseLeave={closeNow}
+                onFocus={openNow}
+                onBlur={closeNow}
                 className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none shadow-sm transition ${styles.border} ${styles.bg} ${getRarityNameClass(quality)} hover:-translate-y-px hover:shadow-[0_0_12px_rgba(212,175,55,0.24)]`}
-                title={`打开背包查看 ${itemName}`}
             >
                 <span className="opacity-75">《</span>
                 <span className="truncate">{itemName}</span>
                 <span className="opacity-75">》</span>
             </button>
-            <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-wuxia-gold/35 bg-[#11100d]/95 p-3 text-left text-xs leading-5 text-amber-50 shadow-2xl backdrop-blur group-hover/item-ref:block group-focus-within/item-ref:block">
+            <EntityTooltip anchorRef={anchorRef} open={open} tone="item">
                 <span className="mb-2 flex items-center gap-3">
                     <span className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border ${styles.border} ${styles.bg}`}>
                         {iconUrl ? (
@@ -437,7 +551,7 @@ const ItemReferenceButton: React.FC<{
                     </span>
                 </span>
                 <span className="line-clamp-3 text-gray-200">{typeof item?.描述 === 'string' && item.描述.trim() ? item.描述.trim() : '暂无描述。'}</span>
-            </span>
+            </EntityTooltip>
         </span>
     );
 };
@@ -458,26 +572,32 @@ const CharacterTraitReferenceButton: React.FC<{
     const handleClick = () => {
         onOpenNpcDetail?.(npcRef);
     };
+    const anchorRef = React.useRef<HTMLButtonElement | null>(null);
+    const { open, openNow, closeNow } = useEntityTooltipOpen();
 
     return (
         <span className="group/trait-ref relative inline-flex align-baseline">
             <button
+                ref={anchorRef}
                 type="button"
                 onClick={handleClick}
+                onMouseEnter={openNow}
+                onMouseLeave={closeNow}
+                onFocus={openNow}
+                onBlur={closeNow}
                 className="inline-flex max-w-full items-center gap-1 rounded border border-violet-400/35 bg-violet-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-violet-100 shadow-sm transition hover:-translate-y-px hover:border-violet-300/70 hover:bg-violet-500/18 hover:shadow-[0_0_12px_rgba(167,139,250,0.24)]"
-                title={`打开 ${displayLabel} 的${label}档案`}
             >
                 <span className="opacity-75">《</span>
                 <span className="truncate">{entryName}</span>
                 <span className="opacity-75">》</span>
             </button>
-            <span className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-violet-400/35 bg-[#111020]/95 p-3 text-left text-xs leading-5 text-violet-50 shadow-2xl backdrop-blur group-hover/trait-ref:block group-focus-within/trait-ref:block">
+            <EntityTooltip anchorRef={anchorRef} open={open} tone="trait">
                 <span className="mb-2 block">
                     <span className="block truncate text-sm font-black text-violet-100">{entryName}</span>
                     <span className="mt-1 block text-[11px] text-gray-300">{npcName} · {label}</span>
                 </span>
                 <span className="block text-gray-200">{typeof entry?.效果 === 'string' && entry.效果.trim() ? entry.效果.trim() : (typeof entry?.描述 === 'string' && entry.描述.trim() ? entry.描述.trim() : '暂无效果描述。')}</span>
-            </span>
+            </EntityTooltip>
         </span>
     );
 };
@@ -490,7 +610,6 @@ const 地图层级中文标签: Record<string, string> = {
     区地点: '场所',
     子地点: '房间',
 };
-
 const 转义正则文本 = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const 查找正文引用地点 = (rawName: string, mapNodes?: 地图层级结构[]): 地图层级结构 | null => {
@@ -536,16 +655,22 @@ const LocationReferenceButton: React.FC<{
     const description = (typeof location?.描述 === 'string' && location.描述.trim())
         || (typeof location?.叙事核心 === 'string' && location.叙事核心.trim())
         || '暂无地点简介。';
+    const anchorRef = React.useRef<HTMLButtonElement | null>(null);
+    const { open, openNow, closeNow } = useEntityTooltipOpen();
 
     return (
         <span className="group/loc-ref relative inline-flex align-baseline">
             <button
+                ref={anchorRef}
                 type="button"
                 onClick={() => onOpenMapLocation?.(locationRef)}
+                onMouseEnter={openNow}
+                onMouseLeave={closeNow}
+                onFocus={openNow}
+                onBlur={closeNow}
                 className={showBrackets
                     ? 'inline-flex max-w-full items-center gap-1 rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-emerald-100 shadow-sm transition hover:-translate-y-px hover:border-emerald-300/70 hover:bg-emerald-500/18 hover:shadow-[0_0_12px_rgba(52,211,153,0.22)]'
                     : 'inline max-w-full rounded px-0.5 align-baseline font-semibold text-emerald-700 underline decoration-emerald-500/45 decoration-dashed underline-offset-4 transition hover:bg-emerald-500/12 hover:text-emerald-600'}
-                title={`点击在舆图中查看 ${locationName}`}
             >
                 {showBrackets ? (
                     <>
@@ -557,7 +682,7 @@ const LocationReferenceButton: React.FC<{
                     <span>{name}</span>
                 )}
             </button>
-            <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-emerald-400/35 bg-[#0e1714]/95 p-3 text-left text-xs leading-5 text-emerald-50 shadow-2xl backdrop-blur group-hover/loc-ref:block group-focus-within/loc-ref:block">
+            <EntityTooltip anchorRef={anchorRef} open={open} tone="location">
                 <span className="mb-1.5 block">
                     <span className="block truncate text-sm font-black text-emerald-100">{locationName}</span>
                     <span className="mt-1 block text-[11px] text-emerald-200/75">
@@ -565,7 +690,7 @@ const LocationReferenceButton: React.FC<{
                     </span>
                 </span>
                 <span className="line-clamp-3 block text-gray-200">{description}</span>
-            </span>
+            </EntityTooltip>
         </span>
     );
 };
@@ -584,16 +709,22 @@ const FactionReferenceButton: React.FC<{
     const description = (typeof faction?.描述 === 'string' && faction.描述.trim())
         || (typeof faction?.当前状态 === 'string' && faction.当前状态.trim())
         || '暂无势力简介。';
+    const anchorRef = React.useRef<HTMLButtonElement | null>(null);
+    const { open, openNow, closeNow } = useEntityTooltipOpen();
 
     return (
         <span className="group/faction-ref relative inline-flex align-baseline">
             <button
+                ref={anchorRef}
                 type="button"
                 onClick={() => onOpenFaction?.(factionRef)}
+                onMouseEnter={openNow}
+                onMouseLeave={closeNow}
+                onFocus={openNow}
+                onBlur={closeNow}
                 className={showBrackets
                     ? 'inline-flex max-w-full items-center gap-1 rounded border border-orange-400/35 bg-orange-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-orange-100 shadow-sm transition hover:-translate-y-px hover:border-orange-300/70 hover:bg-orange-500/18 hover:shadow-[0_0_12px_rgba(251,146,60,0.22)]'
                     : 'inline max-w-full rounded px-0.5 align-baseline font-semibold text-amber-700 underline decoration-amber-500/45 decoration-dashed underline-offset-4 transition hover:bg-orange-500/12 hover:text-amber-600'}
-                title={`点击在世界势力中查看 ${factionName}`}
             >
                 {showBrackets ? (
                     <>
@@ -605,7 +736,7 @@ const FactionReferenceButton: React.FC<{
                     <span>{name}</span>
                 )}
             </button>
-            <span className="pointer-events-none absolute left-1/2 bottom-[calc(100%+8px)] z-[9999] hidden w-64 max-w-[72vw] -translate-x-1/2 rounded-lg border border-orange-400/35 bg-[#1a110b]/95 p-3 text-left text-xs leading-5 text-orange-50 shadow-2xl backdrop-blur group-hover/faction-ref:block group-focus-within/faction-ref:block">
+            <EntityTooltip anchorRef={anchorRef} open={open} tone="faction">
                 <span className="mb-1.5 block">
                     <span className="block truncate text-sm font-black text-orange-100">{factionName}</span>
                     <span className="mt-1 block text-[11px] text-orange-200/75">
@@ -613,7 +744,7 @@ const FactionReferenceButton: React.FC<{
                     </span>
                 </span>
                 <span className="line-clamp-3 block text-gray-200">{description}</span>
-            </span>
+            </EntityTooltip>
         </span>
     );
 };
