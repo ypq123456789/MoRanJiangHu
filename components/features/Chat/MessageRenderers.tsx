@@ -497,11 +497,14 @@ const 查找正文引用地点 = (rawName: string, mapNodes?: 地图层级结构
     if (!Array.isArray(mapNodes) || mapNodes.length === 0) return null;
     const normalized = 规范化物品引用文本(rawName);
     if (!normalized) return null;
-    return mapNodes.find((node) => {
-        const id = typeof node?.ID === 'string' ? node.ID.trim() : '';
-        const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
-        return id === normalized || name === normalized;
-    }) || null;
+    const nodeID = (node: 地图层级结构) => (typeof node?.ID === 'string' ? node.ID.trim() : '');
+    const nodeName = (node: 地图层级结构) => (typeof node?.名称 === 'string' ? node.名称.trim() : '');
+    // 引用写的是节点 ID（DT-xxx）时精确命中
+    const byId = mapNodes.filter((node) => nodeID(node) === normalized);
+    if (byId.length > 0) return byId[0];
+    // 按名称查找只在唯一时成立：不同支系可能有同名房间，取第一个会跳到错误的支系
+    const byName = mapNodes.filter((node) => nodeName(node) === normalized);
+    return byName.length === 1 ? byName[0] : null;
 };
 
 const 查找正文引用势力 = (rawName: string, factions?: 势力结构[]): 势力结构 | null => {
@@ -632,9 +635,15 @@ export const 渲染含档案引用文本 = (
     > = [];
     const seenNames = new Set<string>();
     if (Array.isArray(mapNodes)) {
+        // 同名地点（例如两座建筑里各有一间「正堂」）无法从正文判断指哪一处，整体不做链接，避免跳到错误支系
+        const locationNameCount = new Map<string, number>();
         for (const node of mapNodes) {
             const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
-            if (name.length >= 2 && !seenNames.has(`loc:${name}`)) {
+            if (name) locationNameCount.set(name, (locationNameCount.get(name) || 0) + 1);
+        }
+        for (const node of mapNodes) {
+            const name = typeof node?.名称 === 'string' ? node.名称.trim() : '';
+            if (name.length >= 2 && locationNameCount.get(name) === 1 && !seenNames.has(`loc:${name}`)) {
                 seenNames.add(`loc:${name}`);
                 entityEntries.push({ kind: 'location', name, entity: node });
             }

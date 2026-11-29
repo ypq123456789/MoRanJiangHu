@@ -28,7 +28,7 @@ import { 检测移动目的地冲突 } from '../utils/travelConflict';
 import { 创建开局门派状态 } from '../hooks/useGame/storyState';
 import { 构建初始伙伴NPC } from '../utils/openingCompanion';
 import { 渲染含档案引用文本 } from '../components/features/Chat/MessageRenderers';
-import { 推断物品默认类型与描述 } from '../hooks/useGame/stateTransforms';
+import { 推断物品默认类型与描述, 规范化角色物品容器映射 } from '../hooks/useGame/stateTransforms';
 
 describe('时间格式、防剧透、功法数值与门派防冲突综合测试', () => {
     it('任务大限与标题时间口径一致，并提供24小时制悬浮说明', () => {
@@ -259,6 +259,31 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(onOpenFaction).toHaveBeenCalledWith('fac_xuezhangfang');
     });
 
+    it('不同支系存在同名地点时，正文里的地点引用不再按名称跳转（避免跳到错误支系）', () => {
+        const onOpenMap = vi.fn();
+        // 两座建筑里各有一间「正堂」：按名称取第一个会跳到错的建筑
+        const sameNameRooms = [
+            { ID: 'loc_yangjia', 名称: '杨家旧屋', 层级: '区地点', 描述: '杨家的老宅。' },
+            { ID: 'loc_yang_hall', 名称: '正堂', 层级: '子地点', 父级ID: 'loc_yangjia', 描述: '杨家旧屋的正堂。' },
+            { ID: 'loc_chenjia', 名称: '陈家老宅', 层级: '区地点', 描述: '陈家的祖屋。' },
+            { ID: 'loc_chen_hall', 名称: '正堂', 层级: '子地点', 父级ID: 'loc_chenjia', 描述: '陈家老宅的正堂。' }
+        ] as any[];
+        render(
+            <div>
+                {渲染含档案引用文本('你走进了正堂。', [], undefined, undefined, undefined, undefined, sameNameRooms, onOpenMap)}
+            </div>
+        );
+        expect(screen.queryByRole('button', { name: '正堂' })).toBeNull();
+        // 名称唯一的地点仍可跳转
+        render(
+            <div>
+                {渲染含档案引用文本('你走到了杨家旧屋。', [], undefined, undefined, undefined, undefined, sameNameRooms, onOpenMap)}
+            </div>
+        );
+        fireEvent.click(screen.getByRole('button', { name: '杨家旧屋' }));
+        expect(onOpenMap).toHaveBeenCalledWith('loc_yangjia');
+    });
+
     it('回放诊断包真实对话与存档物品：尖括号物品、纯文本地点与势力均可悬浮点击，且清洗剧情获取/剧情物品', () => {
         const onOpenInventory = vi.fn();
         const onOpenMap = vi.fn();
@@ -286,6 +311,10 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(推断物品默认类型与描述('玄铁重甲', '剧情物品').类型).toBe('防具');
         expect(推断物品默认类型与描述('白玉佩', '剧情物品').类型).toBe('饰品');
         expect(推断物品默认类型与描述('青钢剑', '装备').类型).toBe('装备');
+        // 规范化物品列表时类型缺失的物品也必须按名称推断，不能先被填成「杂物」堵死推断
+        const nameOnly = 规范化角色物品容器映射({ 物品列表: [{ 名称: '铁剑' }, { 名称: '疗伤药' }, { 名称: '青玉' }] } as any, {} as any);
+        const nameOnlyItems = (nameOnly as any).物品列表 || [];
+        expect(nameOnlyItems.map((it: any) => it.类型)).toEqual(['武器', '消耗品', '杂物']);
 
         const mapNodes = [
             { ID: 'loc_powaxiang', 名称: '破瓦巷', 层级: '区地点', 描述: '青溪镇西隅的旧巷，多为贫苦散修聚居。' },

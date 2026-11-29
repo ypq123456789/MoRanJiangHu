@@ -985,7 +985,8 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
         item.描述 = 描述;
     }
     if (item.待补装备引用 && item.描述 !== 装备简述(item.名称, item.类型)) delete item.待补装备引用;
-    const rawItemType = 取首个有效文本片段(item?.类型, '杂物');
+    // 类型缺失时先留空，交给 推断物品默认类型与描述 按名称推断（铁剑 → 武器）；直接填「杂物」会让名称推断永远不触发
+    const rawItemType = 取首个有效文本片段(item?.类型, '');
     const inferredDefaults = 推断物品默认类型与描述(item.名称, rawItemType, item.描述);
     item.类型 = inferredDefaults.类型;
     if (!item.描述 || item.描述 === '剧情获取') {
