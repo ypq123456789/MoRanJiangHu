@@ -171,7 +171,7 @@ const buildStage = (
 
 const WorkflowGraphSettings: React.FC<{
     settings: 接口设置结构;
-    onSave?: (settings: 接口设置结构) => void;
+    onSave?: (settings: 接口设置结构) => void | Promise<void>;
     onNavigate?: (tab: string) => void;
 }> = ({ settings, onSave, onNavigate }) => {
     const [form, setForm] = useState<接口设置结构>(() => 规范化接口设置(settings));
@@ -189,12 +189,21 @@ const WorkflowGraphSettings: React.FC<{
     const feature = normalized.功能模型占位;
     const mainApi = 获取主剧情接口配置(normalized);
 
-    const persistForm = (updater: (prev: 接口设置结构) => 接口设置结构) => {
-        setForm((prev) => {
-            const next = 规范化接口设置(updater(规范化接口设置(prev)));
-            onSave?.(next);
-            return next;
-        });
+    const persistForm = async (updater: (prev: 接口设置结构) => 接口设置结构) => {
+        const next = 规范化接口设置(updater(规范化接口设置(form)));
+        if (!onSave) {
+            setForm(next);
+            return;
+        }
+        try {
+            await onSave(next);
+            setForm(next);
+        } catch (error: any) {
+            setFollowMessage({
+                ok: false,
+                text: `保存失败：未能保存到本地（${error?.message || '写入本地存储失败'}）。`
+            });
+        }
     };
 
     const setStageMessage = (stageId: string, message: string) => {
@@ -518,19 +527,26 @@ const WorkflowGraphSettings: React.FC<{
     const mainModel = trim(mainApi?.model);
 
     // 换 API 时逐个阶段手改渠道 + 模型非常容易漏配，这里一次性对齐到当前主剧情。
-    const applyMainModelToStages = () => {
+    const applyMainModelToStages = async () => {
         if (!onSave) return;
         const result = 套用主剧情模型到生成阶段(form);
         if (!result.ok) {
             setFollowMessage({ ok: false, text: result.原因 || '套用失败。' });
             return;
         }
-        setForm(result.设置);
-        onSave(result.设置);
-        setFollowMessage({
-            ok: true,
-            text: `已把 ${result.阶段.length} 个阶段改为「${result.渠道名称} · ${result.模型}」：${result.阶段.join('、')}。只改了模型与渠道，阶段开关和独立接口地址已按主剧情重置。`
-        });
+        try {
+            await onSave(result.设置);
+            setForm(result.设置);
+            setFollowMessage({
+                ok: true,
+                text: `已把 ${result.阶段.length} 个阶段改为「${result.渠道名称} · ${result.模型}」。以后更换主剧情模型或渠道时，这些阶段会一起更新。单独修改某个阶段的接口后，该阶段使用自己的设置。`
+            });
+        } catch (error: any) {
+            setFollowMessage({
+                ok: false,
+                text: `套用失败：未能保存到本地（${error?.message || '写入本地存储失败'}）。`
+            });
+        }
     };
 
     const resolveStageApi = (stage: FlowStage): 当前可用接口结构 | null => {

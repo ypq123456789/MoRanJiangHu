@@ -97,6 +97,25 @@ describe('history turn variable retry', () => {
         ...overrides
     });
 
+    it('成功修正开局原文后只保留世界资料、正文和有效尾注，回滚快照中的旧 429 不再进档', async () => {
+        const snapshot = { ...createSnapshot(), 玩家输入: '', 回档前历史: [
+            { role: 'system', content: '[系统] 世界观提示词已写入' },
+            { role: 'system', content: '系统: 正在生成数据，请稍候...' },
+            { role: 'assistant', content: '【生成失败】HTTP 429' },
+            { role: 'system', content: '[开局生成失败] HTTP 429' }
+        ] };
+        const save = vi.fn();
+        const deps = createBaseDeps({ 获取最新快照: () => snapshot, performAutoSave: save,
+            历史记录: [
+                { role: 'assistant', content: 'Opening Parse Failed', rawJson: '原文' },
+                { role: 'system', content: '[开局生成失败] 缺少标签，可编辑原文' },
+                { role: 'system', content: '已导入世界书' }
+            ] });
+        await 创建历史回合工作流(deps as any).updateHistoryItem(0, '新正文');
+        expect(save.mock.lastCall?.[0].history.map((entry: any) => entry.content))
+            .toEqual(['[系统] 世界观提示词已写入', 'Structured Response', '已导入世界书']);
+    });
+
     const makeDirector = () => {
         const snapshot = createSnapshot() as any;
         snapshot.回档前历史 = [{ role: 'system' }, { role: 'assistant', structuredResponse: {} }, { role: 'system' }];
@@ -166,7 +185,9 @@ describe('history turn variable retry', () => {
     it('继续变量生成失败时不先回档清空正文，并向输入栏回传进度与错误', async () => {
         const events: string[] = [];
         const progress: Array<{ phase?: string; text?: string }> = [];
+        const snapshot = createSnapshot();
         const workflow = 创建历史回合工作流(createBaseDeps({
+            获取最新快照: () => snapshot,
             回档到快照: () => {
                 events.push('rollback');
             },
@@ -188,6 +209,85 @@ describe('history turn variable retry', () => {
         expect(events).toEqual(['background-variable']);
         expect(progress.some(item => item.phase === 'start')).toBe(true);
         expect(result).toContain('MiMo variable failed');
+    });
+
+    it('续跑重复点击只请求一次，回合切换后丢弃迟到的进度和失败', async () => {
+        let snapshot = createSnapshot();
+        let fail!: () => void;
+        const onProgress = vi.fn();
+        const run = vi.fn((params: any) => new Promise<void>((_resolve, reject) => {
+            fail = () => {
+                params.onProgress?.({ phase: 'done', text: '迟到的进度' });
+                reject(new Error('迟到的失败'));
+            };
+        }));
+        const deps = createBaseDeps({ 获取最新快照: () => snapshot, 后台执行变量生成: run });
+        const first = 创建历史回合工作流(deps as any).handleRetryLatestVariableGeneration({ onVariableGenerationProgress: onProgress });
+        const second = 创建历史回合工作流(deps as any).handleRetryLatestVariableGeneration();
+        expect(run).toHaveBeenCalledTimes(1);
+        snapshot = createSnapshot();
+        fail();
+        expect(await first).toBeNull();
+        expect(await second).toBeTruthy();
+        expect(onProgress.mock.calls.map(call => call[0].phase)).toEqual(['start']);
+    });
+
+    it('重试的进度使用当前变量渠道、本次起止时间，错误回调保留收到的原文', async () => {
+        const snapshot = createSnapshot();
+        const onProgress = vi.fn();
+        const deps = createBaseDeps({
+            获取最新快照: () => snapshot,
+            apiConfig: { activeConfigId: 'main', configs: [{ id: 'main', 名称: '独立供应商', baseUrl: 'https://example.test',
+                apiKey: 'test', model: '新模型' }] },
+            后台执行变量生成: async (params: any) => {
+                params.onProgress({ phase: 'start', rawText: '已返回部分' });
+                throw new Error('续跑失败');
+            }
+        });
+        const before = Date.now();
+        const error = await 创建历史回合工作流(deps as any).handleRetryLatestVariableGeneration({ onVariableGenerationProgress: onProgress });
+        expect(error).toBe('续跑失败');
+        const event = onProgress.mock.lastCall?.[0];
+        expect(event).toMatchObject({ phase: 'error', modelName: '新模型', channelName: '独立供应商', rawText: '已返回部分' });
+        expect(event.startedAt).toBeGreaterThanOrEqual(before);
+        expect(event.finishedAt).toBeGreaterThanOrEqual(event.startedAt);
+        expect(event.elapsedMs).toBe(event.finishedAt - event.startedAt);
+    });
+
+    it('开局续跑的队列由回合更新，离开输入框仍会完成，普通回合不写入开局队列', async () => {
+        const snapshot = createSnapshot();
+        const opening = vi.fn();
+        const background = async (params: any) => params.onProgress({ phase: 'done', text: '已完成', rawText: '完整回复' });
+        const deps = createBaseDeps({
+            历史记录: [{ role: 'assistant', structuredResponse: { logs: [], tavern_commands: [] } }],
+            获取最新快照: () => snapshot,
+            设置开局变量续跑进度: opening,
+            后台执行变量生成: background
+        });
+        snapshot.玩家输入 = '';
+        await 创建历史回合工作流(deps as any).handleRetryLatestVariableGeneration();
+        expect(opening.mock.calls.map(([progress]) => progress.phase)).toEqual(['start', 'done']);
+        opening.mockClear();
+        snapshot.玩家输入 = '继续探索';
+        await 创建历史回合工作流({ ...createBaseDeps(), 获取最新快照: () => snapshot,
+            设置开局变量续跑进度: opening, 后台执行变量生成: background } as any).handleRetryLatestVariableGeneration();
+        expect(opening).not.toHaveBeenCalled();
+    });
+
+    it('HTTP 错误把状态码交给界面，把服务商原始回复交给详情', async () => {
+        const snapshot = createSnapshot();
+        const rawText = '{"error":"per_day_limit_exceeded"}';
+        const error = Object.assign(new Error(`API Error: 429 - ${rawText}`), { status: 429, detail: rawText });
+        const progress = vi.fn();
+        const workflow = 创建历史回合工作流(createBaseDeps({
+            获取最新快照: () => snapshot, 提取原始报错详情: (err: any) => err.detail,
+            后台执行变量生成: async (params: any) => {
+                params.onProgress({ phase: 'error', text: error.message });
+                throw error;
+            }
+        }) as any);
+        expect(await workflow.handleRetryLatestVariableGeneration({ onVariableGenerationProgress: progress })).toContain('429');
+        expect(progress.mock.lastCall?.[0]).toMatchObject({ phase: 'error', rawText });
     });
 
     it('重ROLL先立即回档，并只异步清理当前快照关联的自动存档', async () => {

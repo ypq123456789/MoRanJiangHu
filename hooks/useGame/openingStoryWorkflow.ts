@@ -6,6 +6,7 @@ import * as textAIService from '../../services/ai/text';
 import * as dbService from '../../services/dbService';
 import { recordAiParseFailureDiagnostic } from '../../services/diagnosticContext';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
+import { formatGenerationErrorForDisplay } from '../../utils/generationErrorDisplay';
 import type {
     GameResponse,
     OpeningConfig,
@@ -84,6 +85,7 @@ import { 执行变量模型校准工作流 } from './variableModelWorkflow';
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './variableCalibrationMerge';
 import { 保护开局生成门派状态 } from './storyState';
 import { 修复开局伙伴社交列表 } from '../../utils/openingCompanion';
+import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import { 同步在场NPC当前位置 } from './responseCommandProcessor';
 import { 生成地图更新 } from './mapUpdateWorkflow';
@@ -325,7 +327,6 @@ type 开场剧情生成依赖 = {
         action: (attempt: number, lastError?: any) => Promise<T>;
     }) => Promise<T>;
     更新流式草稿为自动重试提示: (history: 聊天记录结构[], attempt: number, maxAttempts: number, reason: string) => 聊天记录结构[];
-    替换流式草稿为失败提示: (history: 聊天记录结构[], errorMessage: string) => 聊天记录结构[];
     提取解析失败原始信息: (error: any) => string;
     获取原始AI消息: (raw: string) => string;
     估算消息Token: (messages: Array<{ role?: string; content?: string; name?: string }>, model?: string) => number;
@@ -682,14 +683,14 @@ export const 执行开场剧情生成工作流 = async (
     } | undefined,
     deps: 开场剧情生成依赖
 ): Promise<void> => {
-    const initialHistory: 聊天记录结构[] = [
+    const pendingHistory: 聊天记录结构[] = [
         {
             role: 'system',
             content: '系统: 正在生成开场内容...',
             timestamp: Date.now()
         }
     ];
-    deps.设置历史记录(initialHistory);
+    deps.设置历史记录(pendingHistory);
     let openingStreamHeartbeat: ReturnType<typeof setInterval> | null = null;
     let openingDeltaReceived = false;
     let openingAnyDeltaReceived = false;
@@ -768,7 +769,7 @@ export const 执行开场剧情生成工作流 = async (
         const 请求开局阶段失败决策 = async (stageLabel: string, errorText: string): Promise<'retry' | 'skip'> => {
             const message = [
                 `${stageLabel}请求失败：`,
-                errorText || '未知错误',
+                formatGenerationErrorForDisplay(errorText || '未知错误'),
                 '',
                 '选择“重试”会重新执行当前阶段；选择“跳过”会继续后续阶段。'
             ].join('\n');
@@ -803,6 +804,7 @@ export const 执行开场剧情生成工作流 = async (
                             if (开局请求有效()) params.onAutoRetry?.(...args);
                         }
                     });
+                    检查开局请求();
                     return { completed: true, result };
                 } catch (error: any) {
                     检查开局请求();
@@ -898,7 +900,7 @@ export const 执行开场剧情生成工作流 = async (
             streamMarker = Date.now();
             if (useStreaming) {
                 deps.设置历史记录([
-                    ...initialHistory,
+                    ...pendingHistory,
                     {
                         role: 'assistant',
                         content: '',
@@ -1008,7 +1010,7 @@ export const 执行开场剧情生成工作流 = async (
                 responseDurationSec: deps.计算回复耗时秒(openingRequestStartedAt),
                 outputTokens: deps.估算AI输出Token(rawOpeningText, apiForOpening?.model)
             });
-            deps.设置历史记录([...initialHistory, buildV2OpeningAiMsg(initialGameTime)]);
+            deps.设置历史记录([buildV2OpeningAiMsg(initialGameTime)]);
             设置2_0开局主剧情进度({
                 phase: 'done',
                 text: '2.0 开局正文生成完成，正在执行文章优化与后台初始化阶段...',
@@ -1084,7 +1086,7 @@ export const 执行开场剧情生成工作流 = async (
                                 ? [...displayAiData.tavern_commands]
                                 : []
                         };
-                        deps.设置历史记录([...initialHistory, buildV2OpeningAiMsg(initialGameTime)]);
+                        deps.设置历史记录([buildV2OpeningAiMsg(initialGameTime)]);
                         设置开局文章优化进度({
                             phase: 'done',
                             text: `开局正文已优化（模型：${displayAiData.body_optimized_model || '未知'}）。`,
@@ -1499,7 +1501,7 @@ export const 执行开场剧情生成工作流 = async (
             deps.应用并同步记忆系统(finalMemory);
 
             const committedAiMsg = buildV2OpeningAiMsg(finalGameTime);
-            const committedHistory = [...initialHistory, committedAiMsg];
+            const committedHistory = [committedAiMsg];
             deps.设置历史记录(committedHistory);
             deps.记录变量生成上下文({
                 playerInput: '',
@@ -1609,7 +1611,7 @@ export const 执行开场剧情生成工作流 = async (
         }
         if (启用修炼体系 && 同人已启用 && !openingRealmValidation.ok) {
             deps.设置历史记录([
-                ...initialHistory,
+                ...pendingHistory,
                 {
                     role: 'assistant',
                     content: '【生成中】同人境界体系预生成...',
@@ -1624,6 +1626,7 @@ export const 执行开场剧情生成工作流 = async (
                 undefined,
                 '【开局用途】本次生成结果会先用于第0回合开局。请优先保证主角初始境界、开场出场 NPC、门派前辈、潜在敌手与第一幕冲突都能直接按原著体系落位，不要只写抽象高端设定。'
             );
+            检查开局请求();
             openingRealmValidation = 校验境界体系提示词完整性(generatedOpeningRealmPrompt);
             if (!openingRealmValidation.ok) {
                 throw new Error('同人开局前置失败：境界体系生成结果仍不完整，已阻止继续使用默认体系开局。');
@@ -1643,6 +1646,7 @@ export const 执行开场剧情生成工作流 = async (
                 }]);
                 console.error('开局前置持久化同人境界体系失败', error);
             });
+            检查开局请求();
         }
         const fandomPromptBundle = 构建同人运行时提示词包({
             openingConfig: options?.开局配置,
@@ -1692,11 +1696,12 @@ export const 执行开场剧情生成工作流 = async (
             }
         );
 
+        检查开局请求();
         streamMarker = Date.now();
         if (useStreaming) {
             const openingStreamWaitingStartedAt = Date.now();
             deps.设置历史记录([
-                ...initialHistory,
+                ...pendingHistory,
                 {
                     role: 'assistant',
                     content: '',
@@ -1706,7 +1711,7 @@ export const 执行开场剧情生成工作流 = async (
             ]);
             let pulse = 0;
             openingStreamHeartbeat = setInterval(() => {
-                if (openingDeltaReceived || openingAnyDeltaReceived) return;
+                if (!开局请求有效() || openingDeltaReceived || openingAnyDeltaReceived) return;
                 pulse = (pulse + 1) % 4;
                 const dots = '.'.repeat(pulse) || '.';
                 const waitingMs = Date.now() - openingStreamWaitingStartedAt;
@@ -2050,11 +2055,12 @@ export const 执行开场剧情生成工作流 = async (
         const aiResult = await deps.执行带自动重试的生成请求<textAIService.StoryResponseResult>({
             enabled: openingAutoRetryEnabled,
             onRetry: (attempt, maxAttempts, reason) => {
-                if (useStreaming && !openingAnyDeltaReceived) {
+                if (开局请求有效() && useStreaming && !openingAnyDeltaReceived) {
                     deps.设置历史记录(prev => deps.更新流式草稿为自动重试提示(prev, attempt, maxAttempts, reason));
                 }
             },
             action: async (attempt, lastError) => {
+                检查开局请求();
                 if (useStreaming && !openingAnyDeltaReceived) {
                     openingDeltaReceived = false;
                 }
@@ -2073,6 +2079,7 @@ export const 执行开场剧情生成工作流 = async (
                             ? {
                                 stream: true,
                                 onDelta: (_delta, accumulated) => {
+                                    if (!开局请求有效()) return;
                                     openingDeltaReceived = true;
                                     openingAnyDeltaReceived = true;
                                     if (openingStreamHeartbeat) {
@@ -2132,6 +2139,7 @@ export const 执行开场剧情生成工作流 = async (
                 return result;
             }
         });
+        检查开局请求();
         let aiData = aiResult.response;
         // 省次数模式：从这次请求的原始输出里拆出各阶段结果；缺分节时对应阶段自动降级回独立请求。
         const 开局省次数分节 = 开局省次数附加协议
@@ -2203,7 +2211,7 @@ export const 执行开场剧情生成工作流 = async (
                 tavern_commands: Array.isArray(responseForExecution.tavern_commands) ? [...responseForExecution.tavern_commands] : []
             };
             const draftTimestamp = Date.now();
-            deps.设置历史记录(prev => prev.map(item => {
+            deps.设置历史记录(prev => 清理开局临时历史(prev.map(item => {
                 if (
                     item.timestamp === streamMarker
                     && item.role === 'assistant'
@@ -2220,7 +2228,7 @@ export const 执行开场剧情生成工作流 = async (
                     };
                 }
                 return item;
-            }));
+            })));
         };
         渲染开场结构化正文草稿();
         const 立即并入开局变量状态 = (nextResponse: GameResponse) => {
@@ -2293,6 +2301,7 @@ export const 执行开场剧情生成工作流 = async (
                     minLength: openingGameConfig.字数要求,
                     prefetchedRawText: 开局省次数分节.polish,
                     onDelta: (_delta: string, accumulated: string) => {
+                        if (!开局请求有效()) return;
                         设置开局文章优化进度({
                             phase: 'start',
                             text: '正在流式优化开局正文...',
@@ -2435,7 +2444,7 @@ export const 执行开场剧情生成工作流 = async (
                             onStreamDelta: 开局变量计算非流式输出
                                 ? undefined
                                 : (_delta: string, accumulated: string) => {
-                                    if (controller.signal.aborted) return;
+                                    if (!开局请求有效()) return;
                                     设置开局变量生成进度({
                                         phase: 'start',
                                         text: '正在流式生成开局变量...',
@@ -2470,10 +2479,10 @@ export const 执行开场剧情生成工作流 = async (
                     ? openingVariableResult.commands
                     : [];
                 设置开局变量生成进度({
-                    phase: variableCommands.length > 0 ? 'done' : 'skipped',
+                    phase: 'done',
                     text: variableCommands.length > 0
                         ? '开局变量生成完成。'
-                        : '开局变量生成未产生更新。',
+                        : '开局变量生成完成，本次未产生额外变量命令。',
                     rawText: typeof openingVariableResult?.rawText === 'string' ? openingVariableResult.rawText : '',
                     commandTexts: 构建带索引命令文本(variableCommands, openingVariableStartIndex)
                 });
@@ -2627,7 +2636,7 @@ export const 执行开场剧情生成工作流 = async (
                         发起流式请求: (streamOptions) => 发起开局世界演变请求({
                             stream: true,
                             onDelta: (_delta: string, accumulated: string) => {
-                                if (controller.signal.aborted) return;
+                                if (!开局请求有效()) return;
                                 设置开局世界演变进度({
                                     phase: 'start',
                                     text: '正在流式初始化动态世界...',
@@ -2774,7 +2783,7 @@ export const 执行开场剧情生成工作流 = async (
                         onDelta: 开局地图更新非流式输出
                             ? undefined
                             : (_delta: string, accumulated: string) => {
-                                if (controller.signal.aborted) return;
+                                if (!开局请求有效()) return;
                                 设置开局地图更新进度({
                                     phase: 'start',
                                     text: '正在流式更新开局地图...',
@@ -2947,7 +2956,7 @@ const 开局规划请求参数 = {
                                 {
                                     stream: true,
                                     onDelta: (_delta: string, accumulated: string) => {
-                                        if (controller.signal.aborted) return;
+                                        if (!开局请求有效()) return;
                                         设置开局规划进度({
                                             phase: 'start',
                                             text: '正在流式初始化剧情规划...',
@@ -3099,6 +3108,7 @@ const 开局规划请求参数 = {
             logs: Array.isArray(responseForExecution.logs) ? [...responseForExecution.logs] : aiData.logs,
             tavern_commands: Array.isArray(responseForExecution.tavern_commands) ? [...responseForExecution.tavern_commands] : []
         };
+        检查开局请求();
         const openingStateAfterCommands = 保护开局门派(deps.processResponseCommands(responseForExecution, commandBaseState));
         openingStateAfterCommands.社交 = 修复开局伙伴社交列表(
             openingStateAfterCommands.社交,
@@ -3160,6 +3170,7 @@ const 开局规划请求参数 = {
             openingConfig: options?.开局配置,
             allowBootstrapCurrentGroup: true
         });
+        检查开局请求();
         if (openingCanonicalTime) {
             deps.设置游戏初始时间(openingCanonicalTime);
         }
@@ -3201,19 +3212,8 @@ const 开局规划请求参数 = {
             responseDurationSec: deps.计算回复耗时秒(openingRequestStartedAt, openingAiTimestamp),
             outputTokens: deps.估算AI输出Token(deps.获取原始AI消息(aiResult.rawText), apiForOpening?.model)
         };
-        if (useStreaming) {
-            deps.设置历史记录(prev => prev.map(item => {
-                if (
-                    item.timestamp === streamMarker &&
-                    item.role === 'assistant'
-                ) {
-                    return { ...newAiMsg };
-                }
-                return item;
-            }));
-        } else {
-            deps.设置历史记录([...initialHistory, newAiMsg]);
-        }
+        const committedHistory = [newAiMsg];
+        deps.设置历史记录(committedHistory);
         deps.记录变量生成上下文({
             playerInput: '',
             response: displayAiData
@@ -3246,7 +3246,7 @@ const 开局规划请求参数 = {
             ? openingStateAfterCommands.约定列表
             : [];
         void deps.performAutoSave({
-            history: [...initialHistory, newAiMsg],
+            history: committedHistory,
             role: openingStateAfterCommands.角色,
             env: openingStateAfterCommands.环境,
             social: openingStateAfterCommands.社交,
@@ -3272,10 +3272,10 @@ const 开局规划请求参数 = {
             text: e?.message || '主剧情生成失败。',
             rawText: typeof e?.rawText === 'string' ? e.rawText : ''
         });
-        if (e?.name === 'AbortError') {
-            deps.设置历史记录(initialHistory);
-            throw e;
-        }
+        // 网络错误、取消和解析错误都先撤掉本次未完成的流式预览，保留已经生成的有效正文。
+        deps.设置历史记录(prev => 清理开局临时历史(prev.filter(item =>
+            !(item.timestamp === streamMarker && item.role === 'assistant' && !item.structuredResponse))));
+        if (e?.name === 'AbortError') throw e;
         if (e instanceof textAIService.StoryResponseParseError || e?.name === 'StoryResponseParseError') {
             const parseErrorRaw = deps.提取解析失败原始信息(e);
             const parseErrorRawText = typeof e?.rawText === 'string' ? e.rawText : '';
@@ -3302,23 +3302,16 @@ const 开局规划请求参数 = {
             if (deps.游戏设置启用自动重试(规范化游戏设置(deps.gameConfig))) {
                 const failureText = `[开局生成失败] ${parseErrorWithHint}\n自动重试次数已耗尽，可使用快速重开再次尝试。`;
                 if (useStreaming) {
-                    deps.设置历史记录(prev => ([
-                        ...deps.替换流式草稿为失败提示(prev, parseErrorWithHint),
-                        {
-                            role: 'system',
-                            content: failureText,
-                            timestamp: Date.now() + 1
-                        }
-                    ]));
+                    deps.设置历史记录(prev => 写入开局失败提示(prev, parseErrorWithHint, failureText));
                 } else {
-                    deps.设置历史记录([
-                        ...initialHistory,
+                    deps.设置历史记录(prev => ([
+                        ...prev,
                         {
                             role: 'system',
                             content: failureText,
                             timestamp: Date.now()
                         }
-                    ]);
+                    ]));
                 }
                 return;
             }
@@ -3344,26 +3337,7 @@ const 开局规划请求参数 = {
                 content: `[开局生成失败] ${parseErrorWithHint}\n可编辑原文重解析，或使用快速重开重试。`,
                 timestamp: Date.now() + 1
             };
-            if (useStreaming) {
-                deps.设置历史记录(prev => {
-                    let replaced = false;
-                    const patched = prev.map(item => {
-                        if (
-                            item.timestamp === streamMarker &&
-                            item.role === 'assistant' &&
-                            !item.structuredResponse
-                        ) {
-                            replaced = true;
-                            return parseFailureAiMsg;
-                        }
-                        return item;
-                    });
-                    const withAi = replaced ? patched : [...patched, parseFailureAiMsg];
-                    return [...withAi, parseFailureSystemMsg];
-                });
-            } else {
-                deps.设置历史记录([...initialHistory, parseFailureAiMsg, parseFailureSystemMsg]);
-            }
+            deps.设置历史记录(prev => [...prev, parseFailureAiMsg, parseFailureSystemMsg]);
             return;
         }
         console.error('Story Gen Failed', e);

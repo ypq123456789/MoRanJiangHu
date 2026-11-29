@@ -27,6 +27,14 @@ const 创建变量接口配置 = () => ({
 });
 
 describe('variableModelWorkflow inventory commands', () => {
+    it('已完成但没有新增命令时仍可查看模型返回的完整原文', async () => {
+        const rawText = '<命令></命令>';
+        vi.mocked(textAIService.generateVariableCalibrationUpdate).mockResolvedValueOnce({ commands: [], reports: [], rawText } as any);
+        const result = await 执行变量模型校准工作流({
+            playerInput: '', parsedResponse: { logs: [] }, baseState: { 社交: [] }, promptPool: [], worldEvolutionEnabled: false
+        } as any, { apiConfig: 创建变量接口配置(), gameConfig: {} });
+        expect(result).toMatchObject({ commands: [], reports: [], rawText });
+    });
     it('仅闻名档案只按自己的姓名或曾用名匹配对话框', () => {
         const list = [{ 姓名: '周衡', 曾用名: ['周三爷'], 来源: '正文提及', 关系状态: '已闻其名', 简介: '李青提到：周衡正在追踪这批货。' }];
         expect(查找社交NPC索引(list, '李青')).toBe(-1);

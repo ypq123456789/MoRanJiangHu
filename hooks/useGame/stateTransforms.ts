@@ -18,6 +18,7 @@ import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
+import { 计算功法数值明细, 规范化功法装配 } from '../../utils/cultivationSystem';
 import { 是否储物扩容物品, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
@@ -1302,6 +1303,15 @@ const 标准化功法列表 = (raw: any): any[] => {
                     }))
                     .filter((entry: any) => entry.描述)
                 : 构建功法重数描述(名称, 品质, 类型, 最高重数);
+            const 数值参考 = 计算功法数值明细({
+                名称,
+                类型,
+                品质,
+                当前重数: 最高重数,
+                最高重数,
+                基础伤害: 重数基础伤害下限,
+                被动修正
+            }, passiveLike ? '主修心法' : '外功招式');
             const 境界特效 = Array.isArray(item?.境界特效) && item.境界特效.length > 0
                 ? item.境界特效
                     .map((entry: any) => ({
@@ -1311,13 +1321,13 @@ const 标准化功法列表 = (raw: any): any[] => {
                     .filter((entry: any) => entry.描述)
                 : [{
                     解锁重数: 最高重数,
-                    描述: `${名称}圆满后解锁${品质}层级的专属运转特效。`
+                    描述: 数值参考.圆满特效描述
                 }];
             return {
                 ...item,
                 ID: 规范化文本(item?.ID, `kungfu_auto_${index}`) || `kungfu_auto_${index}`,
                 名称,
-                描述: 规范化文本(item?.描述, `${名称}是一门${品质}${类型}，其描述、效果与数值按品质保持一致。`),
+                描述: 规范化文本(item?.描述, `${名称}乃${品质}${类型}，法脉凝练，兼顾真气运转与临敌攻防之效。`),
                 类型,
                 品质,
                 来源: 规范化文本(item?.来源, '剧情获得'),
@@ -1325,10 +1335,10 @@ const 标准化功法列表 = (raw: any): any[] => {
                 最高重数,
                 当前熟练度: Math.max(0, 规范化整数(item?.当前熟练度, 0)),
                 升级经验: Math.max(budget.升级经验, 规范化整数(item?.升级经验, budget.升级经验)),
-                突破条件: 规范化文本(item?.突破条件, `需将${名称}修至当前重数圆融，并满足${品质}功法对应的实战或悟性门槛。`),
+                突破条件: 规范化文本(item?.突破条件, `需将${名称}修至当前重数圆融（熟练度满 ${budget.升级经验}），方可突破至下一重。`),
                 境界限制: 规范化文本(item?.境界限制, '无明确境界限制'),
-                大成方向: 规范化文本(item?.大成方向, passiveLike ? '强化身法、内息循环与长期战斗稳定性。' : '强化正面威力、破防与招式压制。'),
-                圆满效果: 规范化文本(item?.圆满效果, `${名称}圆满后，${品质}底蕴完全显现，核心效果、数值增益与战斗表现同步提升。`),
+                大成方向: 规范化文本(item?.大成方向, 数值参考.大成加成描述),
+                圆满效果: 规范化文本(item?.圆满效果, 数值参考.圆满特效描述),
                 武器限制: Array.isArray(item?.武器限制) ? item.武器限制.map((value: any) => 规范化文本(value)).filter(Boolean) : [],
                 消耗类型: 规范化功法枚举(item?.消耗类型, 功法消耗类型列表(), 类型 === '术法' || 类型 === '神通' || 类型 === '法诀' ? '灵力' : '内力'),
                 消耗数值: Math.max(0, 规范化整数(item?.消耗数值, budget.消耗数值)),
@@ -1746,6 +1756,7 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         .filter(Boolean)
         .map((item: any, idx: number) => ({ ...item, 索引: idx }));
     (role as any).功法列表 = 标准化功法列表((role as any).功法列表);
+    (role as any).功法装配 = 规范化功法装配((role as any).功法列表, (role as any).功法装配);
     (role as any).技艺 = 标准化角色技艺((role as any).技艺);
 
     // 兜底：如果技艺全为"未入门/熟练度0"，根据角色信息自动给基础值
@@ -3718,7 +3729,7 @@ const 规范化NPC简介 = (npc: any, identity: string): string => {
     if (raw && !/^(暂无简介|未知|不详|待补充)$/u.test(raw)) return 整理NPC简介文本(raw) || raw;
     const name = 规范化文本(npc?.姓名);
     const realm = 规范化文本(npc?.境界);
-    return [name, identity, realm && !/^未知/.test(realm) ? realm : ''].filter(Boolean).join('，') || '本回合登场人物，后续由变量生成继续补档。';
+    return [name, identity, realm && !/^未知/.test(realm) ? realm : ''].filter(Boolean).join('，') || '新近露面之江湖人物，来历尚待探明。';
 };
 
 /** 叙事名称只在与真实姓名不同时才有意义；相同/空值一律不落库，老存档自然回退到姓名。 */

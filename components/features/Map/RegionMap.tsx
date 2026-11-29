@@ -395,6 +395,10 @@ const RegionMap: React.FC<Props> = ({
 
     const 画布比例 = Math.min(容器.w / view.w, 容器.h / view.h) || 1;
     const px2world = 1 / 画布比例;
+    const 缩放倍数 = WORLD.w / Math.max(1, view.w);
+    const 分辨率倍率 = Math.max(1, Math.min(1.45, Math.min(容器.w / 900, 容器.h / 650)));
+    const 缩放字号倍率 = 缩放倍数 > 1.5 ? 1 + Math.min(0.6, Math.log2(缩放倍数 / 1.5) * 0.16) : 1;
+    const 字号倍率 = Math.min(2.1, 分辨率倍率 * 缩放字号倍率);
     // 名称是否显示由「框在屏幕上够不够大」决定，不再按整图视野宽度一刀切；
     // 否则全览时明明有空间的城镇也会变成空框，AI 生成的地名看不到。
     const 显示名 = view.w < 2400;
@@ -467,17 +471,18 @@ const RegionMap: React.FC<Props> = ({
                         : Math.min(10, Math.max(2 * px2world, Math.min(w, h) * 0.04));
                     const 框宽px = w * 画布比例;
                     const 框高px = h * 画布比例;
-                    const 字px = Math.min(目标字号[node.层级] || 11, 框宽px * 0.26, 框高px * 0.42);
+                    const 字px = Math.min((目标字号[node.层级] || 11) * 字号倍率, 框宽px * 0.24, 框高px * 0.38);
                     const nameSize = 字px * px2world;
                     // 旧实现副标题上限 9px、可读阈值 9.5px，导致控制势力永远不显示。
-                    const 副标题字px = Math.min(10.5, 字px * 0.78, 框高px * 0.2);
+                    const 副标题字px = Math.min(10.5 * Math.min(1.65, 字号倍率), 字px * 0.78, 框高px * 0.2);
                     const 显示副标题 = Boolean(node.控制势力) && 副标题字px >= 最小可读;
                     // 名称截断按「框在屏幕上能放几个字」算，避免全览时长地名糊成一团
                     const 可容字数 = Math.max(0, Math.floor(框宽px / Math.max(6, 字px * 0.98)));
                     const 叶名 = 可容字数 >= 2
                         ? (node.名称.length > 可容字数 ? `${node.名称.slice(0, 可容字数 - 1)}…` : node.名称)
                         : '';
-                    const 父标签可容 = Math.max(0, Math.floor((框宽px - 14) / Math.max(6, Math.min(10.5, 框宽px * 0.18) * 0.98)));
+                    const 父标签字px = Math.min(10.5 * 字号倍率, 框宽px * 0.16, 20);
+                    const 父标签可容 = Math.max(0, Math.floor((框宽px - 14) / Math.max(6, 父标签字px * 0.98)));
                     const 父标签名 = 父标签可容 >= 2
                         ? (node.名称.length > 父标签可容 ? `${node.名称.slice(0, 父标签可容 - 1)}…` : node.名称)
                         : '';
@@ -539,11 +544,11 @@ const RegionMap: React.FC<Props> = ({
                                 </g>
                             )}
 
-                            {有子节点 && 框宽px > 60 && 框高px > 40 && 父标签名 && Math.min(10.5, 框宽px * 0.18) >= 最小可读 && (
-                                <text x={x + 6 * px2world} y={y + 9 * px2world}
+                            {有子节点 && 框宽px > 60 && 框高px > 40 && 父标签名 && 父标签字px >= 最小可读 && (
+                                <text x={x + 8 * px2world} y={y + Math.max(9, 父标签字px * 0.85) * px2world}
                                     textAnchor="start" dominantBaseline="middle" pointerEvents="none"
                                     style={{ fill: isPlayerHere ? 'var(--mm-parent-current)' : 'var(--mm-parent)' }}
-                                    fontSize={Math.min(10.5, 框宽px * 0.18) * px2world} fontFamily="serif"
+                                    fontSize={父标签字px * px2world} fontFamily="serif"
                                     fontWeight={isPlayerHere ? 'bold' : 'normal'}>
                                     {父标签名}
                                 </text>
@@ -573,9 +578,9 @@ const RegionMap: React.FC<Props> = ({
                     const 框宽px = w * 画布比例;
                     const 框高px = h * 画布比例;
                     if (!可画人物(item.box)) return null;
-                    const rpx = Math.max(1.6, Math.min(4.6, 框宽px * 0.055, 框高px * 0.085));
+                    const rpx = Math.max(1.6, Math.min(4.6 * Math.min(1.5, 字号倍率), 框宽px * 0.055, 框高px * 0.085));
                     const r = rpx * px2world;
-                    const 名字px = Math.min(12, 框宽px * 0.22);
+                    const 名字px = Math.min(12 * Math.min(1.75, 字号倍率), 框宽px * 0.2, 21);
                     // 单行容量按「可用宽度 / 圆点外径」算，超出就收成 +N 聚合标记，
                     // 避免密集人物把圆点甩到相邻区块上。
                     const 可用宽px = Math.max(1, 框宽px - rpx * 2 - 4);
@@ -586,7 +591,7 @@ const RegionMap: React.FC<Props> = ({
                             { name: `+${markers.length - 单行容量 + 1}`, player: false, aggregate: true },
                         ]
                         : markers.map(marker => ({ ...marker }));
-                    const gapPx = Math.min(46, 可用宽px / Math.max(1, 绘制标记.length));
+                    const gapPx = Math.min(46 * Math.min(1.6, 字号倍率), 可用宽px / Math.max(1, 绘制标记.length));
                     const 画名字 = 显示人物名 && 名字px >= 8
                         && gapPx >= (item.子节点.length > 0 ? 22 : 18)
                         && 框高px > (item.子节点.length > 0 ? 60 : 50);

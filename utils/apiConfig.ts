@@ -19,6 +19,7 @@
     ExpandedCurrencySystem
 } from '../models/system';
 import { 加载并展开货币系统 } from './currencySystemLoader';
+import { 同步跟随主剧情的阶段 } from './workflowModelBinding';
 import { 中转可用, 构建AI中转地址 } from '../services/ai/corsRelay';
 import { 默认ComfyUI工作流JSON, 默认NSFWComfyUI工作流JSON } from '../data/defaultComfyWorkflow';
 import { 默认文章优化提示词, 默认角色对话提示词 } from '../prompts/runtime/defaults';
@@ -1873,11 +1874,10 @@ export const 规范化接口设置 = (raw: unknown): 接口设置结构 => {
         return configs.some((cfg) => cfg.id === candidate) ? candidate : (configs[0]?.id || null);
     })();
 
-    return {
-        activeConfigId,
-        configs,
+    return 同步跟随主剧情的阶段({
+        activeConfigId, configs,
         功能模型占位: 标准化功能模型占位(source.功能模型占位)
-    };
+    }, source.主剧情模型跟随);
 };
 
 export const API_CONFIG_LOCAL_MIRROR_KEY = 'moranjianghu.apiConfig.localMirror.v1';

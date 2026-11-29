@@ -1,21 +1,74 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { 玩家可见世界圣经概览 } from '../../../engine/storyV2/legacySaveBridge';
 
 function Spoiler({ label, children }: { label: string; children: React.ReactNode }) {
     const [revealed, setRevealed] = useState(false);
+    const timerRef = useRef<number | null>(null);
+
+    const 清理长按 = () => {
+        if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+            timerRef.current = null;
+        }
+        setRevealed(false);
+    };
+
+    const 开始长按 = () => {
+        if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+        }
+        timerRef.current = window.setTimeout(() => {
+            setRevealed(true);
+        }, 380);
+    };
+
+    useEffect(() => () => {
+        if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+        }
+    }, []);
+
     return (
-        <div className="mt-2 space-y-2">
+        <div
+            onMouseUp={清理长按}
+            onMouseLeave={清理长按}
+            onTouchEnd={清理长按}
+            onTouchCancel={清理长按}
+            onBlur={清理长按}
+            className="mt-2 space-y-2 select-none"
+        >
             <button
                 type="button"
-                aria-label={`${revealed ? '收起' : '揭示'}${label}`}
+                aria-label={`长按查看${label}`}
                 aria-expanded={revealed}
-                onClick={() => setRevealed(value => !value)}
-                className="rounded-md border border-current px-3 py-1.5 text-xs text-wuxia-gold focus-visible:outline focus-visible:outline-2 [html[data-theme='day']_&]:text-amber-900"
+                onMouseDown={开始长按}
+                onTouchStart={开始长按}
+                onKeyDown={(e) => {
+                    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                        e.preventDefault();
+                        开始长按();
+                    }
+                }}
+                onKeyUp={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                        e.preventDefault();
+                        清理长按();
+                    }
+                }}
+                className="w-full rounded-xl border border-amber-500/25 bg-black/75 px-3 py-3 text-center backdrop-blur-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-gold [html[data-theme='day']_&]:border-amber-900/20 [html[data-theme='day']_&]:bg-[#f2e8d5]/88"
             >
-                {!revealed && <span aria-hidden="true" className="mr-2 tracking-tight">▨▨▨</span>}
-                {revealed ? '收起剧透' : '点击查看剧透'}
+                <div className="text-xs font-serif tracking-[0.35em] text-amber-200/90 [html[data-theme='day']_&]:text-amber-950">
+                    天机不可泄露
+                </div>
+                <div className="mt-1.5 text-[11px] text-gray-400 [html[data-theme='day']_&]:text-amber-800/80">
+                    {revealed ? `正在揭示${label}（松开即隐）` : `长按查看${label}（松开即隐）`}
+                </div>
             </button>
-            {revealed && children}
+            {revealed && (
+                <div className="rounded-xl border border-amber-500/25 bg-black/35 p-3 transition-opacity duration-150 [html[data-theme='day']_&]:border-amber-900/20 [html[data-theme='day']_&]:bg-amber-950/5">
+                    {children}
+                </div>
+            )}
         </div>
     );
 }

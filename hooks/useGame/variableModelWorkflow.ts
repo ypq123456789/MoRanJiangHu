@@ -719,7 +719,7 @@ export const 执行变量模型校准工作流 = async (
         return 结果.结果;
     };
 
-    const 校验并规整变量结果 = (result: Awaited<ReturnType<typeof 请求变量模型>>): 变量模型校准结果 | null => {
+    const 校验并规整变量结果 = (result: Awaited<ReturnType<typeof 请求变量模型>>): 变量模型校准结果 => {
         const baseCommands = Array.isArray(params.parsedResponse?.tavern_commands)
             ? params.parsedResponse.tavern_commands
             : [];
@@ -750,10 +750,6 @@ export const 执行变量模型校准工作流 = async (
         ]
             .map((item) => (item || '').trim())
             .filter(Boolean);
-
-        if (dedupedCommands.length === 0 && normalizedReports.length === 0) {
-            return null;
-        }
 
         return {
             commands: dedupedCommands,

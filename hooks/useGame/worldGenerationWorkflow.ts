@@ -14,6 +14,7 @@ import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
 import { 构建题材默认境界体系提示词, 题材是否使用默认现代境界 } from '../../utils/topicRealmDefaults';
 import { 构建开局运行时快照 } from '../../utils/customNewGamePresets';
+import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 是否官方题材世界观口径提示词, 是否官方题材境界口径提示词 } from '../../data/workshopThemes/topicModeThemeData';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import { 生成世界与导演圣经V2, 从圣经初始化世界势力与社交 } from '../../engine/storyV2/worldBibleGenerator';
@@ -71,7 +72,7 @@ type 世界生成工作流依赖 = {
         options?: { 命令基态?: any; 开局额外要求?: string; 开局配置?: OpeningConfig }
     ) => Promise<void>;
     追加系统消息: (message: string) => void;
-    替换流式草稿为失败提示: (history: 聊天记录结构[], errorMessage: string) => 聊天记录结构[];
+    会话仍有效?: () => boolean;
 };
 
 const 世界观阶段超时毫秒 = 300000;
@@ -104,16 +105,18 @@ const 开局阶段是否使用流式请求 = (apiConfig: 当前可用接口结�
 };
 
 const 创建开局流式历史更新器 = (
-    设置历史记录: 世界生成工作流依赖['设置历史记录']
+    设置历史记录: 世界生成工作流依赖['设置历史记录'], marker: number, 会话仍有效: () => boolean
 ) => {
     let lastFlushAt = 0;
     let pendingContent = '';
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
 
     const 写入 = (content: string) => {
+        if (!会话仍有效()) return;
         设置历史记录(prev => prev.map(item => {
             if (
-                item.role === 'assistant'
+                item.role === 'assistant' && item.timestamp === marker
                 && !item.structuredResponse
                 && typeof item.content === 'string'
                 && item.content.startsWith('【生成中】')
@@ -141,6 +144,7 @@ const 创建开局流式历史更新器 = (
     };
 
     const 更新 = (content: string, options?: { immediate?: boolean }) => {
+        if (stopped || !会话仍有效()) return;
         pendingContent = content;
         if (options?.immediate) {
             刷新();
@@ -157,7 +161,9 @@ const 创建开局流式历史更新器 = (
     };
 
     const 停止 = () => {
-        刷新();
+        stopped = true;
+        if (timer) clearTimeout(timer);
+        pendingContent = '';
     };
 
     return { 更新, 停止 };
@@ -200,6 +206,7 @@ const 执行带超时 = async <T,>(
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let currentIdleMode = options?.idleTimeout === true;
+    let settled = false;
     const 启动计时 = (reject: (reason?: any) => void) => {
         if (timer) {
             clearTimeout(timer);
@@ -216,7 +223,7 @@ const 执行带超时 = async <T,>(
     try {
         let rejectTimeout: ((reason?: any) => void) | null = null;
         const 标记活动 = () => {
-            if (options?.idleTimeout && rejectTimeout) {
+            if (!settled && options?.idleTimeout && rejectTimeout) {
                 currentIdleMode = true;
                 启动计时(rejectTimeout);
             }
@@ -225,7 +232,7 @@ const 执行带超时 = async <T,>(
         // 非流式重试不产生任何增量，不重置必然被超时掐断；同时将超时类型切为非流式超时。
         const 重置为完整预算 = () => {
             currentIdleMode = false;
-            if (rejectTimeout) {
+            if (!settled && rejectTimeout) {
                 启动计时(rejectTimeout);
             }
         };
@@ -243,6 +250,7 @@ const 执行带超时 = async <T,>(
         }
         throw error;
     } finally {
+        settled = true;
         if (timer) {
             clearTimeout(timer);
         }
@@ -259,6 +267,7 @@ export const 执行世界生成工作流 = async (
     options: 世界生成选项 | undefined,
     deps: 世界生成工作流依赖
 ): Promise<void> => {
+    const 会话仍有效 = deps.会话仍有效 ?? (() => true);
     const 写入或插入提示词 = (
         promptPool: 提示词结构[],
         promptId: string,
@@ -338,8 +347,8 @@ export const 执行世界生成工作流 = async (
         }
     }
 
+    const worldStreamMarker = Date.now();
     if (openingStreaming) {
-        const worldStreamMarker = Date.now();
         deps.setView('game');
         deps.设置历史记录([
             {
@@ -366,7 +375,7 @@ export const 执行世界生成工作流 = async (
     let realmThinkingReceived = false;
     let realmFallbackNonStream = false;
     const 开局流式历史更新器 = openingStreaming
-        ? 创建开局流式历史更新器(deps.设置历史记录)
+        ? 创建开局流式历史更新器(deps.设置历史记录, worldStreamMarker + 1, 会话仍有效)
         : null;
     try {
         const worldPromptSeed = 按功能开关过滤提示词内容(
@@ -531,7 +540,7 @@ export const 执行世界生成工作流 = async (
                 return 完整性结果.结果;
             }, { idleTimeout: openingRequestStreaming });
             if (realmStreamHeartbeat) clearInterval(realmStreamHeartbeat);
-            开局流式历史更新器?.停止();
+            if (!会话仍有效()) return;
         }
 
         updatedPrompts = 启用修炼体系
@@ -544,6 +553,7 @@ export const 执行世界生成工作流 = async (
             : updatedPromptsBase.filter((prompt) => prompt.id !== 核心_境界体系.id);
         deps.setPrompts(updatedPrompts);
         await dbService.保存设置(设置键.提示词池, updatedPrompts);
+        if (!会话仍有效()) return;
 
         const worldGenerationContext = 按功能开关过滤提示词内容(构建世界生成任务上下文提示词(
             worldPromptSeed,
@@ -765,6 +775,7 @@ export const 执行世界生成工作流 = async (
             }, { idleTimeout: openingRequestStreaming });
         if (worldStreamHeartbeat) clearInterval(worldStreamHeartbeat);
         开局流式历史更新器?.停止();
+        if (!会话仍有效()) return;
 
         const worldPromptContent = generatedWorldResult.worldPrompt?.trim() || worldPromptSeed;
         if (generatedWorldResult.mapLayers.length > 0 || generatedWorldResult.factions.length > 0) {
@@ -849,12 +860,14 @@ export const 执行世界生成工作流 = async (
         }
         deps.setPrompts(finalPrompts);
         await dbService.保存设置(设置键.提示词池, finalPrompts);
+        if (!会话仍有效()) return;
 
         if (mode === 'step') {
             const frontendBase = options?.清空前端变量
                 ? (clearedOpeningBase || deps.构建前端清空开场状态(openingBase))
                 : openingBase;
             deps.应用开场基态(frontendBase);
+            deps.设置历史记录(清理开局临时历史);
             deps.setView('game');
             deps.setLoading(false);
             deps.追加系统消息(
@@ -876,11 +889,9 @@ export const 执行世界生成工作流 = async (
                 开局配置: effectiveOpeningConfig
             }
         );
-        deps.setLoading(false);
+        if (会话仍有效()) deps.setLoading(false);
     } catch (error: any) {
-        if (worldStreamHeartbeat) clearInterval(worldStreamHeartbeat);
-        if (realmStreamHeartbeat) clearInterval(realmStreamHeartbeat);
-        开局流式历史更新器?.停止();
+        if (!会话仍有效()) return;
         recordDiagnosticLog('error', ['世界观生成失败', {
             message: error?.message || '',
             name: error?.name || typeof error,
@@ -888,14 +899,12 @@ export const 执行世界生成工作流 = async (
         }]);
         console.error(error);
         const errorMessage = error?.message || '未知错误';
-        deps.设置历史记录(prev => ([
-            ...deps.替换流式草稿为失败提示(prev, errorMessage),
-            {
-                role: 'system',
-                content: `[开局生成失败] ${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`,
-                timestamp: Date.now()
-            }
-        ]));
+        deps.设置历史记录(prev => 写入开局失败提示(prev, errorMessage,
+            `[开局生成失败] ${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`));
         deps.setLoading(false);
+    } finally {
+        if (worldStreamHeartbeat) clearInterval(worldStreamHeartbeat);
+        if (realmStreamHeartbeat) clearInterval(realmStreamHeartbeat);
+        开局流式历史更新器?.停止();
     }
 };

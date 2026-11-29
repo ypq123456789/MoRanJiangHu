@@ -1,6 +1,7 @@
 import type { 战斗状态结构, 角色数据结构 } from '../types';
 import type { 游戏物品, 物品词条 } from '../models/item';
 import { 规范化消耗品使用效果 } from './itemEffects';
+import { 计算角色战斗面板属性, 计算装备攻防贡献 } from './cultivationSystem';
 
 export interface 规则说明 {
     名称: string;
@@ -207,31 +208,8 @@ export const 获取物品明细分组 = (item: 游戏物品 | any, options?: { �
 };
 
 const 计算装备贡献 = (character: any) => {
-    const items = Array.isArray(character?.物品列表) ? character.物品列表 : [];
-    const equipped = items.filter((item: any) => item?.当前装备部位);
-    return equipped.reduce((acc, item: any) => {
-        const durabilityMax = Math.max(1, 读数(item?.最大耐久, 100));
-        const durabilityRatio = item?.最大耐久 === 0 ? 1 : Math.max(0.15, Math.min(1, 读数(item?.当前耐久, durabilityMax) / durabilityMax));
-        const type = 读文本(item?.类型);
-        if (type === '武器') {
-            const avg = (读数(item?.最小攻击) + 读数(item?.最大攻击)) / 2;
-            acc.攻势 += avg * durabilityRatio;
-            acc.身法 += Math.max(0, (读数(item?.攻速修正, 1) - 1) * 20);
-        }
-        if (type === '防具') {
-            acc.守势 += (读数(item?.物理防御) + 读数(item?.内功防御) * 0.8) * durabilityRatio;
-        }
-        if (Array.isArray(item?.词条列表)) {
-            item.词条列表.forEach((entry: 物品词条) => {
-                const attr = 读文本(entry?.属性);
-                const value = 读数(entry?.数值);
-                if (/攻击|伤害|力道|破甲/.test(attr)) acc.攻势 += value;
-                if (/防御|护体|减伤|格挡/.test(attr)) acc.守势 += value;
-                if (/速度|身法|闪避|敏捷/.test(attr)) acc.身法 += value;
-            });
-        }
-        return acc;
-    }, { 攻势: 0, 守势: 0, 身法: 0 });
+    const eq = 计算装备攻防贡献(character);
+    return { 攻势: eq.攻击, 守势: eq.防御, 身法: eq.身法 };
 };
 
 export const 生成战斗可视化数据 = (
@@ -245,10 +223,11 @@ export const 生成战斗可视化数据 = (
     const maxHp = hpParts.reduce((sum, part) => sum + Math.max(0, 读数(character?.[`${part}最大血量`])), 0);
     const staminaRatio = Math.max(0, Math.min(1, 读数(character?.当前精力) / Math.max(1, 读数(character?.最大精力, 1))));
     const realm = Math.max(1, 读数(character?.境界层级, 1));
+    const 战斗面板 = 计算角色战斗面板属性(character);
     const player = {
-        攻势: Math.round(读数(character?.力量) * 2 + 读数(character?.敏捷) * 0.8 + realm * 8 + equip.攻势),
-        守势: Math.round(读数(character?.体质) * 1.4 + 读数(character?.根骨) * 1.2 + realm * 4 + equip.守势),
-        身法: Math.round(读数(character?.敏捷) * 1.5 + staminaRatio * 20 + equip.身法),
+        攻势: Math.round(战斗面板.拆解.基础攻击 + 战斗面板.拆解.境界攻击 + 战斗面板.拆解.功法攻击 + equip.攻势),
+        守势: Math.round(战斗面板.拆解.基础防御 + 战斗面板.拆解.境界防御 + 战斗面板.拆解.功法防御 + equip.守势),
+        身法: Math.round(战斗面板.身法 + staminaRatio * 20 + equip.身法),
         续航: Math.round((Math.max(0, currentHp) / Math.max(1, maxHp)) * 50 + staminaRatio * 50),
         装备攻势: Math.round(equip.攻势),
         装备守势: Math.round(equip.守势),

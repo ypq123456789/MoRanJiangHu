@@ -1,3 +1,4 @@
+import { 是否纯失败占位AI消息 } from '../../utils/chatRecovery';
 import type {
     DirectorWorldBible,
     GameResponse,
@@ -14,12 +15,25 @@ import type {
     叙事状态结构
 } from '../../types';
 import { 执行导演后处理V2 } from '../../engine/storyV2/directorPostTurn';
-import { 获取主剧情接口配置, 获取规划分析接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
+import { 获取主剧情接口配置, 获取变量计算接口配置, 获取规划分析接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
 import { 规范化环境信息, 规范化角色物品容器映射 } from './stateTransforms';
 import { 规范化世界状态, 规范化剧情状态, 规范化剧情规划状态 } from './storyState';
 import { 构建同人运行时提示词包 } from '../../prompts/runtime/fandom';
+import { 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 同步剧情小说分解时间校准 } from '../../services/novelDecompositionCalibration';
 import type { 回合快照结构 } from './turnSnapshot';
+
+type VariableRetryProgress = {
+    phase: 'start' | 'done' | 'error' | 'skipped' | 'cancelled';
+    text?: string;
+    rawText?: string;
+    commandTexts?: string[];
+    channelName?: string;
+    modelName?: string;
+    startedAt?: number;
+    finishedAt?: number;
+    elapsedMs?: number;
+};
 
 type 历史回合工作流依赖 = {
     历史记录: 聊天记录结构[];
@@ -39,6 +53,8 @@ type 历史回合工作流依赖 = {
     场景图片档案Ref: { current: any };
     scrollRef: { current: any };
     获取会话代次?: () => number;
+    获取变量队列代次?: () => number;
+    设置开局变量续跑进度?: (progress: VariableRetryProgress) => void;
     通知重解析异常?: (message: string) => void;
     获取最新快照: () => 回合快照结构 | null;
     回档到快照: (snapshot: 回合快照结构, options?: { 保留图片状态?: boolean }) => void;
@@ -106,17 +122,8 @@ type 历史回合工作流依赖 = {
         playerInput: string;
         inputTokens?: number;
         responseDurationSec?: number;
-        onProgress?: (progress: {
-            phase: 'start' | 'done' | 'error' | 'skipped' | 'cancelled';
-            text?: string;
-            rawText?: string;
-            commandTexts?: string[];
-            channelName?: string;
-            modelName?: string;
-            startedAt?: number;
-            finishedAt?: number;
-            elapsedMs?: number;
-        }) => void;
+        isCurrent: () => boolean;
+        onProgress?: (progress: VariableRetryProgress) => void;
     }) => Promise<void>;
     执行重解析变量生成: (params: {
         snapshot: 回合快照结构;
@@ -146,6 +153,7 @@ type 历史回合工作流依赖 = {
 
 // 同一快照可以跨 React 渲染重复编辑，只允许最近一次请求落盘。
 const 回合重解析标识 = new WeakMap<回合快照结构, symbol>();
+const 正在续跑变量的快照 = new WeakSet<回合快照结构>();
 
 export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) => {
     const 创建重建空记忆系统 = (): 记忆系统结构 => ({
@@ -218,6 +226,7 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
             preserveScrollPosition?: boolean;
             forceAutoSave?: boolean;
             targetTimestamp?: number;
+            isCurrent?: () => boolean;
             onWarning?: (message: string) => void;
         }
     ) => {
@@ -225,7 +234,7 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         const hasReplayUserInput = replayPlayerInput.trim().length > 0;
         const session = deps.获取会话代次?.();
         const token = Symbol();
-        const stillCurrent = () => 回合重解析标识.get(snapshot) === token
+        const stillCurrent = () => options?.isCurrent?.() !== false && 回合重解析标识.get(snapshot) === token
             && deps.获取会话代次?.() === session && deps.获取最新快照() === snapshot;
         if (deps.获取最新快照() !== snapshot) return;
         回合重解析标识.set(snapshot, token);
@@ -411,7 +420,7 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         if (options?.preserveScrollPosition) {
             deps.set聊天区自动滚动抑制令牌(Date.now());
         }
-        const recoveredHistory = [
+        const replayedHistory = [
             ...deps.深拷贝(snapshot.回档前历史),
             ...(hasReplayUserInput
                 ? [{
@@ -424,6 +433,7 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
             recoveredAiMsg,
             ...deps.深拷贝(Array.isArray(options?.tailMessages) ? options?.tailMessages : [])
         ];
+        const recoveredHistory = hasReplayUserInput ? replayedHistory : 清理开局临时历史(replayedHistory);
         deps.设置历史记录(recoveredHistory);
         deps.记录变量生成上下文({ playerInput: replayPlayerInput, response: displayParsed });
         if (options?.preserveScrollPosition && previousScrollTop !== null) {
@@ -496,7 +506,10 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         }
         const latestAssistantIndex = (() => {
             for (let i = deps.历史记录.length - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'assistant') return i;
+                const item = deps.历史记录[i];
+                if (item?.role !== 'assistant') continue;
+                if (是否纯失败占位AI消息(item)) continue;
+                return i;
             }
             return -1;
         })();
@@ -564,108 +577,79 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
     };
 
     const handleRetryLatestVariableGeneration = async (options?: {
-        onVariableGenerationProgress?: (progress: {
-            phase: 'start' | 'done' | 'error' | 'skipped' | 'cancelled';
-            text?: string;
-            rawText?: string;
-            commandTexts?: string[];
-            channelName?: string;
-            modelName?: string;
-            startedAt?: number;
-            finishedAt?: number;
-            elapsedMs?: number;
-        }) => void;
+        onVariableGenerationProgress?: (progress: VariableRetryProgress) => void;
     }): Promise<string | null> => {
         if (deps.loading) return '当前仍在处理中，请稍后再试。';
         if (deps.变量生成中) return '变量生成进行中，请勿重复触发。';
-        const snapshot = deps.获取最新快照();
-        if (!snapshot) {
-            return '缺少上一轮快照，无法从当前正文继续变量生成。';
-        }
+        const latest = 获取最新可处理AI回合();
+        if (typeof latest === 'string') return latest;
+        const { snapshot, parsed, target, playerInput } = latest;
+        if (正在续跑变量的快照.has(snapshot)) return '变量生成进行中，请勿重复触发。';
 
-        const latestAssistantIndex = (() => {
-            for (let i = deps.历史记录.length - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'assistant') return i;
-            }
-            return -1;
-        })();
-        if (latestAssistantIndex < 0) {
-            return '未找到可继续处理的最新 AI 回合。';
-        }
-
-        const target = deps.历史记录[latestAssistantIndex];
-        if (!target) {
-            return '目标 AI 回合不存在。';
-        }
-
-        const latestUserIndex = (() => {
-            for (let i = latestAssistantIndex - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'user') return i;
-            }
-            return -1;
-        })();
-        const latestUserMsg = latestUserIndex >= 0 ? deps.历史记录[latestUserIndex] : null;
-        const playerInput = latestUserMsg?.role === 'user' ? (latestUserMsg.content || '').trim() : '';
-        const snapshotPlayerInput = (snapshot.玩家输入 || '').trim();
-        const isOpeningTurn = !playerInput && !snapshotPlayerInput;
-        if (!isOpeningTurn && playerInput !== snapshotPlayerInput) {
-            return '当前最新回合与上一轮快照不匹配，无法安全续跑变量生成。';
-        }
-
-        const runtimeGameConfig = deps.规范化游戏设置(deps.gameConfig);
-        let parsed: GameResponse;
-        if (target.structuredResponse) {
-            parsed = target.structuredResponse;
-        } else {
-            const rawSource = typeof target.rawJson === 'string' ? target.rawJson.trim() : '';
-            if (!rawSource) {
-                return '当前回合缺少结构化正文和原始响应，无法继续变量生成。';
-            }
-            try {
-                parsed = deps.parseStoryRawText(rawSource, deps.构建标签解析选项(runtimeGameConfig));
-            } catch (error: any) {
-                return deps.提取解析失败原始信息(error) || '无法从原始响应恢复结构化正文。';
-            }
-        }
-
-        if (deps.后台执行变量生成) {
-            try {
-                options?.onVariableGenerationProgress?.({
-                    phase: 'start',
-                    text: '正在基于当前正文继续变量生成...'
-                });
+        const session = deps.获取会话代次?.();
+        const generation = deps.获取变量队列代次?.();
+        const isCurrent = () => deps.获取最新快照() === snapshot && deps.获取会话代次?.() === session
+            && deps.获取变量队列代次?.() === generation;
+        const api = deps.apiConfig && 获取变量计算接口配置(deps.apiConfig);
+        const startedAt = Date.now();
+        let rawText: string | undefined;
+        let lastPhase: VariableRetryProgress['phase'] | undefined;
+        const onProgress = (progress: VariableRetryProgress) => {
+            if (!isCurrent()) return;
+            const now = Date.now();
+            lastPhase = progress.phase;
+            if (progress.rawText) rawText = progress.rawText;
+            const timedProgress = {
+                channelName: api?.名称 || api?.供应商,
+                modelName: api?.model,
+                ...progress,
+                rawText: progress.rawText || rawText,
+                startedAt,
+                finishedAt: progress.phase === 'start' ? undefined : now,
+                elapsedMs: Math.max(0, now - startedAt)
+            };
+            if (latest.isOpeningTurn) deps.设置开局变量续跑进度?.(timedProgress);
+            options?.onVariableGenerationProgress?.(timedProgress);
+        };
+        正在续跑变量的快照.add(snapshot);
+        try {
+            onProgress({ phase: 'start', text: '正在基于当前正文继续变量生成...' });
+            const original = typeof target.rawJson === 'string' ? target.rawJson : '';
+            if (deps.后台执行变量生成) {
                 await deps.后台执行变量生成({
                     snapshot,
                     parsedResponse: parsed,
                     displayResponse: target.structuredResponse || parsed,
-                    rawText: typeof target.rawJson === 'string' ? target.rawJson : '',
-                    playerInput: isOpeningTurn ? '' : playerInput,
+                    rawText: original,
+                    playerInput,
                     inputTokens: target.inputTokens,
                     responseDurationSec: target.responseDurationSec,
-                    onProgress: options?.onVariableGenerationProgress
+                    isCurrent,
+                    onProgress
                 });
-                return null;
-            } catch (error: any) {
-                const message = deps.提取原始报错详情(error)
-                    || error?.message
-                    || '变量生成失败';
-                options?.onVariableGenerationProgress?.({
-                    phase: 'error',
-                    text: `${message}\n已保留当前正文，可稍后继续生成。`
+            } else {
+                await 使用快照重建解析回合(snapshot, parsed, original, {
+                    playerInput,
+                    displayResponse: target.structuredResponse || parsed,
+                    tailMessages: 提取回合尾随消息(deps.历史记录, latest.latestAssistantIndex),
+                    inputTokens: target.inputTokens,
+                    responseDurationSec: target.responseDurationSec,
+                    preserveSnapshot: true,
+                    isCurrent
                 });
-                return message;
+                onProgress({ phase: 'done', text: '已完成本回合变量重解析。' });
             }
+            return null;
+        } catch (error: any) {
+            if (!isCurrent()) return null;
+            const message = error?.message || deps.提取原始报错详情(error) || '变量生成失败';
+            const responseBody = typeof error?.rawText === 'string' ? error.rawText
+                : typeof error?.detail === 'string' ? error.detail : undefined;
+            if (lastPhase !== 'error' || responseBody) onProgress({ phase: 'error', text: message, rawText: responseBody });
+            return message;
+        } finally {
+            正在续跑变量的快照.delete(snapshot);
         }
-
-        await 使用快照重建解析回合(snapshot, parsed, typeof target.rawJson === 'string' ? target.rawJson : '', {
-            playerInput: isOpeningTurn ? '' : playerInput,
-            displayResponse: target.structuredResponse || parsed,
-            tailMessages: 提取回合尾随消息(deps.历史记录, latestAssistantIndex),
-            inputTokens: target.inputTokens,
-            responseDurationSec: target.responseDurationSec,
-            preserveSnapshot: true
-        });
-        return null;
     };
 
     const 序列化阶段命令文本 = (commands: any[]): string[] => (
@@ -696,7 +680,10 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         if (!snapshot) return '缺少上一轮快照，无法重新生成该阶段。';
         const latestAssistantIndex = (() => {
             for (let i = deps.历史记录.length - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'assistant') return i;
+                const item = deps.历史记录[i];
+                if (item?.role !== 'assistant') continue;
+                if (是否纯失败占位AI消息(item)) continue;
+                return i;
             }
             return -1;
         })();

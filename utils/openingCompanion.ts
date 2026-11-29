@@ -1,5 +1,6 @@
 import type { NPC结构, OpeningConfig, 角色数据结构 } from '../types';
 import { normalizeNpcNameKey } from './npcName';
+import { 计算角色战斗面板属性 } from './cultivationSystem';
 
 const 规范化文本键 = normalizeNpcNameKey;
 
@@ -167,8 +168,18 @@ const 构建单个初始伙伴NPC = (
         根骨,
         悟性,
         福源,
-        攻击力: Math.max(1, 力量 * 2),
-        防御力: Math.max(1, 体质),
+        ...(() => {
+            const panel = 计算角色战斗面板属性({
+                力量,
+                敏捷,
+                体质,
+                根骨,
+                悟性,
+                福源,
+                境界层级: 1
+            });
+            return { 攻击力: panel.攻击力, 防御力: panel.防御力 };
+        })(),
         当前血量: maxHp,
         最大血量: maxHp,
         当前精力: maxEnergy,

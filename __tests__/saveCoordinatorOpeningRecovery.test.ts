@@ -136,6 +136,19 @@ const createOpeningState = () => ({
 });
 
 describe('saveCoordinator opening save recovery', () => {
+    it('读入重开成功的旧档时清走开局占位和旧 429，保留正文与后来正常回合的失败', async () => {
+        const deps = createDeps();
+        const oldFailure = { role: 'assistant', content: '【生成失败】API Error: 429 - 模型额度耗尽', timestamp: 2 };
+        const failureHint = { role: 'system', content: '[开局生成失败] API Error: 429 - 模型额度耗尽\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。', timestamp: 3 };
+        const success = { role: 'assistant', content: 'Structured Response', structuredResponse: { logs: [{ sender: '旁白', text: '晨雾散去。' }] }, timestamp: 4 };
+        const player = { role: 'user', content: '系统: 正在生成数据，请稍候...', timestamp: 5 };
+        const laterFailure = { ...oldFailure, timestamp: 6 };
+        await 执行读取存档({ ...createOpeningState(), 历史记录: [
+            { role: 'system', content: '系统: 正在生成数据，请稍候...', timestamp: 1 },
+            oldFailure, failureHint, success, player, laterFailure
+        ] } as any, deps as any);
+        expect(deps.设置历史记录.mock.calls.at(-1)?.[0]).toEqual([success, player, laterFailure]);
+    });
     it('先从记忆恢复历史，再核对局外人；缺少可核对开局时不写完成标记', async () => {
         const state = createOpeningState();
         state.记忆系统.回忆档案[0].原文 += '\n【陆青】张掌柜派人收账。';
