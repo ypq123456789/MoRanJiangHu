@@ -578,7 +578,7 @@ const RegionMap: React.FC<Props> = ({
                     const 框宽px = w * 画布比例;
                     const 框高px = h * 画布比例;
                     if (!可画人物(item.box)) return null;
-                    const rpx = Math.max(1.6, Math.min(4.6 * Math.min(1.5, 字号倍率), 框宽px * 0.055, 框高px * 0.085));
+                    const rpx = Math.max(1.6, Math.min(4.6 * Math.min(1.22, 字号倍率), 框宽px * 0.055, 框高px * 0.085));
                     const r = rpx * px2world;
                     const 名字px = Math.min(12 * Math.min(1.75, 字号倍率), 框宽px * 0.2, 21);
                     // 单行容量按「可用宽度 / 圆点外径」算，超出就收成 +N 聚合标记，
