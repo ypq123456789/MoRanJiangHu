@@ -5,9 +5,25 @@ import { IconLock, IconScroll, IconSparkles, IconYinYang } from '../../ui/Icons'
 import { 获取题材界面文案 } from '../../../utils/resourceLabels';
 import { 格式化能力类别 } from '../../../utils/abilityCategoryLabels';
 import type { ModeRuntimeProfile, 题材模式类型 } from '../../../models/system';
+import type { 角色数据结构 } from '../../../types';
+import {
+    规范化功法装配,
+    查询功法已装配槽位,
+    判定功法适用槽位,
+    装配功法到槽位,
+    卸下功法槽位,
+    计算功法数值明细,
+    计算角色战斗面板属性,
+    获取功法数值悬浮说明,
+    研习功法一步,
+    突破功法重数,
+    功法槽位上限
+} from '../../../utils/cultivationSystem';
 
 interface Props {
     skills: 功法结构[];
+    character?: 角色数据结构 | null;
+    onUpdateCharacter?: (next: 角色数据结构, message?: string) => void;
     onClose: () => void;
     topicMode?: string;
     runtimeProfile?: ModeRuntimeProfile | null;
@@ -53,11 +69,20 @@ const 获取功法文案 = (topicMode?: string, runtimeProfile?: ModeRuntimeProf
     };
 };
 
-const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfile }) => {
+const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, onClose, topicMode, runtimeProfile }) => {
     const 文案 = 获取功法文案(topicMode, runtimeProfile);
-    const safeSkills = Array.isArray(skills) ? skills : [];
+    const safeSkills = useMemo(() => (Array.isArray(skills) ? skills : []), [skills]);
     const [selectedId, setSelectedId] = useState<string | null>(
         safeSkills.length > 0 ? safeSkills[0].ID : null
+    );
+    const [actionFeedback, setActionFeedback] = useState<string>('');
+    const slots = useMemo(
+        () => 规范化功法装配(safeSkills, character?.功法装配),
+        [safeSkills, character?.功法装配]
+    );
+    const totalPanel = useMemo(
+        () => (character ? 计算角色战斗面板属性({ ...character, 功法列表: safeSkills, 功法装配: slots }) : null),
+        [character, safeSkills, slots]
     );
 
     useEffect(() => {
@@ -71,11 +96,15 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
         [safeSkills, selectedId]
     );
 
-    const StatBox: React.FC<{ label: string; value: string | number; sub?: string; icon?: React.ReactNode }> = ({ label, value, sub, icon }) => (
-        <div className="bg-gradient-to-br from-black/60 to-black/30 border border-wuxia-gold/10 p-3 rounded-xl flex flex-col items-center justify-center min-w-[90px] shadow-inner hover:border-wuxia-gold/30 transition-colors group">
+    const StatBox: React.FC<{ label: string; value: string | number; sub?: string; icon?: React.ReactNode; tooltip?: string }> = ({ label, value, sub, icon, tooltip }) => (
+        <div
+            title={tooltip}
+            className={`bg-gradient-to-br from-black/60 to-black/30 border border-wuxia-gold/10 p-3 rounded-xl flex flex-col items-center justify-center min-w-[90px] shadow-inner hover:border-wuxia-gold/30 transition-colors group ${tooltip ? 'cursor-help' : ''}`}
+        >
             <div className="flex items-center gap-1.5 mb-1.5">
                 {icon && <span className="text-wuxia-gold/50 opacity-70 group-hover:opacity-100 transition-opacity">{icon}</span>}
                 <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif">{label}</span>
+                {tooltip && <span className="text-[9px] text-wuxia-gold/60 border border-wuxia-gold/30 rounded-full w-3.5 h-3.5 inline-flex items-center justify-center">?</span>}
             </div>
             <span className="font-mono text-xl text-wuxia-gold font-bold drop-shadow-[0_0_5px_rgba(212,175,55,0.3)]">{value}</span>
             {sub && <span className="text-[9px] text-gray-400 mt-1 bg-black/40 px-2 py-0.5 rounded-full border border-gray-800">{sub}</span>}
@@ -145,8 +174,36 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                 </div>
 
                 <div className="flex-1 flex overflow-hidden relative z-10">
-                    {/* 左侧：秘籍列表 */}
+                    {/* 左侧：秘籍列表与功法槽位 */}
                     <div className="w-[320px] shrink-0 border-r border-wuxia-gold/10 bg-black/40 backdrop-blur-sm flex flex-col relative overflow-hidden">
+                        <div className="p-3 border-b border-wuxia-gold/15 bg-black/50 space-y-2">
+                            <div className="text-[11px] font-serif text-wuxia-gold/80 tracking-widest flex items-center justify-between">
+                                <span>功法槽位装配</span>
+                                {totalPanel && (
+                                    <span className="font-mono text-[10px] text-emerald-400">
+                                        攻+{totalPanel.拆解.功法攻击} 防+{totalPanel.拆解.功法防御} 灵+{totalPanel.灵力加成}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 text-[10px] font-serif">
+                                <div className="rounded border border-wuxia-gold/15 bg-black/50 px-2 py-1 text-gray-300 flex justify-between">
+                                    <span>主修心法</span>
+                                    <span className="font-mono text-wuxia-gold">{slots.主修心法 ? 1 : 0}/{功法槽位上限.主修心法}</span>
+                                </div>
+                                <div className="rounded border border-wuxia-gold/15 bg-black/50 px-2 py-1 text-gray-300 flex justify-between">
+                                    <span>辅修心法</span>
+                                    <span className="font-mono text-wuxia-gold">{slots.辅修心法.length}/{功法槽位上限.辅修心法}</span>
+                                </div>
+                                <div className="rounded border border-wuxia-gold/15 bg-black/50 px-2 py-1 text-gray-300 flex justify-between">
+                                    <span>外功招式</span>
+                                    <span className="font-mono text-wuxia-gold">{slots.外功招式.length}/{功法槽位上限.外功招式}</span>
+                                </div>
+                                <div className="rounded border border-wuxia-gold/15 bg-black/50 px-2 py-1 text-gray-300 flex justify-between">
+                                    <span>身法遁法</span>
+                                    <span className="font-mono text-wuxia-gold">{slots.身法遁法 ? 1 : 0}/{功法槽位上限.身法遁法}</span>
+                                </div>
+                            </div>
+                        </div>
                         <div className="flex-1 overflow-y-auto p-4 space-y-3" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
                             {filteredSkills.map((skill) => {
                                 const isSelected = selectedId === skill.ID;
@@ -154,6 +211,7 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                                 const expMax = Math.max(skill.升级经验 || 0, 1);
                                 const progress = Math.min((skill.当前熟练度 / expMax) * 100, 100);
                                 const isMaxed = skill.当前重数 >= (skill.最高重数 || 10);
+                                const equippedSlot = 查询功法已装配槽位(slots, skill);
 
                                 return (
                                     <button
@@ -177,6 +235,11 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                                                         {skill.品质}
                                                     </span>
                                                     <span className="text-[10px] text-gray-500 font-serif tracking-widest">{格式化能力类别(skill.类型, topicMode as 题材模式类型 | undefined, runtimeProfile)}</span>
+                                                    {equippedSlot && (
+                                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/50 text-emerald-300">
+                                                            {equippedSlot}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                             <div className="shrink-0 flex flex-col items-end">
@@ -268,12 +331,96 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                                         </div>
                                     </div>
                                     
-                                    <div className="w-full h-3 bg-black/80 rounded-full overflow-hidden border border-white/10 relative shadow-inner mb-6">
+                                    <div className="w-full h-3 bg-black/80 rounded-full overflow-hidden border border-white/10 relative shadow-inner mb-4">
                                         <div
                                             className="h-full bg-gradient-to-r from-wuxia-gold-dark to-wuxia-gold shadow-[0_0_10px_rgba(212,175,55,0.6)] transition-all duration-1000 ease-out"
                                             style={{ width: `${Math.min((currentSkill.当前熟练度 / Math.max(currentSkill.升级经验, 1)) * 100, 100)}%` }}
                                         ></div>
                                     </div>
+
+                                    {(() => {
+                                        const equippedSlot = 查询功法已装配槽位(slots, currentSkill);
+                                        const detail = 计算功法数值明细(currentSkill, equippedSlot);
+                                        const allowedSlots = 判定功法适用槽位(currentSkill);
+                                        const canBreakthrough = currentSkill.当前熟练度 >= Math.max(currentSkill.升级经验 || 100, 1) && currentSkill.当前重数 < (currentSkill.最高重数 || 10);
+                                        return (
+                                            <div className="mb-5 space-y-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-wuxia-gold/15 bg-black/50 px-4 py-2.5">
+                                                    <div className="text-xs font-mono text-emerald-300 flex flex-wrap gap-x-3 gap-y-1">
+                                                        <span className="text-gray-400 font-serif">当前重数生效增益：</span>
+                                                        {detail.攻击力 > 0 && <span>攻击 +{detail.攻击力}</span>}
+                                                        {detail.防御力 > 0 && <span>防御 +{detail.防御力}</span>}
+                                                        {detail.身法 > 0 && <span>身法 +{detail.身法}</span>}
+                                                        {detail.气血上限 > 0 && <span>气血上限 +{detail.气血上限}</span>}
+                                                        {detail.灵力上限 > 0 && <span>灵力上限 +{detail.灵力上限}</span>}
+                                                        {detail.调息回复 > 0 && <span>调息 +{detail.调息回复}/息</span>}
+                                                        {detail.暴击率 > 0 && <span>暴击 +{detail.暴击率}%</span>}
+                                                        {detail.闪避率 > 0 && <span>闪避 +{detail.闪避率}%</span>}
+                                                    </div>
+                                                    {character && onUpdateCharacter && (
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            {equippedSlot ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const nextSlots = 卸下功法槽位(slots, currentSkill);
+                                                                        const msg = `已从「${equippedSlot}」卸下「${currentSkill.名称}」。`;
+                                                                        setActionFeedback(msg);
+                                                                        onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
+                                                                    }}
+                                                                    className="rounded border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs font-serif text-amber-200 hover:bg-amber-900/50"
+                                                                >
+                                                                    卸下（{equippedSlot}）
+                                                                </button>
+                                                            ) : (
+                                                                allowedSlots.map((slotName) => (
+                                                                    <button
+                                                                        key={slotName}
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const res = 装配功法到槽位(safeSkills, slots, currentSkill, slotName);
+                                                                            setActionFeedback(res.message);
+                                                                            onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                        }}
+                                                                        className="rounded border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-serif text-emerald-200 hover:bg-emerald-900/50"
+                                                                    >
+                                                                        装配到{slotName}
+                                                                    </button>
+                                                                ))
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const res = 研习功法一步(character, currentSkill.ID || currentSkill.名称);
+                                                                    setActionFeedback(res.message);
+                                                                    if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                                }}
+                                                                className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-3 py-1 text-xs font-serif text-wuxia-gold hover:bg-wuxia-gold/25"
+                                                            >
+                                                                研习修炼（-10精力）
+                                                            </button>
+                                                            {canBreakthrough && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const res = 突破功法重数(character, currentSkill.ID || currentSkill.名称);
+                                                                        setActionFeedback(res.message);
+                                                                        if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                                    }}
+                                                                    className="rounded border border-purple-400/50 bg-purple-950/60 px-3 py-1 text-xs font-serif text-purple-200 hover:bg-purple-900/70"
+                                                                >
+                                                                    突破第 {currentSkill.当前重数 + 1} 层
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                {actionFeedback && (
+                                                    <div className="text-xs font-serif text-wuxia-cyan px-1">{actionFeedback}</div>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div className="flex bg-black/40 border border-wuxia-gold/10 rounded-xl overflow-hidden shadow-inner">
@@ -306,30 +453,42 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                                     <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                                         <StatBox 
                                             label={文案.baseValue} value={currentSkill.基础伤害 || 0} sub={currentSkill.伤害类型 || '无属性'} 
+                                            tooltip={获取功法数值悬浮说明('基础伤害', currentSkill, character)}
                                             icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>}
                                         />
                                         <StatBox 
                                             label={文案.bonusValue} value={`x${currentSkill.加成系数 || 0}`} sub={currentSkill.加成属性 || '无加成'} 
+                                            tooltip={获取功法数值悬浮说明('属性加成', currentSkill, character)}
                                             icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>}
                                         />
                                         <StatBox 
                                             label={文案.energyFactor} value={`x${currentSkill.内力系数 || 0}`} sub={currentSkill.消耗类型 || '能量'}
+                                            tooltip={获取功法数值悬浮说明('灵力系数', currentSkill, character)}
                                             icon={<svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5" /></svg>}
                                         />
                                         
                                         <div className="col-span-2 grid grid-rows-2 gap-3">
                                             <div className="bg-black/40 border border-gray-800 rounded-lg flex items-center px-4 hover:border-wuxia-gold/30 transition-colors">
-                                                <div className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5">
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.castTime}</span>
+                                                <div
+                                                    title={获取功法数值悬浮说明('施展耗时', currentSkill, character)}
+                                                    className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5 cursor-help"
+                                                >
+                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.castTime} ?</span>
                                                     <span className="font-mono text-gray-300 font-bold">{currentSkill.施展耗时 || 1}</span>
                                                 </div>
-                                                <div className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5 ml-4 pl-4">
-                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.cooldown}</span>
+                                                <div
+                                                    title={获取功法数值悬浮说明('冷却时间', currentSkill, character)}
+                                                    className="w-16 shrink-0 border-r border-gray-800 flex flex-col py-1.5 ml-4 pl-4 cursor-help"
+                                                >
+                                                    <span className="text-[10px] text-gray-500 uppercase tracking-widest font-serif mb-0.5">{文案.cooldown} ?</span>
                                                     <span className="font-mono text-gray-300 font-bold">{currentSkill.冷却时间 || 0}</span>
                                                 </div>
                                                 <div className="flex-1 flex justify-end gap-2 items-center min-w-0">
-                                                    <span className="font-serif text-red-400 font-bold bg-red-950/30 px-2 py-0.5 rounded border border-red-900/40 truncate">
-                                                        {文案.cost} {currentSkill.消耗数值 || 0} {currentSkill.消耗类型 || '精力'}
+                                                    <span
+                                                        title={获取功法数值悬浮说明('消耗数值', currentSkill, character)}
+                                                        className="font-serif text-red-400 font-bold bg-red-950/30 px-2 py-0.5 rounded border border-red-900/40 truncate cursor-help"
+                                                    >
+                                                        {文案.cost} {currentSkill.消耗数值 || 0} {currentSkill.消耗类型 || '精力'} ?
                                                     </span>
                                                 </div>
                                             </div>
@@ -391,10 +550,15 @@ const KungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfi
                                                 </div>
                                                 <div className="bg-gradient-to-br from-black/40 to-black/80 border border-emerald-900/20 p-4 rounded-xl shadow-inner divide-y divide-emerald-900/20">
                                                     {currentSkill.被动修正.map((mod, i) => (
-                                                        <div key={`mod-${i}`} className="flex justify-between items-center text-sm py-2.5 first:pt-0 last:pb-0 hover:bg-emerald-950/10 px-2 -mx-2 rounded transition-colors group">
+                                                        <div
+                                                            key={`mod-${i}`}
+                                                            title={获取功法数值悬浮说明('被动修正', currentSkill, character, mod)}
+                                                            className="flex justify-between items-center text-sm py-2.5 first:pt-0 last:pb-0 hover:bg-emerald-950/10 px-2 -mx-2 rounded transition-colors group cursor-help"
+                                                        >
                                                             <span className="text-gray-300 font-serif flex items-center gap-2">
                                                                 <span className="w-1 h-1 rounded-full bg-emerald-500/30 group-hover:bg-emerald-500 transition-colors"></span>
                                                                 {mod.属性名}
+                                                                <span className="text-[10px] text-emerald-500/70">(悬浮说明)</span>
                                                             </span>
                                                             <span className="text-emerald-400 font-mono font-bold bg-emerald-950/40 border border-emerald-900/30 px-2 py-0.5 rounded shadow-[0_0_5px_rgba(52,211,153,0.1)]">
                                                                 {mod.数值 > 0 ? '+' : ''}{mod.数值}{mod.类型 === '百分比' ? '%' : ''}

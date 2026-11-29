@@ -41,6 +41,7 @@ import { 清理内嵌图片冗余字段 } from '../../utils/imageAssets';
 import { 计算历史游玩回合数 } from '../../utils/saveTurn';
 import { 修复旧姓名库误改NPC姓名列表 } from '../../utils/npcNameRepair';
 import { 修复开局伙伴社交列表, 恢复开局伙伴队伍身份 } from '../../utils/openingCompanion';
+import { 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import { parseStoryRawText, 提取首尾思考区段, 提取首个标签内容 } from '../../services/ai/storyResponseParser';
 import { 同步角色与门派状态 } from './storyState';
@@ -945,6 +946,17 @@ export const 执行读取存档 = async (
         });
         loadedHistoryForState = repairedOpeningHistory;
     }
+    // 2.0.2 的重开成功存档可能把上一轮开局错误一起落盘。只处理成功正文之前的历史，
+    // 保留还需重试的开局，以及正文之后各回合的错误和可编辑原文。
+    const firstStory = loadedHistoryForState.findIndex(item => item?.role === 'assistant'
+        && item.structuredResponse?.logs?.some(log => log?.text?.trim())
+        && !(item.content === 'Opening Parse Failed' && item.structuredResponse.logs.some(log => log?.text?.startsWith('【开局解析失败】'))));
+    if (firstStory > 0) {
+        loadedHistoryForState = [
+            ...清理开局临时历史(loadedHistoryForState.slice(0, firstStory)),
+            ...loadedHistoryForState.slice(firstStory)
+        ];
+    }
     const openingLogs = save.元数据?.已核对开局局外人物 && !repairedOpeningHistory ? [] : 读取开局公开正文(loadedHistoryForState);
     const recoveredSocial = 补录公开局外人物({ social: socialWithMembership, logs: openingLogs || [],
         playerName: loadedRole.姓名, directorBible: loadedDirectorBible, tasks: save.任务列表 });
@@ -1131,7 +1143,7 @@ export const 执行读取存档 = async (
         anchors: loadedAnchors.anchors.length,
         currentAnchorId: loadedAnchors.currentAnchorId
     });
-    const restoredRerollSnapshot = deps.推入重Roll快照 ? 构建读档后重Roll快照(save, {
+    const restoredRerollSnapshot = deps.推入重Roll快照 ? 构建读档后重Roll快照({ ...save, 历史记录: loadedHistoryForState }, {
         role: loadedRole,
         env: normalizedEnv,
         social: loadedSocial,

@@ -93,17 +93,29 @@ const 打开JSON文件 = async (): Promise<string> => {
 };
 
 export const 创建设置持久化工作流 = (deps: 设置持久化工作流依赖) => {
-    const saveSettings = async (newConfig: 接口设置结构) => {
-        const normalized = 规范化接口设置(newConfig);
-        deps.同步接口配置(normalized);
-        写入接口设置本地镜像(normalized);
-        await dbService.保存设置(设置键.API配置, normalized);
+    let settingsPersistQueue: Promise<void> = Promise.resolve();
+
+    const enqueueSettingsPersist = <T,>(task: () => Promise<T>): Promise<T> => {
+        const run = settingsPersistQueue.then(task, task);
+        settingsPersistQueue = run.then(() => undefined, () => undefined);
+        return run;
     };
 
-    const updateApiConfig = (updater: (config: 接口设置结构) => 接口设置结构) => {
-        const nextConfig = updater(规范化接口设置(deps.获取接口配置()));
-        return saveSettings(nextConfig);
+    const persistNormalizedSettings = async (normalized: 接口设置结构) => {
+        await dbService.保存设置(设置键.API配置, normalized);
+        deps.同步接口配置(normalized);
+        写入接口设置本地镜像(normalized);
     };
+
+    const saveSettings = (newConfig: 接口设置结构) => enqueueSettingsPersist(async () => {
+        const normalized = 规范化接口设置(newConfig);
+        await persistNormalizedSettings(normalized);
+    });
+
+    const updateApiConfig = (updater: (config: 接口设置结构) => 接口设置结构) => enqueueSettingsPersist(async () => {
+        const nextConfig = 规范化接口设置(updater(规范化接口设置(deps.获取接口配置())));
+        await persistNormalizedSettings(nextConfig);
+    });
 
     const loadBuiltinPromptEntries = async () => {
         try {

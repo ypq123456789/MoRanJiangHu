@@ -3,6 +3,7 @@ import { 任务分类列表, 任务结构, 任务类型 } from '../../../models/
 import { IconBackpack, IconTarget, IconCoins, IconScroll } from '../../ui/Icons';
 import { 提取任务世界, 规范化任务列表自动结算 } from '../../../utils/taskCompat';
 import type { 题材界面文案 } from '../../../utils/resourceLabels';
+import { formatGameDateTimeTraditional, formatGameTime24hTooltip } from '../../../utils/gameTimeFormat';
 
 interface Props {
     tasks: 任务结构[];
@@ -343,11 +344,17 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                 {/* 截止日期印章 */}
                                 {currentTask.截止时间 && (
                                     <div className="mt-8 pt-6 border-t border-gray-800 flex justify-end relative z-10">
-                                        <div className="inline-flex items-center gap-3 border-2 border-red-900/50 bg-red-950/10 px-6 py-2 rounded shadow-sm transform -rotate-2">
+                                        <div
+                                            className="group relative inline-flex items-center gap-3 border-2 border-red-900/50 bg-red-950/10 px-6 py-2 rounded shadow-sm transform -rotate-2 cursor-help"
+                                            title={formatGameTime24hTooltip(currentTask.截止时间)}
+                                        >
                                             <span className="text-red-500 text-xl font-serif">印</span>
                                             <div className="flex flex-col text-red-500/80 font-serif">
                                                 <span className="text-[10px] uppercase tracking-widest mb-0.5">大限将至</span>
-                                                <span className="font-mono text-sm">{currentTask.截止时间}</span>
+                                                <span className="font-mono text-sm">{formatGameDateTimeTraditional(currentTask.截止时间)}</span>
+                                            </div>
+                                            <div className="pointer-events-none absolute bottom-full right-0 mb-2 hidden whitespace-nowrap rounded border border-red-800/60 bg-black/90 px-2.5 py-1 text-xs text-red-200 shadow-lg group-hover:block">
+                                                {formatGameTime24hTooltip(currentTask.截止时间)}
                                             </div>
                                         </div>
                                     </div>

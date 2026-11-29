@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { 环境信息结构, 节日结构, 视觉设置结构 } from '../../types';
 import { 构建区域文字样式 } from '../../utils/visualSettings';
 import { normalizeCanonicalGameTime } from '../../hooks/useGame/timeUtils';
+import { mapHourToWuxia, mapMinuteToKe, formatGameTime24hTooltip } from '../../utils/gameTimeFormat';
 import { setNativeSystemBarsHidden } from '../../utils/nativeRuntime';
 import { 计算游戏历程天数 } from '../../utils/gameTimeJourney';
 import './TopBar.css';
@@ -274,29 +275,6 @@ const parseEnvTime = (env?: 环境信息结构): { year: number; month: number; 
     const hour = Number(match[4]);
     const minute = Number(match[5]);
     return { year, month, day, hour, minute };
-};
-
-const mapHourToWuxia = (hour: number): string => {
-    if (hour >= 23 || hour < 1) return '子时';
-    if (hour < 3) return '丑时';
-    if (hour < 5) return '寅时';
-    if (hour < 7) return '卯时';
-    if (hour < 9) return '辰时';
-    if (hour < 11) return '巳时';
-    if (hour < 13) return '午时';
-    if (hour < 15) return '未时';
-    if (hour < 17) return '申时';
-    if (hour < 19) return '酉时';
-    if (hour < 21) return '戌时';
-    return '亥时';
-};
-
-const mapMinuteToKe = (minute: number): string => {
-    if (minute === 30) return '正刻';
-    if (minute < 15) return '初刻';
-    if (minute < 30) return '一刻';
-    if (minute < 45) return '二刻';
-    return '三刻';
 };
 
 const 构建日期短文本 = (parsedTime: { month: number; day: number } | null | undefined): string => {
@@ -1089,7 +1067,9 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                         className="desktop-game-topbar-date-card topbar-btn topbar-datetime-btn"
                         aria-pressed={isFullscreen}
                         aria-label={`${fullDateStr}，${isFullscreen ? '退出全屏' : '进入全屏'}`}
-                        title={isFullscreen ? '点击退出全屏' : '点击进入全屏'}
+                        title={parsedTime
+                            ? `${formatGameTime24hTooltip((环境 as any)?.时间)} · 点击${isFullscreen ? '退出全屏' : '进入全屏'}`
+                            : (isFullscreen ? '点击退出全屏' : '点击进入全屏')}
                     >
                         {parsedTime && (
                             <>

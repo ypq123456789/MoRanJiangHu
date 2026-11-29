@@ -2,7 +2,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { 获取队列阶段重新生成动作 } from '../../../utils/queueStageActions';
+import { formatGenerationErrorForDisplay } from '../../../utils/generationErrorDisplay';
 import { 门派研习标记 } from '../../../utils/sectLibrary';
+import { 检测移动目的地冲突 } from '../../../utils/travelConflict';
 
 type QuickRestartMode = 'world_only' | 'opening_only' | 'all';
 
@@ -176,6 +178,7 @@ interface Props {
     ) => Promise<SendResult> | SendResult;
     onStop: () => void;
     onCancelVariableGeneration?: () => void;
+    variableQueueGeneration?: number;
     onRetryLatestVariableGeneration?: (options?: {
         onVariableGenerationProgress?: (progress: VariableGenerationProgress) => void;
     }) => Promise<string | null> | string | null;
@@ -227,6 +230,7 @@ const InputArea: React.FC<Props> = ({
     onSend,
     onStop,
     onCancelVariableGeneration,
+    variableQueueGeneration = 0,
     onRetryLatestVariableGeneration,
     onRetryLatestStage,
     onRegenerate,
@@ -263,6 +267,7 @@ const InputArea: React.FC<Props> = ({
     stageStreamMode = {}
 }) => {
     const [content, setContent] = useState('');
+    const [travelConflictError, setTravelConflictError] = useState('');
     const [isStreaming, setIsStreaming] = useState(isStreamingDefault);
     const [lastSentContent, setLastSentContent] = useState('');
     const appliedDraftToken = useRef<number | null>(null);
@@ -276,6 +281,13 @@ const InputArea: React.FC<Props> = ({
     const [worldEvolutionProgress, setWorldEvolutionProgress] = useState<WorldEvolutionProgress | null>(null);
     const [planningProgress, setPlanningProgress] = useState<PlanningProgress | null>(null);
     const [variableGenerationProgress, setVariableGenerationProgress] = useState<VariableGenerationProgress | null>(null);
+    const variableRetryRef = useRef<symbol | null>(null);
+    const [variableRetryPending, setVariableRetryPending] = useState(false);
+    useLayoutEffect(() => {
+        setVariableRetryPending(false);
+        setVariableGenerationProgress(null);
+        return () => { variableRetryRef.current = null; };
+    }, [variableQueueGeneration]);
     const [mapUpdateProgress, setMapUpdateProgress] = useState<MapUpdateProgress | null>(null);
     const [expandedRawStageId, setExpandedRawStageId] = useState<string | null>(null);
     const [mainStoryElapsed, setMainStoryElapsed] = useState(0);
@@ -451,7 +463,7 @@ const InputArea: React.FC<Props> = ({
     const 记录并设置队列进度 = <T extends QueueProgressPayload>(
         stage: string,
         progress: T,
-        setter: React.Dispatch<React.SetStateAction<T | null>>
+        setter: (progress: NoInfer<T>) => void
     ) => {
         const now = 获取性能时间();
         const previous = queueProgressDebugRef.current[stage];
@@ -517,6 +529,12 @@ const InputArea: React.FC<Props> = ({
     const handleSend = async () => {
         if (!content.trim()) return;
         if (loading || isPreparing) return;
+        const travelConflict = 检测移动目的地冲突(content);
+        if (travelConflict.hasConflict) {
+            setTravelConflictError(`检测到多个互相冲突的移动目的地（${travelConflict.destinations.join(' 与 ')}），请仅保留一个目标后再发送。`);
+            return;
+        }
+        setTravelConflictError('');
         setSendingContent(content);
         let restoreDraft = true;
         setErrorModal(prev => ({ ...prev, open: false }));
@@ -696,25 +714,33 @@ const InputArea: React.FC<Props> = ({
     };
 
     const handleRetryVariableGeneration = async () => {
-        if (!onRetryLatestVariableGeneration) return;
-        setVariableGenerationProgress({
-            phase: 'start',
-            text: '正在基于当前正文继续变量生成...'
-        });
+        if (busy || variableRetryRef.current || !canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration) return;
+        const retry = Symbol();
+        variableRetryRef.current = retry;
+        setVariableRetryPending(true);
         setQueueCollapsed(false);
-        const retryError = await Promise.resolve(onRetryLatestVariableGeneration({
-            onVariableGenerationProgress: (progress) => 记录并设置队列进度('variable.manual-retry', progress, setVariableGenerationProgress)
-        }));
-        if (typeof retryError === 'string' && retryError.trim().length > 0) {
-            setVariableGenerationProgress({
-                phase: 'error',
-                text: `${retryError.trim()}\n已保留当前正文，可稍后继续生成。`
-            });
-            setErrorModal({
-                open: true,
-                title: '继续变量生成失败',
-                content: retryError
-            });
+        let hasErrorProgress = false;
+        const onProgress = (progress: VariableGenerationProgress) => {
+            if (variableRetryRef.current !== retry) return;
+            hasErrorProgress = progress.phase === 'error';
+            if (!isOpeningQueue) 记录并设置队列进度('variable.manual-retry', progress, setVariableGenerationProgress);
+        };
+        onProgress({ phase: 'start', text: '正在基于当前正文继续变量生成...' });
+        let errorMessage = '';
+        try {
+            const result = await onRetryLatestVariableGeneration({ onVariableGenerationProgress: onProgress });
+            if (typeof result === 'string') errorMessage = result.trim();
+        } catch (error) {
+            errorMessage = error instanceof Error ? error.message : '变量生成失败';
+        } finally {
+            if (variableRetryRef.current === retry) {
+                if (errorMessage) {
+                    if (!hasErrorProgress) onProgress({ phase: 'error', text: errorMessage });
+                    setErrorModal({ open: true, title: '继续变量生成失败', content: formatGenerationErrorForDisplay(errorMessage) });
+                }
+                variableRetryRef.current = null;
+                setVariableRetryPending(false);
+            }
         }
     };
 
@@ -890,7 +916,7 @@ const InputArea: React.FC<Props> = ({
         .map(normalizeOptionText)
         .filter(item => item.length > 0 && !isProtocolTagOption(item));
 
-    const busy = loading || isPreparing || variableGenerationRunning || postStoryQueueRunning;
+    const busy = loading || isPreparing || variableGenerationRunning || postStoryQueueRunning || variableRetryPending;
     const recallRunning = isPreparing && !loading;
     const effectivePolishProgress = polishProgress || openingPolishProgress;
     const effectiveVariableGenerationProgress = variableGenerationProgress || openingVariableGenerationProgress;
@@ -922,7 +948,7 @@ const InputArea: React.FC<Props> = ({
         channelName: mainStoryModelInfo?.channelName || '未配置渠道',
         modelName: mainStoryModelInfo?.modelName || '未选择模型'
     };
-    const pipelineStages = (isOpeningQueue ? [
+    const pipelineStages: { id: string; label: string; progress: QueueProgressPayload | null }[] = (isOpeningQueue ? [
         { id: 'opening-input', label: '玩家建档输入', progress: openingLocalProgress },
         { id: 'opening-story', label: '开局主剧情', progress: openingStoryProgress },
         { id: 'opening-polish', label: '开局文章优化', progress: openingPolishProgress },
@@ -1113,7 +1139,7 @@ const InputArea: React.FC<Props> = ({
                                         const hasVisibleProgressText = Boolean(
                                             typeof progressText === 'string'
                                             && progressText.trim().length > 0
-                                            && isRunningStage
+                                            && (isRunningStage || (isVariableStage && (phase === 'done' || phase === 'cancelled')))
                                         );
                                         const rerunAction = !isRunningStage && !variableGenerationRunning
                                             ? 获取队列阶段重新生成动作({
@@ -1121,7 +1147,7 @@ const InputArea: React.FC<Props> = ({
                                                 phase,
                                                 isOpeningQueue,
                                                 hasReroll: canReroll,
-                                                hasRetryLatestVariableGeneration: Boolean(canRetryLatestVariableGeneration && onRetryLatestVariableGeneration),
+                                                hasRetryLatestVariableGeneration: Boolean(!busy && canRetryLatestVariableGeneration && onRetryLatestVariableGeneration),
                                                 hasRetryLatestStage: Boolean(onRetryLatestStage),
                                                 hasQuickRestart: Boolean(canQuickRestart && onQuickRestart)
                                             })
@@ -1138,6 +1164,7 @@ const InputArea: React.FC<Props> = ({
                                                         )}
                                                         <span className="text-sm text-gray-100">{stage.label}</span>
                                                         {phase === 'skipped' && <span className="text-xs text-gray-400">已跳过</span>}
+                                                        {isVariableStage && phase === 'done' && <span className="text-xs text-green-400 [html[data-theme=day]_&]:text-green-800">已完成</span>}
                                                         {elapsedText && <span className="text-[11px] text-gray-500 font-mono">{elapsedText}</span>}
                                                         {(() => {
                                                             const id = stage.id.replace(/^opening-/, '').replace(/^story$/, 'main');
@@ -1179,9 +1206,9 @@ const InputArea: React.FC<Props> = ({
                                                                         void handleRetryStage(stage.id);
                                                                     }
                                                                 }}
-                                                                className="text-xs px-2 py-1 border border-cyan-400/40 text-cyan-100 rounded hover:bg-cyan-500/10"
+                                                                className="shrink-0 text-xs px-2 py-1 border border-cyan-400/40 text-cyan-100 rounded hover:bg-cyan-500/10 [html[data-theme=day]_&]:border-cyan-700 [html[data-theme=day]_&]:text-cyan-900"
                                                             >
-                                                                {rerunAction === 'quick-opening-all' ? '重跑世界观+开局' : '重新生成'}
+                                                                {rerunAction === 'retry-variable' ? '变量续跑' : rerunAction === 'quick-opening-all' ? '重跑世界观+开局' : '重新生成'}
                                                             </button>
                                                         )}
                                                         {commandTexts.length > 0 && (
@@ -1225,13 +1252,13 @@ const InputArea: React.FC<Props> = ({
                                                     </pre>
                                                 )}
                                                 {!isRunningStage && phase === 'skipped' && typeof progressText === 'string' && progressText.trim().length > 0 && (
-                                                    <div className="mt-1 text-[11px] leading-5 text-gray-500">
-                                                        跳过原因：{progressText}
+                                                    <div className="mt-1 text-[11px] leading-5 text-gray-500 [overflow-wrap:anywhere]">
+                                                        跳过原因：{formatGenerationErrorForDisplay(progressText)}
                                                     </div>
                                                 )}
                                                 {(phase === 'error' && stage.progress?.text) && (
-                                                    <pre className="mt-2 text-sm whitespace-pre-wrap text-red-300 leading-relaxed max-h-24 overflow-y-auto no-scrollbar">
-                                                        {stage.progress.text}
+                                                    <pre className="mt-2 text-sm whitespace-pre-wrap text-red-300 leading-relaxed max-h-24 overflow-y-auto no-scrollbar [overflow-wrap:anywhere]">
+                                                        {formatGenerationErrorForDisplay(stage.progress.text)}
                                                     </pre>
                                                 )}
                                                 {(stage.progress?.channelName || (!hidesModel && stage.progress?.modelName)) && (
@@ -1617,7 +1644,7 @@ const InputArea: React.FC<Props> = ({
                     </button>
                     <button
                         onClick={() => { void handleRetryVariableGeneration(); }}
-                        disabled={loading || isPreparing || !canRetryLatestVariableGeneration}
+                        disabled={busy || !canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration}
                         className="min-h-11 md:min-h-0 gap-1.5 px-2 text-xs rounded-md flex items-center justify-center text-cyan-300 hover:text-cyan-100 hover:bg-cyan-900/20 transition-all disabled:opacity-30"
                         title={canRetryLatestVariableGeneration ? "基于当前正文继续变量生成" : "当前没有可继续变量生成的最新回合"}
                     >
@@ -1648,6 +1675,11 @@ const InputArea: React.FC<Props> = ({
                     )}
                 </div>
 
+                {travelConflictError && (
+                    <div role="alert" className="mb-2 rounded border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs text-amber-200">
+                        {travelConflictError}
+                    </div>
+                )}
                 <div className={`action-input min-w-0 flex items-center overflow-hidden rounded-lg border border-gray-700/50 bg-black/40 shadow-inner md:px-4 ${busy ? 'opacity-50' : 'focus-within:border-wuxia-gold/50'}`}>
                     <textarea
                         ref={textareaRef}
@@ -1804,7 +1836,7 @@ const InputArea: React.FC<Props> = ({
                                 ✕
                             </button>
                         </div>
-                        <div className="max-h-[60vh] overflow-y-auto custom-scrollbar rounded-md border border-gray-700/80 bg-black/60 p-3 text-xs text-gray-200 whitespace-pre-wrap">
+                        <div className="max-h-[60vh] overflow-y-auto custom-scrollbar rounded-md border border-gray-700/80 bg-black/60 p-3 text-xs text-gray-200 whitespace-pre-wrap [overflow-wrap:anywhere]">
                             {errorModal.content}
                         </div>
                         <div className="pt-4 flex justify-end">

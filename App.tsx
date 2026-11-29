@@ -2047,6 +2047,14 @@ const App: React.FC = () => {
         const sect = state.玩家门派;
         const rule = sect?.月俸规则;
         if (!sect || !rule) return;
+        if (sectLocation !== '门内') {
+            actions.pushNotification({
+                title: '需返回门派领取',
+                message: `当前不在【${sect.名称}】驻地内，请先前往门派后再领取${题材界面文案.组织.补给名称}。`,
+                tone: 'info'
+            });
+            return;
+        }
         const match = String(state.环境?.时间 || '').match(/^(\d{1,6})[:/-](\d{1,2})/);
         const year = match ? Number(match[1]) : 1;
         const month = match ? Number(match[2]) : 1;
@@ -2084,7 +2092,14 @@ const App: React.FC = () => {
             message: amount > 0 ? `已到账 ${amount}。` : '本月领取记录已更新。',
             tone: 'success'
         });
-    }, [actions, setters, state.玩家门派, state.环境?.时间, state.角色, 题材界面文案.组织.已领取补给, 题材界面文案.组织.补给名称]);
+    }, [actions, setters, sectLocation, state.玩家门派, state.环境?.时间, state.角色, 题材界面文案.组织.已领取补给, 题材界面文案.组织.补给名称]);
+    const handleGoToSect = React.useCallback(() => {
+        const sect = state.玩家门派;
+        const sectName = String(sect?.名称 || '').trim();
+        if (!sectName) return;
+        insertChatDraft(`前往【${sectName}】`);
+        setters.setShowSect(false);
+    }, [state.玩家门派, insertChatDraft, setters]);
     const handleLearnNpcSkill = React.useCallback((npc: any, skill: any) => {
         const npcName = String(npc?.姓名 || npc?.名称 || '该人物').trim();
         const skillName = String(skill?.名称 || '技艺').trim();
@@ -3211,6 +3226,7 @@ const App: React.FC = () => {
                                     onStop={actions.handleStop}
                                     onCancelVariableGeneration={actions.handleCancelVariableGeneration}
                                     onRetryLatestVariableGeneration={actions.handleRetryLatestVariableGeneration}
+                                    variableQueueGeneration={meta.variableQueueGeneration}
                                     onRetryLatestStage={actions.handleRetryLatestStage}
                                     onRegenerate={actions.handleRegenerate}
                                     onRecoverParseErrorRaw={actions.handleRecoverFromParseErrorRaw}
@@ -4214,6 +4230,12 @@ const App: React.FC = () => {
                             {isMobile ? (
                                 <MobileKungfuModal
                                     skills={safeCharacter?.功法列表 || []}
+                                    character={safeCharacter}
+                                    onUpdateCharacter={(nextChar, message) => {
+                                        setters.setCharacter(nextChar);
+                                        if (message) actions.pushNotification({ title: '修行变动', message, tone: 'info' });
+                                        void actions.performAutoSave({ role: nextChar, force: true });
+                                    }}
                                     topicMode={state.开局配置?.题材模式}
                                     runtimeProfile={state.开局配置?.modeRuntimeProfile}
                                     onClose={() => setters.setShowKungfu(false)}
@@ -4221,6 +4243,12 @@ const App: React.FC = () => {
                             ) : (
                                 <KungfuModal
                                     skills={safeCharacter?.功法列表 || []}
+                                    character={safeCharacter}
+                                    onUpdateCharacter={(nextChar, message) => {
+                                        setters.setCharacter(nextChar);
+                                        if (message) actions.pushNotification({ title: '修行变动', message, tone: 'info' });
+                                        void actions.performAutoSave({ role: nextChar, force: true });
+                                    }}
                                     topicMode={state.开局配置?.题材模式}
                                     runtimeProfile={state.开局配置?.modeRuntimeProfile}
                                     onClose={() => setters.setShowKungfu(false)}
@@ -4342,6 +4370,7 @@ const App: React.FC = () => {
                                     onLearnBook={handleLearnSectBook}
                                     onClaimMonthlyStipend={handleClaimMonthlyStipend}
                                     onExchange={handleSectExchange}
+                                    onGoToSect={handleGoToSect}
                                     sectLocation={sectLocation}
                                     learnedBookIds={learnedSectBookIds}
                                     onClose={() => setters.setShowSect(false)}
@@ -4358,6 +4387,7 @@ const App: React.FC = () => {
                                     onLearnBook={handleLearnSectBook}
                                     onClaimMonthlyStipend={handleClaimMonthlyStipend}
                                     onExchange={handleSectExchange}
+                                    onGoToSect={handleGoToSect}
                                     sectLocation={sectLocation}
                                     learnedBookIds={learnedSectBookIds}
                                     onClose={() => setters.setShowSect(false)}

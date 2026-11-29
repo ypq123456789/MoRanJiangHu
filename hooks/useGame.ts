@@ -510,6 +510,12 @@ export const useGame = () => {
         会话代次Ref.current += 1;
         abortControllerRef.current?.abort();
         abortControllerRef.current = null;
+        setLoading(false);
+        if (variableGenerationAbortControllerRef.current) {
+            variableGenerationAbortControllerRef.current.abort();
+            variableGenerationAbortControllerRef.current = null;
+            set变量生成中(false);
+        }
         清空开局阶段进度();
     };
     const 替换场外交易暂存 = (value: 场外交易记录结构[]) => {
@@ -661,7 +667,9 @@ export const useGame = () => {
     const [开局世界演变进度, set开局世界演变进度] = useState<开局独立阶段进度 | null>(null);
     const [开局规划进度, set开局规划进度] = useState<开局独立阶段进度 | null>(null);
     const [开局地图更新进度, set开局地图更新进度] = useState<开局独立阶段进度 | null>(null);
+    const 变量队列代次Ref = useRef(0);
     const 清空开局阶段进度 = () => {
+        变量队列代次Ref.current += 1;
         set开局主剧情进度(null);
         set开局导演进度(null);
         set开局文章优化进度(null);
@@ -755,6 +763,7 @@ export const useGame = () => {
     // worldbooks 为 null 表示捕获时世界书尚未加载完成，恢复时跳过世界书（绝不用空数组覆盖玩家世界书）
     const 开局提示词基线Ref = useRef<{ prompts: 提示词结构[]; worldbooks: 世界书结构[] | null; capturedAt: number } | null>(null);
     const 捕获开局提示词基线 = async (promptPool?: 提示词结构[]): Promise<void> => {
+        const generation = 会话代次Ref.current;
         const baselinePool = Array.isArray(promptPool) && promptPool.length > 0 ? promptPool : prompts;
         if (!Array.isArray(baselinePool) || baselinePool.length === 0) return;
         // [修复] 世界书列表是异步加载的：state 为空时改从 db 读，仍为空则记 null（不捕获），
@@ -772,6 +781,7 @@ export const useGame = () => {
                 console.error('读取世界书基线来源失败', error);
             }
         }
+        if (generation !== 会话代次Ref.current) return;
         const baseline = {
             prompts: 深拷贝(baselinePool),
             worldbooks: baselineWorldbooks,
@@ -785,6 +795,7 @@ export const useGame = () => {
         }
     };
     const 恢复开局提示词基线 = async (): Promise<{ prompts: 提示词结构[]; worldbooks: 世界书结构[] | null; capturedAt: number } | null> => {
+        const generation = 会话代次Ref.current;
         let baseline = 开局提示词基线Ref.current;
         if (!baseline) {
             try {
@@ -796,7 +807,7 @@ export const useGame = () => {
                 console.error('读取开局提示词基线失败', error);
             }
         }
-        if (!baseline || !Array.isArray(baseline.prompts) || baseline.prompts.length === 0) return null;
+        if (generation !== 会话代次Ref.current || !baseline || !Array.isArray(baseline.prompts) || baseline.prompts.length === 0) return null;
         开局提示词基线Ref.current = baseline;
         const restoredPrompts = 深拷贝(baseline.prompts);
         setPrompts(restoredPrompts);
@@ -805,6 +816,7 @@ export const useGame = () => {
         } catch (error) {
             console.error('恢复提示词池基线失败', error);
         }
+        if (generation !== 会话代次Ref.current) return null;
         if (Array.isArray(baseline.worldbooks) && baseline.worldbooks.length > 0) {
             const restoredWorldbooks = 深拷贝(baseline.worldbooks);
             set世界书列表(restoredWorldbooks);
@@ -827,15 +839,17 @@ export const useGame = () => {
     // 仅当最近一条 auto 存档属于本局开局（开场基态应用之后创建）时才删除，
     // 避免快速重开误删历史存档
     const 删除本局开局自动存档 = async (): Promise<void> => {
+        const generation = 会话代次Ref.current;
         try {
             const latestAutoTimestamp = await dbService.读取最近自动存档时间戳();
+            if (generation !== 会话代次Ref.current) return;
             if (latestAutoTimestamp > 0 && 最近开场基态时间Ref.current > 0 && latestAutoTimestamp >= 最近开场基态时间Ref.current) {
                 try {
                     await dbService.删除最近自动存档();
                 } catch (error) {
                     console.error('删除最近自动存档失败', error);
                 } finally {
-                    重置自动存档状态();
+                    if (generation === 会话代次Ref.current) 重置自动存档状态();
                 }
             }
         } catch (error) {
@@ -2973,29 +2987,6 @@ export const useGame = () => {
             && 历史记录.some(item => item?.role === 'user' && typeof item?.content === 'string' && item.content.trim().length > 0);
     };
 
-    const 替换流式草稿为失败提示 = (history: 聊天记录结构[], errorMessage: string): 聊天记录结构[] => {
-        const next = Array.isArray(history) ? [...history] : [];
-        const failureText = `【生成失败】${errorMessage || '未知错误'}`;
-        for (let i = next.length - 1; i >= 0; i -= 1) {
-            const item = next[i];
-            if (item?.role === 'assistant' && !item?.structuredResponse) {
-                next[i] = {
-                    ...item,
-                    content: failureText
-                };
-                return next;
-            }
-        }
-        return [
-            ...next,
-            {
-                role: 'assistant',
-                content: failureText,
-                timestamp: Date.now()
-            }
-        ];
-    };
-
     const 更新流式草稿为自动重试提示 = (
         history: 聊天记录结构[],
         attempt: number,
@@ -3726,6 +3717,8 @@ export const useGame = () => {
         场景图片档案Ref,
         scrollRef,
         获取会话代次: () => 会话代次Ref.current,
+        获取变量队列代次: () => 变量队列代次Ref.current,
+        设置开局变量续跑进度: progress => set开局变量生成进度(current => current ? progress : null),
         通知重解析异常: (message) => 推送右下角提示({ title: '回合重解析', message, tone: 'error' }),
         获取最新快照: () => 回合快照栈Ref.current[回合快照栈Ref.current.length - 1] || null,
         回档到快照,
@@ -4475,7 +4468,6 @@ export const useGame = () => {
         创建空记忆系统,
         应用开场基态,
         追加系统消息,
-        替换流式草稿为失败提示,
         记录变量生成上下文,
         深拷贝,
         performAutoSave,
@@ -4795,6 +4787,7 @@ export const useGame = () => {
             canRerollLatest: 可重Roll计数 > 0,
             reRollCount: 可重Roll计数,
             canRetryLatestVariableGeneration: 可重Roll计数 > 0 && 最新AI回合可继续变量生成,
+            variableQueueGeneration: 变量队列代次Ref.current,
             canQuickRestart: Boolean(最近开局配置),
             worldEvolutionEnabled: 已进入主剧情回合() && apiConfig?.功能模型占位?.世界演变功能启用 !== false && 接口配置是否可用(获取世界演变接口配置(apiConfig)),
             worldEvolutionUpdating: 世界演变更新中,

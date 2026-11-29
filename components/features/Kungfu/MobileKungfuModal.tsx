@@ -5,9 +5,23 @@ import { 获取题材界面文案 } from '../../../utils/resourceLabels';
 import { 格式化能力类别 } from '../../../utils/abilityCategoryLabels';
 import { 是否自定义模式运行时配置 } from '../../../utils/effectiveTopicProfile';
 import type { ModeRuntimeProfile, 题材模式类型 } from '../../../models/system';
+import type { 角色数据结构 } from '../../../types';
+import {
+    规范化功法装配,
+    查询功法已装配槽位,
+    判定功法适用槽位,
+    装配功法到槽位,
+    卸下功法槽位,
+    计算功法数值明细,
+    获取功法数值悬浮说明,
+    研习功法一步,
+    突破功法重数
+} from '../../../utils/cultivationSystem';
 
 interface Props {
     skills: 功法结构[];
+    character?: 角色数据结构 | null;
+    onUpdateCharacter?: (next: 角色数据结构, message?: string) => void;
     onClose: () => void;
     topicMode?: string;
     runtimeProfile?: ModeRuntimeProfile | null;
@@ -37,15 +51,20 @@ const 获取移动功法文案 = (topicMode?: string, runtimeProfile?: ModeRunti
     };
 };
 
-const MobileKungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtimeProfile }) => {
+const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, onClose, topicMode, runtimeProfile }) => {
     const 文案 = 获取移动功法文案(topicMode, runtimeProfile);
     const 使用自定义类别 = 是否自定义模式运行时配置(runtimeProfile, topicMode as 题材模式类型 | undefined);
     // 官方模式保持移动端历史展示（直接渲染原始类别），仅自定义模式包走统一类别换源
     const 显示类别 = (value?: string) => (
         使用自定义类别 ? 格式化能力类别(value, topicMode as 题材模式类型 | undefined, runtimeProfile) : value
     );
-    const safeSkills = Array.isArray(skills) ? skills : [];
+    const safeSkills = useMemo(() => (Array.isArray(skills) ? skills : []), [skills]);
     const [selectedId, setSelectedId] = useState<string | null>(safeSkills.length > 0 ? safeSkills[0].ID : null);
+    const [actionFeedback, setActionFeedback] = useState<string>('');
+    const slots = useMemo(
+        () => 规范化功法装配(safeSkills, character?.功法装配),
+        [safeSkills, character?.功法装配]
+    );
 
     useEffect(() => {
         if (!selectedId || !safeSkills.some((s) => s.ID === selectedId)) {
@@ -120,13 +139,89 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, onClose, topicMode, runtim
                             <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-2">
                                 <div className="text-[10px] text-gray-500 tracking-[0.2em]">{文案.params}</div>
                                 <div className="grid grid-cols-2 gap-2 text-[11px]">
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.baseValue}: {current.基础伤害}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.energyFactor}: x{current.内力系数}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.castTime}: {current.施展耗时}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.cooldown}: {current.冷却时间}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.cost}: {current.消耗数值}{current.消耗类型}</div>
-                                    <div className="border border-gray-800 rounded p-2 text-gray-300">{文案.target}: {current.目标类型}({current.最大目标数})</div>
+                                    <div title={获取功法数值悬浮说明('基础伤害', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.baseValue}: {current.基础伤害}</div>
+                                    <div title={获取功法数值悬浮说明('属性加成', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">属性加成: x{current.加成系数 || 0} ({current.加成属性 || '力量'})</div>
+                                    <div title={获取功法数值悬浮说明('灵力系数', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.energyFactor}: x{current.内力系数}</div>
+                                    <div title={获取功法数值悬浮说明('施展耗时', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.castTime}: {current.施展耗时}</div>
+                                    <div title={获取功法数值悬浮说明('冷却时间', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.cooldown}: {current.冷却时间}</div>
+                                    <div title={获取功法数值悬浮说明('消耗数值', current, character)} className="border border-gray-800 rounded p-2 text-gray-300">{文案.cost}: {current.消耗数值}{current.消耗类型}</div>
+                                    <div className="border border-gray-800 rounded p-2 text-gray-300 col-span-2">{文案.target}: {current.目标类型}({current.最大目标数})</div>
                                 </div>
+                                {(() => {
+                                    const equippedSlot = 查询功法已装配槽位(slots, current);
+                                    const detail = 计算功法数值明细(current, equippedSlot);
+                                    const allowedSlots = 判定功法适用槽位(current);
+                                    const canBreakthrough = current.当前熟练度 >= Math.max(current.升级经验 || 100, 1) && current.当前重数 < (current.最高重数 || 10);
+                                    return (
+                                        <div className="pt-2 space-y-2 border-t border-gray-800/80">
+                                            <div className="text-[11px] text-emerald-300 font-mono flex flex-wrap gap-2">
+                                                {detail.攻击力 > 0 && <span>攻击+{detail.攻击力}</span>}
+                                                {detail.防御力 > 0 && <span>防御+{detail.防御力}</span>}
+                                                {detail.身法 > 0 && <span>身法+{detail.身法}</span>}
+                                                {detail.气血上限 > 0 && <span>气血+{detail.气血上限}</span>}
+                                                {detail.灵力上限 > 0 && <span>灵力+{detail.灵力上限}</span>}
+                                            </div>
+                                            {character && onUpdateCharacter && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {equippedSlot ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const nextSlots = 卸下功法槽位(slots, current);
+                                                                const msg = `已从「${equippedSlot}」卸下「${current.名称}」。`;
+                                                                setActionFeedback(msg);
+                                                                onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
+                                                            }}
+                                                            className="rounded border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] text-amber-200"
+                                                        >
+                                                            卸下（{equippedSlot}）
+                                                        </button>
+                                                    ) : (
+                                                        allowedSlots.map((slotName) => (
+                                                            <button
+                                                                key={slotName}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const res = 装配功法到槽位(safeSkills, slots, current, slotName);
+                                                                    setActionFeedback(res.message);
+                                                                    onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                }}
+                                                                className="rounded border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-[11px] text-emerald-200"
+                                                            >
+                                                                装配{slotName}
+                                                            </button>
+                                                        ))
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const res = 研习功法一步(character, current.ID || current.名称);
+                                                            setActionFeedback(res.message);
+                                                            if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                        }}
+                                                        className="rounded border border-wuxia-gold/40 bg-wuxia-gold/15 px-2.5 py-1 text-[11px] text-wuxia-gold"
+                                                    >
+                                                        研习（-10精力）
+                                                    </button>
+                                                    {canBreakthrough && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const res = 突破功法重数(character, current.ID || current.名称);
+                                                                setActionFeedback(res.message);
+                                                                if (res.ok && res.nextCharacter) onUpdateCharacter(res.nextCharacter, res.message);
+                                                            }}
+                                                            className="rounded border border-purple-400/50 bg-purple-950/60 px-2.5 py-1 text-[11px] text-purple-200"
+                                                        >
+                                                            突破第 {current.当前重数 + 1} 层
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+                                            {actionFeedback && <div className="text-[11px] text-wuxia-cyan">{actionFeedback}</div>}
+                                        </div>
+                                    );
+                                })()}
                             </div>
 
                             <div className="bg-black/40 border border-gray-800 rounded-xl p-4">

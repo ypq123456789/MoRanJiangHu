@@ -3062,11 +3062,21 @@ export const 保存设置 = async (key: string, value: any): Promise<void> => {
             updatedAt,
             category: def?.category || 'unknown'
         });
-        request.onsuccess = () => {
+        let settled = false;
+        const fail = (err: unknown) => {
+            if (settled) return;
+            settled = true;
+            reject(err instanceof Error ? err : new Error(String(err || '保存设置事务失败')));
+        };
+        request.onerror = () => fail(request.error);
+        transaction.onerror = () => fail(transaction.error || request.error);
+        transaction.onabort = () => fail(transaction.error || new Error('保存设置事务已中止'));
+        transaction.oncomplete = () => {
+            if (settled) return;
+            settled = true;
             通知设置变更({ key, type: 'save', updatedAt });
             resolve();
         };
-        request.onerror = () => reject(request.error);
     });
 };
 
@@ -3408,7 +3418,7 @@ const 提取可保留接口配置 = (raw: unknown): unknown => {
     const normalized = 规范化接口设置(raw);
     const feature = normalized.功能模型占位;
     return {
-        activeConfigId: normalized.activeConfigId,
+        ...normalized,
         configs: 深拷贝(normalized.configs),
         // 这里直接保留完整的归一化功能配置，避免新增字段时因白名单遗漏导致“能改不能存”。
         功能模型占位: 深拷贝({

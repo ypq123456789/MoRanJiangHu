@@ -20,6 +20,9 @@ export const 获取队列阶段重新生成动作 = (params: 队列阶段动作�
     if (!stageId) return null;
 
     if (params.isOpeningQueue) {
+        if (stageId === 'variable' && params.hasRetryLatestVariableGeneration && 可重试失败状态.has(params.phase || '')) {
+            return 'retry-variable';
+        }
         if (开局不可重跑阶段.has(stageId)) return null;
         if (!开局完整重跑阶段.has(stageId)) return null;
         if (params.hasQuickRestart) return 'quick-opening-all';

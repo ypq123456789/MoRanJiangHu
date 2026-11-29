@@ -14,6 +14,7 @@ interface Props extends 同门资料来源 {
     onLearnBook?: (book: any) => void;
     onClaimMonthlyStipend?: () => void;
     onExchange?: (goodId: string, price: number) => void;
+    onGoToSect?: () => void;
     sectLocation?: 门派所在状态;
     learnedBookIds?: string[];
     env?: 环境信息结构;
@@ -261,7 +262,7 @@ const 估算月俸数量 = (sectData: 详细门派结构): number => {
     return Math.max(0, base + contributionBonus + scaleBonus);
 };
 
-const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers }) => {
+const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, onGoToSect, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers }) => {
     const [activeTab, setActiveTab] = useState<Tab>('hall');
     const 文案 = useMemo(() => 获取组织显示文案(sectData), [sectData]);
     const 显示职位 = (rank?: string) => 文案.rankMap[String(rank || '').trim()] || rank || '无';
@@ -515,20 +516,34 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                <div className="mt-4 rounded border border-emerald-400/20 bg-emerald-950/15 p-3 text-sm text-emerald-100">
                                                    {文案.stipend}：基础 {月俸规则.基础俸禄}，贡献系数 {月俸规则.贡献系数}，规模系数 {月俸规则.规模系数}。{月俸规则.发放说明}
                                                    <div className="mt-1 text-emerald-200">{文案.nextStipend}：{计算下次月俸领取时间(sectData, env)}</div>
-                                                   <div className="mt-3 flex items-center justify-between gap-3">
-                                                       <span className="text-xs text-emerald-100/80">{文案.expectedStipend}：{月俸数量}</span>
-                                                       <button
-                                                           type="button"
-                                                           disabled={!月俸可领取 || !onClaimMonthlyStipend}
-                                                           onClick={onClaimMonthlyStipend}
-                                                           className={`rounded px-3 py-1.5 text-xs font-bold transition-colors ${
-                                                               月俸可领取 && onClaimMonthlyStipend
-                                                                   ? 'border border-emerald-300/60 bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25'
-                                                                   : 'cursor-not-allowed border border-gray-700 bg-black/30 text-gray-500'
-                                                           }`}
-                                                       >
-                                                           {月俸可领取 ? 文案.claimStipend : 文案.claimedStipend}
-                                                       </button>
+                                                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                                                       <span className="text-xs text-emerald-100/80">
+                                                           {文案.expectedStipend}：{月俸数量}
+                                                           {sectLocation !== '门内' && <span className="ml-2 text-amber-300/90">（需在{sectData.名称}内领取）</span>}
+                                                       </span>
+                                                       <div className="flex items-center gap-2">
+                                                           {sectLocation !== '门内' && onGoToSect && (
+                                                               <button
+                                                                   type="button"
+                                                                   onClick={onGoToSect}
+                                                                   className="rounded border border-wuxia-gold/50 bg-wuxia-gold/15 px-3 py-1.5 text-xs font-bold text-wuxia-gold hover:bg-wuxia-gold/25 transition-colors"
+                                                               >
+                                                                   前往门派
+                                                               </button>
+                                                           )}
+                                                           <button
+                                                               type="button"
+                                                               disabled={!月俸可领取 || sectLocation !== '门内' || !onClaimMonthlyStipend}
+                                                               onClick={onClaimMonthlyStipend}
+                                                               className={`rounded px-3 py-1.5 text-xs font-bold transition-colors ${
+                                                                   月俸可领取 && sectLocation === '门内' && onClaimMonthlyStipend
+                                                                       ? 'border border-emerald-300/60 bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25'
+                                                                       : 'cursor-not-allowed border border-gray-700 bg-black/30 text-gray-500'
+                                                               }`}
+                                                           >
+                                                               {!月俸可领取 ? 文案.claimedStipend : sectLocation !== '门内' ? '需在门内领取' : 文案.claimStipend}
+                                                           </button>
+                                                       </div>
                                                    </div>
                                                </div>
                                            )}
@@ -541,7 +556,18 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
 
                         {/* --- EXCHANGE --- */}
                         {(activeTab === 'library' || activeTab === 'exchange') && (
-                            <p className="mb-3 text-sm text-gray-300">{门派位置文案(sectLocation, sectData.名称)}</p>
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm text-gray-300">{门派位置文案(sectLocation, sectData.名称)}</p>
+                                {sectLocation !== '门内' && onGoToSect && (
+                                    <button
+                                        type="button"
+                                        onClick={onGoToSect}
+                                        className="rounded border border-wuxia-gold/50 bg-wuxia-gold/15 px-3 py-1 text-xs font-bold text-wuxia-gold hover:bg-wuxia-gold/25 transition-colors"
+                                    >
+                                        前往门派
+                                    </button>
+                                )}
+                            </div>
                         )}
                         {activeTab === 'exchange' && (
                              <div className="space-y-5 animate-slide-in">

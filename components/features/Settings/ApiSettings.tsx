@@ -17,7 +17,7 @@ import { 读取跨域中转模式, 写入跨域中转模式 } from '../../../ser
 
 interface Props {
     settings: 接口设置结构;
-    onSave: (settings: 接口设置结构) => void;
+    onSave: (settings: 接口设置结构) => void | Promise<void>;
 }
 
 type 最大输出档位 = '8k' | '32k' | '64k' | '128k' | 'custom';
@@ -198,6 +198,7 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
     const [mainModelOptions, setMainModelOptions] = useState<string[]>([]);
     const [loadingMainModels, setLoadingMainModels] = useState(false);
     const [message, setMessage] = useState('');
+    const [saveError, setSaveError] = useState('');
     const [showSuccess, setShowSuccess] = useState(false);
     const [newProvider, setNewProvider] = useState<接口供应商类型>('openai_compatible');
     const [testingConnection, setTestingConnection] = useState(false);
@@ -432,7 +433,7 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
         setMessage('配置已删除。');
     };
 
-    const handleSave = () => {
+    const handleSave = async () => {
         const tokenValidationError = 校验主剧情最大输出配置();
         if (tokenValidationError) {
             setMessage(tokenValidationError);
@@ -452,11 +453,17 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
                 主剧情使用模型: (activeConfig?.model || '').trim()
             }
         });
-        onSave(normalized);
-        setForm(normalized);
-        setSelectedConfigId(normalized.activeConfigId || normalized.configs[0]?.id || null);
-        setShowSuccess(true);
-        setTimeout(() => setShowSuccess(false), 2000);
+        try {
+            setSaveError('');
+            await onSave(normalized);
+            setForm(normalized);
+            setSelectedConfigId(normalized.activeConfigId || normalized.configs[0]?.id || null);
+            setShowSuccess(true);
+            setTimeout(() => setShowSuccess(false), 2000);
+        } catch (error: any) {
+            setShowSuccess(false);
+            setSaveError(`接口配置保存到本地失败：${error?.message || '请检查浏览器存储权限或磁盘空间后重试。'}`);
+        }
     };
 
     const handleTestConnection = async () => {
@@ -647,6 +654,11 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
                 <h3 className="text-xl font-bold font-serif text-wuxia-gold">接口配置中心</h3>
                 <div className="mt-1 text-xs text-gray-400">这里只保留主接口连接与主剧情模型设置；功能模型请到对应独立页面管理。</div>
             </div>
+            {saveError && (
+                <div role="alert" className="rounded border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+                    {saveError}
+                </div>
+            )}
 
             <div className="space-y-4 rounded-md border border-wuxia-gold/20 bg-black/30 p-4">
                 <div className="text-xs text-gray-400">当前支持：Gemini / Claude / OpenAI / DeepSeek / 智谱 / 小米 MiMo / OpenAI 兼容接口。文本请求统一按 Chat Completions 方式发起。</div>
