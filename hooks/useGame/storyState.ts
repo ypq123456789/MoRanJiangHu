@@ -32,7 +32,7 @@ import { 候选名命中模板黑名单 } from '../../utils/templateNameBlacklis
 import { 获取当前境界配置 } from './stateTransforms';
 import { normalizeCanonicalGameTime, 环境时间转标准串 } from './timeUtils';
 import { 确保角色金钱BaseAmount } from '../../utils/currencyDisplay';
-import { 提取世界基底初始落点, 细化环境所在房间 } from '../../utils/locationTree';
+import { 构建地点树, 提取世界基底初始落点, 细化环境所在房间 } from '../../utils/locationTree';
 import { 应用世界纪年到开局时间 } from '../../utils/worldEra';
 import type { WorldFoundationResult } from '../../services/ai/storyTasks';
 
@@ -379,16 +379,45 @@ export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数
             天气: { ...(nextEnv.天气 || { 天气: '', 结束日期: '' }), 结束日期: eraAppliedTime }
         };
     }
+    const layersWithOpeningExit = ensureOpeningRoomExit(mapLayers as any[], nextEnv);
     return {
         ...openingBase,
         ...(nextEnv ? { 环境: nextEnv } : {}),
         ...(eraAppliedTime ? { 游戏初始时间: eraAppliedTime } : {}),
         世界: {
             ...currentWorld,
-            地图层级: mapLayers.length > 0 ? mapLayers as any : currentWorld.地图层级,
+            地图层级: layersWithOpeningExit.length > 0 ? layersWithOpeningExit : currentWorld.地图层级,
             势力列表: factions.length > 0 ? factions as any : currentWorld.势力列表
         }
     };
+};
+
+/**
+ * 只给「开局落点房间」补一条通往同场所相邻房间的通路，避免主角开局被困在没有出口的孤岛。
+ * 生成侧不再对任意房间组凭空编通路：模型没写的门 / 走廊不能被当成事实画进地图、进入后续回合的地图提示词。
+ */
+const ensureOpeningRoomExit = (layers: any[], env: any): any[] => {
+    if (!Array.isArray(layers) || layers.length === 0 || !env) return layers;
+    const tree = 构建地点树({ 地图层级: layers } as any, env);
+    const current = tree.当前节点;
+    // 开局落点常是场所本身（具体地点 = 杨家旧屋），此时主角所在房间取该场所的第一个房间
+    const openingRoom = current?.层级 === '子地点'
+        ? current
+        : current?.层级 === '区地点'
+            ? current.子节点.find(node => node.层级 === '子地点') || null
+            : null;
+    if (!openingRoom || !openingRoom.父级ID) return layers;
+    const venue = tree.节点映射.get(openingRoom.父级ID);
+    if (!venue) return layers;
+    const siblings = venue.子节点.filter(node => node.层级 === '子地点' && node.ID !== openingRoom.ID);
+    if (siblings.length === 0) return layers;
+    const hasOut = (openingRoom.连通房间 || []).some(ref => siblings.some(sib => sib.ID === ref || sib.名称 === ref));
+    const hasIn = siblings.some(sib => (sib.连通房间 || []).some(ref => ref === openingRoom.ID || ref === openingRoom.名称));
+    if (hasOut || hasIn) return layers;
+    const target = siblings[0];
+    return layers.map(layer => layer.层级 === '子地点' && (layer.ID === openingRoom.ID || (!layer.ID && layer.名称 === openingRoom.名称))
+        ? { ...layer, 连通房间: [...new Set([...(Array.isArray(layer.连通房间) ? layer.连通房间 : []), target.名称])] }
+        : layer);
 };
 
 const 补全门派职位 = (source: any, totalContribution = 0, fallback = '无'): string => {

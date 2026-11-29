@@ -102,6 +102,45 @@ describe('世界纪年（开局真实纪年）', () => {
         const merged = 合并世界基底到开场状态(base, { mapLayers: [], factions: [], 世界纪年: null });
         expect(merged.游戏初始时间).toBe('1:01:01:00:00');
     });
+
+    it('合并世界基底到开场状态：只给开局房间补一条通路，不替其他场所凭空编造连接', () => {
+        const base = 创建开场基础状态({ 姓名: '测试侠' } as any, {} as any, 规范化开局配置({
+            自定义开局时间: '1:01:01:06:00',
+            开局地点: { 大地点: '东离州陆', 中地点: '青岚郡', 小地点: '青溪镇', 具体地点: '破瓦巷杨家旧屋' }
+        } as any));
+        base.环境 = { ...base.环境, 大地点: '东离州陆', 中地点: '青岚郡', 小地点: '青溪镇', 具体地点: '杨家旧屋' } as any;
+        const layer = (ID: string, 名称: string, 层级: string, 父级ID: string, 连通房间: string[] = []) =>
+            ({ ID, 名称, 层级, 父级ID, 描述: '', 连通房间 }) as any;
+        const merged = 合并世界基底到开场状态(base, {
+            mapLayers: [
+                layer('r1', '太初灵界', '寰宇', ''),
+                layer('c1', '东离州陆', '大地点', 'r1'),
+                layer('p1', '青岚郡', '中地点', 'c1'),
+                layer('t1', '青溪镇', '小地点', 'p1'),
+                // 开局所在场所：两间房都没有通路 → 只给开局房间补一条
+                layer('v1', '杨家旧屋', '区地点', 't1'),
+                layer('hall', '正堂', '子地点', 'v1'),
+                layer('cellar', '地窖', '子地点', 'v1'),
+                // 与开局无关的场所：同样没有通路 → 不得被补造连接
+                layer('v2', '城隍庙', '区地点', 't1'),
+                layer('hall2', '前殿', '子地点', 'v2'),
+                layer('hall3', '后殿', '子地点', 'v2')
+            ],
+            factions: [],
+            世界纪年: null
+        });
+        const layers = merged.世界.地图层级 as any[];
+        // 合并时地图节点 ID 会被规范化成 DT-xxx，所以按名称查
+        const room = (name: string) => layers.find(l => l.名称 === name);
+        // 开局房间（环境的具体地点定位到「杨家旧屋」→ 取其第一个房间「正堂」）获得一条通路
+        const openingRoom = room('正堂');
+        const openingHasExit = (openingRoom?.连通房间 || []).includes('地窖')
+            || (room('地窖')?.连通房间 || []).includes('正堂');
+        expect(openingHasExit).toBe(true);
+        // 其他场所保持模型原样，不被凭空连通
+        expect(room('前殿')?.连通房间 || []).toEqual([]);
+        expect(room('后殿')?.连通房间 || []).toEqual([]);
+    });
 });
 
 describe('功法入口可见性', () => {

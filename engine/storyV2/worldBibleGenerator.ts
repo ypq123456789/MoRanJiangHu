@@ -173,29 +173,9 @@ const 规范化地图节点数组 = (raw: unknown): 地图层级结构[] => {
         } as 地图层级结构;
     });
 
-    // 兜底保障：开局世界生成中，同一场所若有 >=2 个房间但首个落地房间与同场所任何房间都无连通通路，自动连通相邻首个房间，避免主角开局困在无通路孤岛
-    const roomsByVenue = new Map<string, 地图层级结构[]>();
-    for (const node of resultLayers) {
-        if (node.层级 === '子地点' && node.父级ID) {
-            const group = roomsByVenue.get(node.父级ID) || [];
-            group.push(node);
-            roomsByVenue.set(node.父级ID, group);
-        }
-    }
-    for (const group of roomsByVenue.values()) {
-        if (group.length < 2) continue;
-        const primary = group[0];
-        const primaryHasOut = Array.isArray(primary.连通房间) && primary.连通房间.some((ref) =>
-            group.some((other) => other.ID !== primary.ID && (other.ID === ref || other.名称 === ref))
-        );
-        const primaryHasIn = group.slice(1).some((other) =>
-            Array.isArray(other.连通房间) && other.连通房间.some((ref) => ref === primary.ID || ref === primary.名称)
-        );
-        if (!primaryHasOut && !primaryHasIn) {
-            primary.连通房间 = [...new Set([...(primary.连通房间 || []), group[1].名称])];
-        }
-    }
-
+    // 注意：这里不要给「同场所的任意房间组」自动补通路。模型没写的门、走廊不能凭空编出来，
+    // 否则会被当成事实画进地图、并进入后续回合的地图提示词。主角开局被困的兜底放在
+    // 合并世界基底到开场状态 里，只对开局落点房间做一次。
     return resultLayers;
 };
 

@@ -250,13 +250,17 @@ export const 构建地点树 = (
         const named = (name: string) => nodes.filter(n => 归一化地图文本(n.名称) === 归一化地图文本(name));
         const envFieldNames = ['大地点', '中地点', '小地点', '具体地点'] as const;
         const deepestField = [...envFieldNames].reverse().find(field => 取文本(env[field]));
+        // 已明确写出的上级地点在地图里找不到时记为「祖先断链」：之后的深层地点不能再靠全局同名匹配
+        // 认定为定位成功，否则会跳到地图的另一条支系、显示错误的面包屑。
+        let 祖先断链 = false;
         for (const field of envFieldNames) {
             const raw = 取文本(env[field]);
             if (!raw) continue;
             const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean);
-            // 复合路径必须整段走完：只有「最后一个路径段」也定位成功，才算地图收录了当前位置。
+            // 复合路径必须整段走完：只有「最后一个路径段」也成功推进，才算地图收录了当前位置。
             // 只匹配到前缀（如 具体地点「青溪镇/未收录房间」里的青溪镇）不算，否则顶栏会显示半截地图路径。
             let 末段已定位 = false;
+            const nodeBeforeField = currentNode;
             for (const [index, name] of parts.entries()) {
                 const isLastPart = index === parts.length - 1;
                 const parent: 地点树节点 | null = currentNode;
@@ -272,12 +276,12 @@ export const 构建地点树 = (
                     return false;
                 };
                 const matches = named(name);
-                let local = parent ? matches.filter(isDescendantOfParent) : matches;
+                let local = parent ? matches.filter(isDescendantOfParent) : (祖先断链 ? [] : matches);
                 const ancNames = parent ? collectAncestorNames(parent) : [];
                 const strippedName = ancNames.length ? 剥离祖先地名前缀(name, ancNames) : name;
                 if (local.length === 0 && strippedName && strippedName !== name) {
                     const strippedMatches = named(strippedName);
-                    local = parent ? strippedMatches.filter(isDescendantOfParent) : strippedMatches;
+                    local = parent ? strippedMatches.filter(isDescendantOfParent) : (祖先断链 ? [] : strippedMatches);
                 }
                 if (local.length === 1) {
                     currentNode = local[0];
@@ -298,6 +302,8 @@ export const 构建地点树 = (
                 }
             }
             if (field === deepestField) 当前位置已在地图定位 = 末段已定位;
+            // 该字段非空却没能推进定位：上级地点在地图里缺失，此后深层同名匹配不再可信
+            if (currentNode === nodeBeforeField) 祖先断链 = true;
         }
     }
     // 仅在同场队友明确记录了同一房间且其余位置证据也在这条分支上时细化。

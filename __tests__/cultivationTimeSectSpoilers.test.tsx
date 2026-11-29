@@ -550,5 +550,19 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         const compositeChain = 解析标准地点层级链(world, envCompositeTailMissing).map((c) => c.name);
         expect(compositeChain).toContain('未收录房间');
         expect(compositeChain).not.toEqual(['太初灵界', '东离州陆', '青溪镇']);
+
+        // 上级地点在地图里缺失时，更深层地点即使全局唯一同名，也不能跳到地图的另一条支系
+        const twoBranches = {
+            地图层级: [
+                { ID: 'r1', 名称: '太初灵界', 层级: '寰宇', 父级ID: '' },
+                { ID: 'c1', 名称: '东离州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'c1' },
+                { ID: 'c2', 名称: '西漠州陆', 层级: '大地点', 父级ID: 'r1' },
+                { ID: 't2', 名称: '黑石城', 层级: '小地点', 父级ID: 'c2' }
+            ]
+        } as any;
+        const envBrokenAncestor = { 大地点: '东离州陆', 中地点: '不存在的郡', 小地点: '黑石城' } as any;
+        const brokenChain = 解析标准地点层级链(twoBranches, envBrokenAncestor).map((c) => c.name);
+        expect(brokenChain).toEqual(['东离州陆', '不存在的郡', '黑石城']);
     });
 });
