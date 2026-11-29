@@ -30,43 +30,43 @@ function Spoiler({ label, children }: { label: string; children: React.ReactNode
 
     return (
         <div
-            role="button"
-            tabIndex={0}
-            aria-label={`长按查看${label}`}
-            aria-expanded={revealed}
-            onMouseDown={开始长按}
             onMouseUp={清理长按}
             onMouseLeave={清理长按}
-            onTouchStart={开始长按}
             onTouchEnd={清理长按}
             onTouchCancel={清理长按}
-            onKeyDown={(e) => {
-                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-                    e.preventDefault();
-                    开始长按();
-                }
-            }}
-            onKeyUp={(e) => {
-                if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    清理长按();
-                }
-            }}
             onBlur={清理长按}
-            className="relative mt-2 min-h-[76px] cursor-pointer select-none overflow-hidden rounded-xl border border-amber-500/25 bg-black/35 p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-gold [html[data-theme='day']_&]:border-amber-900/20 [html[data-theme='day']_&]:bg-amber-950/5"
+            className="mt-2 space-y-2 select-none"
         >
-            {revealed ? (
-                <div className="transition-opacity duration-150">
-                    {children}
+            <button
+                type="button"
+                aria-label={`长按查看${label}`}
+                aria-expanded={revealed}
+                onMouseDown={开始长按}
+                onTouchStart={开始长按}
+                onKeyDown={(e) => {
+                    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                        e.preventDefault();
+                        开始长按();
+                    }
+                }}
+                onKeyUp={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                        e.preventDefault();
+                        清理长按();
+                    }
+                }}
+                className="w-full rounded-xl border border-amber-500/25 bg-black/75 px-3 py-3 text-center backdrop-blur-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-gold [html[data-theme='day']_&]:border-amber-900/20 [html[data-theme='day']_&]:bg-[#f2e8d5]/88"
+            >
+                <div className="text-xs font-serif tracking-[0.35em] text-amber-200/90 [html[data-theme='day']_&]:text-amber-950">
+                    天机不可泄露
                 </div>
-            ) : (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-xl bg-black/75 px-3 text-center backdrop-blur-[8px] [html[data-theme='day']_&]:bg-[#f2e8d5]/88">
-                    <div className="text-xs font-serif tracking-[0.35em] text-amber-200/90 [html[data-theme='day']_&]:text-amber-950">
-                        天机不可泄露
-                    </div>
-                    <div className="mt-1.5 text-[11px] text-gray-400 [html[data-theme='day']_&]:text-amber-800/80">
-                        长按查看{label}（松开即隐）
-                    </div>
+                <div className="mt-1.5 text-[11px] text-gray-400 [html[data-theme='day']_&]:text-amber-800/80">
+                    {revealed ? `正在揭示${label}（松开即隐）` : `长按查看${label}（松开即隐）`}
+                </div>
+            </button>
+            {revealed && (
+                <div className="rounded-xl border border-amber-500/25 bg-black/35 p-3 transition-opacity duration-150 [html[data-theme='day']_&]:border-amber-900/20 [html[data-theme='day']_&]:bg-amber-950/5">
+                    {children}
                 </div>
             )}
         </div>

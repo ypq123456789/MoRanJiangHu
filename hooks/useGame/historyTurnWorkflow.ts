@@ -1,3 +1,4 @@
+import { 是否纯失败占位AI消息 } from '../../utils/chatRecovery';
 import type {
     DirectorWorldBible,
     GameResponse,
@@ -505,7 +506,10 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         }
         const latestAssistantIndex = (() => {
             for (let i = deps.历史记录.length - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'assistant') return i;
+                const item = deps.历史记录[i];
+                if (item?.role !== 'assistant') continue;
+                if (是否纯失败占位AI消息(item)) continue;
+                return i;
             }
             return -1;
         })();
@@ -676,7 +680,10 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
         if (!snapshot) return '缺少上一轮快照，无法重新生成该阶段。';
         const latestAssistantIndex = (() => {
             for (let i = deps.历史记录.length - 1; i >= 0; i -= 1) {
-                if (deps.历史记录[i]?.role === 'assistant') return i;
+                const item = deps.历史记录[i];
+                if (item?.role !== 'assistant') continue;
+                if (是否纯失败占位AI消息(item)) continue;
+                return i;
             }
             return -1;
         })();

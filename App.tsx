@@ -4234,7 +4234,7 @@ const App: React.FC = () => {
                                     onUpdateCharacter={(nextChar, message) => {
                                         setters.setCharacter(nextChar);
                                         if (message) actions.pushNotification({ title: '修行变动', message, tone: 'info' });
-                                        void actions.performAutoSave({ role: nextChar, force: false });
+                                        void actions.performAutoSave({ role: nextChar, force: true });
                                     }}
                                     topicMode={state.开局配置?.题材模式}
                                     runtimeProfile={state.开局配置?.modeRuntimeProfile}
@@ -4247,7 +4247,7 @@ const App: React.FC = () => {
                                     onUpdateCharacter={(nextChar, message) => {
                                         setters.setCharacter(nextChar);
                                         if (message) actions.pushNotification({ title: '修行变动', message, tone: 'info' });
-                                        void actions.performAutoSave({ role: nextChar, force: false });
+                                        void actions.performAutoSave({ role: nextChar, force: true });
                                     }}
                                     topicMode={state.开局配置?.题材模式}
                                     runtimeProfile={state.开局配置?.modeRuntimeProfile}

@@ -16,6 +16,7 @@ import {
 } from '../utils/cultivationSystem';
 import { 检测移动目的地冲突 } from '../utils/travelConflict';
 import { 创建开局门派状态 } from '../hooks/useGame/storyState';
+import { 构建初始伙伴NPC } from '../utils/openingCompanion';
 
 describe('时间格式、防剧透、功法数值与门派防冲突综合测试', () => {
     it('任务大限与标题时间口径一致，并提供24小时制悬浮说明', () => {
@@ -93,9 +94,12 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
 
         const baseAttrs = { 力量: 5, 敏捷: 5, 体质: 5, 根骨: 5, 悟性: 5, 福源: 5, 境界层级: 1 };
         const protagonistPanel = 计算角色战斗面板属性(baseAttrs);
-        const companionPanel = 计算角色战斗面板属性(baseAttrs);
-        expect(protagonistPanel.攻击力).toBe(companionPanel.攻击力);
-        expect(protagonistPanel.防御力).toBe(companionPanel.防御力);
+        const companion = 构建初始伙伴NPC({
+            初始伙伴: { enabled: true, 姓名: '俞月荷', 性别: '女', 力量: 5, 敏捷: 5, 体质: 5, 根骨: 5, 悟性: 5, 福源: 5 }
+        } as any);
+        expect(companion).toBeTruthy();
+        expect(protagonistPanel.攻击力).toBe(companion!.攻击力);
+        expect(protagonistPanel.防御力).toBe(companion!.防御力);
         expect(protagonistPanel.攻击力).toBeGreaterThan(0);
 
         const charWithArts: any = { ...baseAttrs, 当前精力: 50, 功法列表: [innerArt, outerArt], 功法装配: slots };

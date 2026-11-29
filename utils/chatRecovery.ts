@@ -9,11 +9,26 @@ export const 获取最新AI消息 = (history: 聊天记录结构[] | undefined |
     return null;
 };
 
+export const 是否纯失败占位AI消息 = (item: 聊天记录结构 | undefined | null): boolean => (
+    Boolean(
+        item
+        && item.role === 'assistant'
+        && !item.structuredResponse
+        && !(typeof item.rawJson === 'string' && item.rawJson.trim())
+        && /^(?:【(?:生成失败|开局生成失败|开局剧情重生成失败)】|\[(?:开局生成失败|开局剧情重生成失败)\])/.test((item.content || '').trimStart())
+    )
+);
+
 export const 最新AI消息可继续变量生成 = (history: 聊天记录结构[] | undefined | null): boolean => {
-    const latestAssistant = 获取最新AI消息(history);
-    if (!latestAssistant) return false;
-    if (latestAssistant.structuredResponse) return true;
-    return typeof latestAssistant.rawJson === 'string' && latestAssistant.rawJson.trim().length > 0;
+    const list = Array.isArray(history) ? history : [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+        const item = list[i];
+        if (item?.role !== 'assistant') continue;
+        if (是否纯失败占位AI消息(item)) continue;
+        if (item.structuredResponse) return true;
+        return typeof item.rawJson === 'string' && item.rawJson.trim().length > 0;
+    }
+    return false;
 };
 
 export const 恢复原文疑似带结构标签 = (rawText: string | undefined | null): boolean => (

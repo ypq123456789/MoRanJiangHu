@@ -439,30 +439,59 @@ export const 获取功法数值悬浮说明 = (
     }
 };
 
-const 提取装备攻防 = (unit: any): { 攻击: number; 防御: number; 身法: number } => {
+export const 计算装备攻防贡献 = (unit: any): { 攻击: number; 防御: number; 身法: number } => {
     const items: 游戏物品[] = Array.isArray(unit?.物品列表) ? unit.物品列表 : [];
+    if (items.length === 0) return { 攻击: 0, 防御: 0, 身法: 0 };
     const equip = unit?.装备;
-    if (!equip || typeof equip !== 'object' || items.length === 0) {
-        return { 攻击: 0, 防御: 0, 身法: 0 };
-    }
     const equippedIds = new Set<string>(
-        Object.values(equip)
-            .map((v) => trim(v))
-            .filter((v) => v && v !== '无')
+        equip && typeof equip === 'object'
+            ? Object.values(equip).map((v) => trim(v)).filter((v) => v && v !== '无')
+            : []
     );
     let 攻击 = 0;
     let 防御 = 0;
     let 身法 = 0;
-    for (const item of items) {
+    for (const item of items as any[]) {
         if (!item) continue;
-        if (!equippedIds.has(trim(item.ID)) && !equippedIds.has(trim(item.名称))) continue;
-        const qualityMult = item.品质 === '传说' ? 2.2 : item.品质 === '绝世' ? 1.8 : item.品质 === '极品' ? 1.5 : item.品质 === '上品' ? 1.25 : item.品质 === '良品' ? 1.1 : 1;
-        攻击 += Math.round(toNum((item as any).攻击力, 0) * qualityMult);
-        防御 += Math.round(toNum((item as any).防御力, 0) * qualityMult);
-        身法 += Math.round(toNum((item as any).身法加成, 0));
+        const isEquipped = Boolean(item?.当前装备部位)
+            || equippedIds.has(trim(item.ID))
+            || equippedIds.has(trim(item.名称));
+        if (!isEquipped) continue;
+
+        const durabilityMax = Math.max(1, toNum(item?.最大耐久, 100));
+        const durabilityRatio = item?.最大耐久 === 0
+            ? 1
+            : Math.max(0.15, Math.min(1, toNum(item?.当前耐久, durabilityMax) / durabilityMax));
+        const type = trim(item?.类型);
+        if (type === '武器') {
+            const avg = (toNum(item?.最小攻击, 0) + toNum(item?.最大攻击, 0)) / 2;
+            const rawAtk = avg > 0 ? avg : toNum(item?.攻击力, 0);
+            攻击 += rawAtk * durabilityRatio;
+            身法 += Math.max(0, (toNum(item?.攻速修正, 1) - 1) * 20) + toNum(item?.身法加成, 0);
+        } else if (type === '防具') {
+            const rawDef = toNum(item?.物理防御, 0) + toNum(item?.内功防御, 0) * 0.8;
+            防御 += (rawDef > 0 ? rawDef : toNum(item?.防御力, 0)) * durabilityRatio;
+            身法 += toNum(item?.身法加成, 0);
+        } else {
+            攻击 += toNum(item?.攻击力, 0) * durabilityRatio;
+            防御 += toNum(item?.防御力, 0) * durabilityRatio;
+            身法 += toNum(item?.身法加成, 0);
+        }
+
+        if (Array.isArray(item?.词条列表)) {
+            for (const entry of item.词条列表) {
+                const attr = trim(entry?.属性);
+                const value = toNum(entry?.数值, 0);
+                if (/攻击|伤害|力道|破甲/.test(attr)) 攻击 += value;
+                if (/防御|护体|减伤|格挡/.test(attr)) 防御 += value;
+                if (/速度|身法|闪避|敏捷/.test(attr)) 身法 += value;
+            }
+        }
     }
-    return { 攻击, 防御, 身法 };
+    return { 攻击: Math.round(攻击), 防御: Math.round(防御), 身法: Math.round(身法) };
 };
+
+const 提取装备攻防 = (unit: any): { 攻击: number; 防御: number; 身法: number } => 计算装备攻防贡献(unit);
 
 export const 计算角色战斗面板属性 = (unit: any): 角色战斗面板结果 => {
     const baseStr = Math.max(1, toNum(unit?.力量, 5));

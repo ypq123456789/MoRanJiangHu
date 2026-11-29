@@ -189,12 +189,21 @@ const WorkflowGraphSettings: React.FC<{
     const feature = normalized.功能模型占位;
     const mainApi = 获取主剧情接口配置(normalized);
 
-    const persistForm = (updater: (prev: 接口设置结构) => 接口设置结构) => {
-        setForm((prev) => {
-            const next = 规范化接口设置(updater(规范化接口设置(prev)));
-            onSave?.(next);
-            return next;
-        });
+    const persistForm = async (updater: (prev: 接口设置结构) => 接口设置结构) => {
+        const next = 规范化接口设置(updater(规范化接口设置(form)));
+        if (!onSave) {
+            setForm(next);
+            return;
+        }
+        try {
+            await onSave(next);
+            setForm(next);
+        } catch (error: any) {
+            setFollowMessage({
+                ok: false,
+                text: `保存失败：未能保存到本地（${error?.message || '写入本地存储失败'}）。`
+            });
+        }
     };
 
     const setStageMessage = (stageId: string, message: string) => {
