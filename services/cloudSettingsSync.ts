@@ -33,9 +33,12 @@ const 云端设置版本 = 1;
 const 同步状态键前缀 = 'moranjianghu.cloudPlay.settingsSync.v1.';
 const 自动上传防抖毫秒 = 1800;
 const 启动初始同步延迟毫秒 = 1800;
-const 前台同步冷却毫秒 = 10 * 1000;
+/** 回到前台时的自动拉取冷却：以上一次拉取「完成」时刻为锚，避免慢网络下刚拉完又立刻重拉。 */
+const 前台同步冷却毫秒 = 3 * 60 * 1000;
 /** 两次自动上传循环之间的最小间隔：留出 GC 喘息时间，避免连续重负载拖垮页面。 */
 const 自动上传最小间隔毫秒 = 15 * 1000;
+/** 云端设置下载请求超时：防止慢网络/挂起连接让面板长时间停在「正在读取云端设置...」。 */
+const 云端设置下载超时毫秒 = 20 * 1000;
 
 /** 严格体积预算（保障密文远低于服务端 24MB 上限，且绝不触发浏览器内存峰值） */
 export const 单条设置最大同步字节数 = 4 * 1024 * 1024;
@@ -1016,7 +1019,7 @@ const 下载并合并云端设置 = async (
         const payload = await callCloudPlayApi('settings-download', {
             username: session.username,
             password: session.password
-        });
+        }, 云端设置下载超时毫秒);
         if (!payload?.exists || !读取字符串(payload.payload)) {
             emit({ stage: 'done', message: '云端暂无设置，将以本机设置为准' });
             return { ok: true, exists: false, changed: 0, assetCount: 0, settingCount: 0 };
@@ -1163,7 +1166,8 @@ export const 拉取云端设置 = async (
 
 let 自动上传定时器: ReturnType<typeof setTimeout> | null = null;
 let 启动初始同步定时器: ReturnType<typeof setTimeout> | null = null;
-let 上次前台同步 = 0;
+/** 上一次前台自动拉取「完成」（成功或失败）的时刻：冷却从完成时起算，慢网络也不会刚拉完就重拉。 */
+let 上次前台拉取完成时间 = 0;
 let 取消订阅设置变更: (() => void) | null = null;
 let 已启动 = false;
 let 生命周期代次 = 0;
@@ -1232,17 +1236,21 @@ const 处理页面可见 = (): void => {
     if (!读取云端游玩会话()) return;
     if (同步循环进行中) return;
     const now = Date.now();
-    if (now - 上次前台同步 < 前台同步冷却毫秒) return;
-    上次前台同步 = now;
+    // 冷却以上一次拉取「完成」时刻为锚：拉取耗时长于冷却时，也不会刚拉完就立刻重拉。
+    if (now - 上次前台拉取完成时间 < 前台同步冷却毫秒) return;
     void 拉取云端设置(undefined, { silent: true })
         .then((result) => {
+            上次前台拉取完成时间 = Date.now();
             const session = 读取云端游玩会话();
             const pending = session ? 读取同步状态(session).pendingUpload === true : false;
             if ((result.ok && result.changed && result.changed > 0) || pending) {
                 void 上传本机设置().catch(() => undefined);
             }
         })
-        .catch((error) => console.warn('云端设置前台同步失败:', error));
+        .catch((error) => {
+            上次前台拉取完成时间 = Date.now();
+            console.warn('云端设置前台同步失败:', error);
+        });
 };
 
 /** 启动自动同步：监听本机设置变更防抖上传 + 启动后空闲拉取云端 + 回到前台时拉取云端。可安全重复调用。 */
