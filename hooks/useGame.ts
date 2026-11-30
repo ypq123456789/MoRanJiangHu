@@ -402,6 +402,8 @@ type 发送选项 = {
     onPolishProgress?: (progress: 正文润色进度) => void;
     onWorldEvolutionProgress?: (progress: 世界演变进度) => void;
     onPlanningProgress?: (progress: 规划分析进度) => void;
+    /** 2.0 导演推演（伏笔核销/暗线推进/重规划）的进度与流式原始回复预览。 */
+    onDirectorProgress?: (progress: 规划分析进度) => void;
     onVariableGenerationProgress?: (progress: 变量生成进度) => void;
     onMapUpdateProgress?: (progress: 地图更新进度) => void;
     onStageFailureDecision?: (params: 独立阶段失败决策参数) => Promise<独立阶段失败决策> | 独立阶段失败决策;

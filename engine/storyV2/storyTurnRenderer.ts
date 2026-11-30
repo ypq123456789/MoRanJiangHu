@@ -137,6 +137,8 @@ const 执行带重试故事生成 = async (params: {
     signal?: AbortSignal;
     stream?: boolean;
     onDelta?: (delta: string, accumulated: string) => void;
+    /** 内层重试（最多 3 次）向上透出 UI 提示：对齐外层自动重试的「【自动重试中】第 x/3 次」样式。 */
+    onRetry?: (attempt: number, maxAttempts: number, reason: string) => void;
     executeStreamWithTimeout?: (
         signal: AbortSignal | undefined,
         runFn: (reqSignal: AbortSignal, markActivity?: () => void) => Promise<string>
@@ -206,6 +208,12 @@ const 执行带重试故事生成 = async (params: {
         } catch (err) {
             lastError = err;
             if (attempt === 3 || !(err instanceof StoryResponseParseError)) throw err;
+            // 内层重试不是静默换流：通知上层在界面上显示与外层自动重试一致的提示。
+            params.onRetry?.(
+                attempt + 1,
+                3,
+                String(err?.parseDetail || err?.message || '解析失败，正在重新生成').trim() || '解析失败，正在重新生成'
+            );
         }
     }
     throw lastError;
@@ -396,6 +404,8 @@ export const 渲染主剧情回合V2 = async (
         onDelta?: (delta: string, accumulated: string) => void;
         minBodyLength?: number;
         shortBodyMode?: '重新生成' | '仅提示';
+        /** 内层格式/字数重试（最多 3 次）的 UI 提示回调。 */
+        onRetry?: (attempt: number, maxAttempts: number, reason: string) => void;
         executeStreamWithTimeout?: (
             signal: AbortSignal | undefined,
             runFn: (reqSignal: AbortSignal, markActivity?: () => void) => Promise<string>
@@ -517,6 +527,7 @@ export const 渲染主剧情回合V2 = async (
         signal: options?.signal,
         stream: options?.stream,
         onDelta: options?.onDelta,
+        onRetry: options?.onRetry,
         executeStreamWithTimeout: options?.executeStreamWithTimeout
     });
     response.action_options = requireActionOptions ? 过滤并精简V2行动选项(response.action_options) : [];

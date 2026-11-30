@@ -992,6 +992,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
                     <div>
                         <div className="text-sm text-wuxia-gold font-bold">2.0 导演剧情引擎（主线架构）</div>
                         <div className="text-xs text-gray-400 mt-1">默认开启。采用大纲推演、伏笔台账与势力账本驱动主线；关闭后兼容切回 1.x 经典生成与规划流（读取旧版存档同样可平滑游玩）。</div>
+                        <div className="text-xs text-gray-400 mt-1.5 leading-relaxed border-l-2 border-wuxia-gold/40 pl-2">开启时一个回合会依次发起多次独立 AI 请求：①正文生成 → ②文章优化（若开启）→ ③「2.0 导演推演」伏笔核销与暗线推演（独立请求，可在「规划分析」设置页为其单独配置模型）→ ④变量生成 → ⑤地图更新。各阶段均可在接口设置里指定不同模型；用量监控里看到的多条请求属正常现象。</div>
                     </div>
                     <ToggleSwitch
                         checked={form.启用2_0剧情引擎 !== false}
