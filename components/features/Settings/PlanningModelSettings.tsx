@@ -41,6 +41,11 @@ const PlanningModelSettings: React.FC<Props> = ({ settings, onSave }) => {
     const 独立API地址 = (form.功能模型占位.规划分析API地址 || '').trim();
     const 独立API密钥 = (form.功能模型占位.规划分析API密钥 || '').trim();
 
+    // 2.0 导演推演：正文后的伏笔核销/暗线推进/重规划，独立请求，可走便宜模型。
+    const 导演独立开启 = Boolean(form.功能模型占位.导演推演独立模型开关);
+    const 导演API地址 = (form.功能模型占位.导演推演API地址 || '').trim();
+    const 导演API密钥 = (form.功能模型占位.导演推演API密钥 || '').trim();
+
     const updatePlaceholder = <K extends keyof 功能模型占位配置结构>(key: K, value: 功能模型占位配置结构[K]) => {
         setForm((prev) => ({
             ...prev,
@@ -104,9 +109,24 @@ const PlanningModelSettings: React.FC<Props> = ({ settings, onSave }) => {
         }));
     };
 
+    const handleToggleDirectorIndependent = (checked: boolean) => {
+        setForm((prev) => ({
+            ...prev,
+            功能模型占位: {
+                ...prev.功能模型占位,
+                导演推演独立模型开关: checked,
+                导演推演使用模型: (prev.功能模型占位.导演推演使用模型 || '').trim() || 主剧情解析模型 || ''
+            }
+        }));
+    };
+
     const handleSave = () => {
         if (独立模型开启 && !(form.功能模型占位.规划分析使用模型 || '').trim()) {
             setMessage('已开启规划分析独立模型，请先获取列表并选择模型。');
+            return;
+        }
+        if (导演独立开启 && !(form.功能模型占位.导演推演使用模型 || '').trim()) {
+            setMessage('已开启 2.0 导演推演独立模型，请先填写模型名称。');
             return;
         }
         const normalized = 规范化接口设置(form);
@@ -189,6 +209,72 @@ const PlanningModelSettings: React.FC<Props> = ({ settings, onSave }) => {
                         当前状态：规划分析功能未开启，开局和正文后规划分析会跳过。
                     </div>
                 )}
+            </div>
+
+            <div className="rounded-md border border-wuxia-gold/20 bg-wuxia-gold/5 p-4 space-y-4">
+                <div>
+                    <div className="text-wuxia-gold font-bold text-sm">2.0 导演推演（正文后伏笔核销 / 暗线推进 / 重规划）</div>
+                    <div className="mt-1 text-[11px] text-gray-400 leading-relaxed">2.0 模式下每回合正文写完后会额外发起一次「导演推演」独立请求，负责核销伏笔台账、推进幕后暗线与检测剧情重规划——它不是重复生成正文。开启独立模型后可让伏笔核销走更便宜的模型；未开启时复用主剧情接口。</div>
+                </div>
+                <label className="flex items-center justify-between gap-3 text-xs text-gray-300">
+                    <span>启用导演推演独立模型</span>
+                    <ToggleSwitch checked={导演独立开启} onChange={handleToggleDirectorIndependent} ariaLabel="切换导演推演独立模型" />
+                </label>
+                <div className="space-y-1">
+                    <label className="text-xs text-gray-300">导演推演使用模型</label>
+                    <input
+                        type="text"
+                        value={form.功能模型占位.导演推演使用模型 || ''}
+                        onChange={(e) => updatePlaceholder('导演推演使用模型', e.target.value)}
+                        placeholder={导演独立开启 ? (主剧情解析模型 || '例如 deepseek-chat') : '未开启独立模型时使用主剧情模型'}
+                        disabled={!导演独立开启}
+                        className={`w-full border p-2 text-white rounded-md outline-none ${导演独立开启 ? 'bg-black/50 border-gray-700 focus:border-wuxia-gold/60' : 'bg-black/30 border-gray-800 text-gray-400'}`}
+                    />
+                </div>
+                <div className="space-y-1">
+                    <label className="text-xs text-gray-300">导演推演渠道（可选，留空用当前启用渠道）</label>
+                    <input
+                        type="text"
+                        value={form.功能模型占位.导演推演渠道ID || ''}
+                        onChange={(e) => updatePlaceholder('导演推演渠道ID', e.target.value)}
+                        placeholder="留空则复用当前启用接口配置"
+                        disabled={!导演独立开启}
+                        className={`w-full border p-2 text-white rounded-md outline-none ${导演独立开启 ? 'bg-black/50 border-gray-700 focus:border-wuxia-gold/60' : 'bg-black/30 border-gray-800 text-gray-400'}`}
+                    />
+                </div>
+                <div className="space-y-1">
+                    <label className="text-xs text-gray-300">导演推演独立 API 地址（可选）</label>
+                    <input
+                        type="text"
+                        value={form.功能模型占位.导演推演API地址 || ''}
+                        onChange={(e) => updatePlaceholder('导演推演API地址', e.target.value)}
+                        placeholder={activeConfig?.baseUrl || '留空则复用主剧情 Base URL'}
+                        disabled={!导演独立开启}
+                        className={`w-full border p-2 text-white rounded-md outline-none ${导演独立开启 ? 'bg-black/50 border-gray-700 focus:border-wuxia-gold/60' : 'bg-black/30 border-gray-800 text-gray-400'}`}
+                    />
+                </div>
+                <div className="space-y-1">
+                    <label className="text-xs text-gray-300">导演推演独立 API 密钥（可选）</label>
+                    <input
+                        type="password"
+                        value={form.功能模型占位.导演推演API密钥 || ''}
+                        onChange={(e) => updatePlaceholder('导演推演API密钥', e.target.value)}
+                        placeholder={activeConfig?.apiKey ? '留空则复用主剧情 API Key' : 'sk-...'}
+                        disabled={!导演独立开启}
+                        className={`w-full border p-2 text-white rounded-md outline-none ${导演独立开启 ? 'bg-black/50 border-gray-700 focus:border-wuxia-gold/60' : 'bg-black/30 border-gray-800 text-gray-400'}`}
+                    />
+                </div>
+                <label className="flex items-center justify-between gap-3 text-xs text-gray-300">
+                    <span>
+                        <span className="block text-gray-200">导演推演非流式输出</span>
+                        <span className="mt-1 block text-[11px] text-gray-500">开启后导演请求不走流式，队列里只显示静态进度文案，不显示流式原始回复。</span>
+                    </span>
+                    <ToggleSwitch
+                        checked={form.功能模型占位.导演推演非流式输出 === true}
+                        onChange={(checked) => updatePlaceholder('导演推演非流式输出', checked)}
+                        ariaLabel="切换导演推演非流式输出"
+                    />
+                </label>
             </div>
 
             {message && <p className="text-xs text-cyan-300 animate-pulse">{message}</p>}

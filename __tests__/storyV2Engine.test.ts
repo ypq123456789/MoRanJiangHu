@@ -92,6 +92,43 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         await expect(renderTurn({ 启用严格正文对白格式: true, 启用行动选项: false }, 600)).rejects.toThrow(/正文过短/);
     });
 
+    it('内层字数重试通过 onRetry 透出 UI 提示，不再静默换流', async () => {
+        // 第一次返回格式合法但篇幅不足的响应触发内层字数重试；第二次返回达标响应成功收尾。
+        vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce('<正文>【渡客】“去哪里？”</正文><短期记忆>玩家在渡口歇脚。</短期记忆>')
+            .mockResolvedValueOnce(`<正文>${Array.from({ length: 40 }, (_, i) => `【渡客】“船到桥头自然直，雾里橹声又起，这是第${i + 1}趟摆渡的灯火，桥下流水映着灯笼摇晃。”`).join('\n')}</正文><短期记忆>玩家在渡口歇脚。</短期记忆>`);
+        const onRetry = vi.fn();
+        const turn = await 渲染主剧情回合V2({
+            turnIndex: 1, gameInitialTime: '1:01:01:08:00', directorBible: 创建空白导演圣经(), 世界: {}, 剧情: {}, 社交: [],
+            角色: { 姓名: '渡客' }, 环境: {}, 记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+            历史记录: [], 任务列表: [], 世界大事: []
+        } as any, { gameConfig: { ...默认游戏设置, 启用行动选项: false, 启用严格正文对白格式: true }, openingConfig: {},
+            worldConfig: { worldName: '九州' }, apiConfig: { id: 'main', model: 'test' } } as any, '检视票据',
+            { stream: false, onRetry, minBodyLength: 600 });
+        expect(turn.response.logs.length).toBeGreaterThan(0);
+        expect(onRetry).toHaveBeenCalledTimes(1);
+        expect(onRetry.mock.calls[0][0]).toBe(2);
+        expect(onRetry.mock.calls[0][1]).toBe(3);
+        expect(String(onRetry.mock.calls[0][2])).toContain('正文过短');
+        // 重试提示消息确实进入了第二次请求的消息链尾部
+        const secondCallMessages = vi.mocked(chatClient.请求模型文本).mock.calls[1][1] as Array<{ content: string }>;
+        expect(JSON.stringify(secondCallMessages.at(-1))).toContain('格式/字数修复重试(2/3)');
+    });
+
+    it('内层重试 3 次都失败时把最后一次错误抛出且只通知到第 3 次前', async () => {
+        vi.mocked(chatClient.请求模型文本).mockResolvedValue('<正文>【渡客】“去哪里？”他说道。</正文><短期记忆>发问。</短期记忆>');
+        const onRetry = vi.fn();
+        await expect(渲染主剧情回合V2({
+            turnIndex: 1, gameInitialTime: '1:01:01:08:00', directorBible: 创建空白导演圣经(), 世界: {}, 剧情: {}, 社交: [],
+            角色: { 姓名: '渡客' }, 环境: {}, 记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+            历史记录: [], 任务列表: [], 世界大事: []
+        } as any, { gameConfig: { ...默认游戏设置, 启用行动选项: false, 启用严格正文对白格式: true }, openingConfig: {},
+            worldConfig: { worldName: '九州' }, apiConfig: { id: 'main', model: 'test' } } as any, '检视票据',
+            { stream: false, onRetry, minBodyLength: 600 })).rejects.toThrow(/正文过短/);
+        expect(onRetry).toHaveBeenCalledTimes(2);
+        expect(onRetry.mock.calls.map((call) => call[0])).toEqual([2, 3]);
+    });
+
     it('只从空选项标签到下一个协议块之间恢复行动', () => {
         const response = parseStoryRawText('<正文>【旁白】大雨落在码头。</正文><行动选项></行动选项>\nA.看账本\nB.查船票\n<短期记忆>\n1.旧事甲\n2.旧事乙\n</短期记忆>', { validateTagCompleteness: false });
         expect(response.action_options).toHaveLength(2);
