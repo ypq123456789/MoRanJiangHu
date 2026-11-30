@@ -399,6 +399,7 @@ const MemorySummaryFlowModal = 创建可预加载懒组件('memory-summary-flow-
 const RoleChatModal = 创建可预加载懒组件('role-chat-modal', () => import('./components/features/Chat/RoleChatModal'));
 const TradePluginModal = 创建可预加载懒组件('trade-plugin-modal', () => import('./components/features/Chat/TradePluginModal'));
 const TacticalClashModal = 创建可预加载懒组件('tactical-clash-modal', () => import('./components/features/Chat/TacticalClashModal'));
+const InteractionHubModal = 创建可预加载懒组件('interaction-hub-modal', () => import('./components/features/Chat/InteractionHubModal'));
 const MemorySummaryFlowMobileModal = 创建可预加载懒组件('mobile-memory-summary-flow-modal', () => import('./components/features/Memory/MemorySummaryFlowMobileModal'));
 const NpcMemorySummaryFlowModal = 创建可预加载懒组件('npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowModal'));
 const NpcMemorySummaryFlowMobileModal = 创建可预加载懒组件('mobile-npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowMobileModal'));
@@ -1840,9 +1841,7 @@ const App: React.FC = () => {
         setShowCloudPlay(false);
         setShowImageManager(false);
         setShowNovelDecompositionWorkbench(false);
-        setters.setShowRoleChat(false);
-        setters.setShowTradePlugin(false);
-        setters.setShowTacticalClash(false);
+        setters.setShowInteractionHub(false);
         setters.setShowSaveLoad({ show: false, mode: 'save' });
         setters.setShowSettings(false);
         setShowMobileMusic(false);
@@ -2832,7 +2831,7 @@ const App: React.FC = () => {
             closeSettings();
             return true;
         }
-        if (activeMobileWindowId || state.showTradePlugin || state.showTacticalClash) {
+        if (activeMobileWindowId || state.showInteractionHub) {
             closeAllPanels();
             return true;
         }
@@ -3268,9 +3267,15 @@ const App: React.FC = () => {
                                     onRegenerate={actions.handleRegenerate}
                                     onRecoverParseErrorRaw={actions.handleRecoverFromParseErrorRaw}
                                     onQuickRestart={actions.handleQuickRestart}
-                                    onOpenRoleChat={() => setters.setShowRoleChat(true)}
-                                    onOpenTradePlugin={safeGameConfig?.启用情境交易插件 !== false ? () => setters.setShowTradePlugin(true) : undefined}
-                                    onOpenTacticalClash={safeGameConfig?.启用战术交锋插件 !== false ? () => setters.setShowTacticalClash(true) : undefined}
+                                    onOpenInteractionHub={(tab) => {
+                                        if (tab) setters.setInteractionHubTab(tab);
+                                        setters.setShowInteractionHub(true);
+                                    }}
+                                    interactionHubAvailable={{
+                                        role_chat: true,
+                                        trade: safeGameConfig?.启用情境交易插件 !== false,
+                                        clash: safeGameConfig?.启用战术交锋插件 !== false
+                                    }}
                                     tradePendingCount={Array.isArray(state.场外交易暂存) ? state.场外交易暂存.length : 0}
                                     clashPendingCount={Array.isArray(state.场外战果暂存) ? state.场外战果暂存.length : 0}
                                     requestConfirm={requestConfirm}
@@ -4420,6 +4425,7 @@ const App: React.FC = () => {
                                     socialList={state.社交}
                                     world={state.世界}
                                     factionLedgers={state.导演圣经?.势力暗账}
+                                    openingConfig={state.开局配置}
                                 />
                             ) : (
                                 <SectModal
@@ -4437,6 +4443,7 @@ const App: React.FC = () => {
                                     socialList={state.社交}
                                     world={state.世界}
                                     factionLedgers={state.导演圣经?.势力暗账}
+                                    openingConfig={state.开局配置}
                                 />
                             )}
                         </懒加载边界>
@@ -4574,127 +4581,150 @@ const App: React.FC = () => {
                         </懒加载边界>
                     )}
 
-                    {state.showRoleChat && (
+                    {state.showInteractionHub && (
                         <懒加载边界
-                            onDismiss={() => setters.setShowRoleChat(false)}
+                            onDismiss={() => setters.setShowInteractionHub(false)}
                         >
-                            <RoleChatModal
+                            <InteractionHubModal
                                 open={true}
-                                loading={state.loading}
-                                环境={state.环境}
-                                社交列表={state.社交}
-                                场外对话={state.场外对话 || []}
-                                配置就绪={角色对话配置就绪}
-                                onSend={(params) => actions.handleRoleChatSend(params)}
-                                onReroll={(params) => actions.handleRoleChatReroll(params)}
-                                onGroupSend={(params) => actions.handleGroupRoleChatSend(params)}
-                                onStop={() => actions.stopRoleChat()}
-                                onDiscard={() => actions.discardRoleChat()}
-                                onClear={() => actions.清空场外对话暂存()}
-                                onClose={() => setters.setShowRoleChat(false)}
-                                群聊开启={角色对话界面配置.群聊开启}
-                                自动回复上限={角色对话界面配置.自动回复上限}
-                                单聊气泡样式={角色对话界面配置.单聊气泡样式}
-                                群聊气泡样式={角色对话界面配置.群聊气泡样式}
-                                onOpenSettings={() => {
-                                    setters.setActiveTab('role_chat');
-                                    setters.setShowSettings(true);
-                                    setters.setShowRoleChat(false);
+                                tab={state.interactionHubTab}
+                                onTabChange={setters.setInteractionHubTab}
+                                onClose={() => setters.setShowInteractionHub(false)}
+                                available={{
+                                    role_chat: true,
+                                    trade: safeGameConfig?.启用情境交易插件 !== false,
+                                    clash: safeGameConfig?.启用战术交锋插件 !== false
                                 }}
-                            />
-                        </懒加载边界>
-                    )}
-
-                    {state.showTradePlugin && safeGameConfig?.启用情境交易插件 !== false && (
-                        <懒加载边界
-                            onDismiss={() => setters.setShowTradePlugin(false)}
-                        >
-                            <TradePluginModal
-                                open={true}
-                                loading={正在结算回合}
-                                role={state.角色}
-                                env={state.环境}
-                                world={state.世界}
-                                social={state.社交}
-                                directorBible={state.导演圣经}
-                                openingConfig={state.开局配置}
-                                pendingTrades={state.场外交易暂存 || []}
-                                onApplyTrade={({ nextRole, nextSocial, nextWorld, record }) => {
-                                    setters.setCharacter(nextRole);
-                                    setters.setSocial(nextSocial);
-                                    if (nextWorld) setters.setWorld(nextWorld);
-                                    actions.追加场外交易记录(record);
-                                    actions.pushNotification({
-                                        title: '情境交易已暂存',
-                                        message: record.成交摘要,
-                                        tone: 'success'
-                                    });
-                                    void actions.performAutoSave?.({
-                                        role: nextRole,
-                                        social: nextSocial,
-                                        world: nextWorld ?? state.世界,
-                                        场外交易暂存: [...(state.场外交易暂存 || []), record],
-                                        force: true
-                                    });
+                                pendingCounts={{
+                                    role_chat: state.场外对话?.length || 0,
+                                    trade: Array.isArray(state.场外交易暂存) ? state.场外交易暂存.length : 0,
+                                    clash: Array.isArray(state.场外战果暂存) ? state.场外战果暂存.length : 0
                                 }}
-                                onClearTrades={() => {
-                                    actions.清空场外交易暂存();
-                                    void actions.performAutoSave?.({
-                                        场外交易暂存: [],
-                                        force: true
-                                    });
+                            >
+                                {(activeTab) => {
+                                    if (activeTab === 'role_chat') {
+                                        return (
+                                            <RoleChatModal
+                                                open={true}
+                                                embedded
+                                                loading={state.loading}
+                                                环境={state.环境}
+                                                社交列表={state.社交}
+                                                场外对话={state.场外对话 || []}
+                                                配置就绪={角色对话配置就绪}
+                                                onSend={(params) => actions.handleRoleChatSend(params)}
+                                                onReroll={(params) => actions.handleRoleChatReroll(params)}
+                                                onGroupSend={(params) => actions.handleGroupRoleChatSend(params)}
+                                                onStop={() => actions.stopRoleChat()}
+                                                onDiscard={() => actions.discardRoleChat()}
+                                                onClear={() => actions.清空场外对话暂存()}
+                                                onClose={() => setters.setShowInteractionHub(false)}
+                                                群聊开启={角色对话界面配置.群聊开启}
+                                                自动回复上限={角色对话界面配置.自动回复上限}
+                                                单聊气泡样式={角色对话界面配置.单聊气泡样式}
+                                                群聊气泡样式={角色对话界面配置.群聊气泡样式}
+                                                onOpenSettings={() => {
+                                                    setters.setActiveTab('role_chat');
+                                                    setters.setShowSettings(true);
+                                                    setters.setShowInteractionHub(false);
+                                                }}
+                                            />
+                                        );
+                                    }
+                                    if (activeTab === 'trade' && safeGameConfig?.启用情境交易插件 !== false) {
+                                        return (
+                                            <TradePluginModal
+                                                open={true}
+                                                embedded
+                                                loading={正在结算回合}
+                                                role={state.角色}
+                                                env={state.环境}
+                                                world={state.世界}
+                                                social={state.社交}
+                                                directorBible={state.导演圣经}
+                                                openingConfig={state.开局配置}
+                                                pendingTrades={state.场外交易暂存 || []}
+                                                onApplyTrade={({ nextRole, nextSocial, nextWorld, record }) => {
+                                                    setters.setCharacter(nextRole);
+                                                    setters.setSocial(nextSocial);
+                                                    if (nextWorld) setters.setWorld(nextWorld);
+                                                    actions.追加场外交易记录(record);
+                                                    actions.pushNotification({
+                                                        title: '情境交易已暂存',
+                                                        message: record.成交摘要,
+                                                        tone: 'success'
+                                                    });
+                                                    void actions.performAutoSave?.({
+                                                        role: nextRole,
+                                                        social: nextSocial,
+                                                        world: nextWorld ?? state.世界,
+                                                        场外交易暂存: [...(state.场外交易暂存 || []), record],
+                                                        force: true
+                                                    });
+                                                }}
+                                                onClearTrades={() => {
+                                                    actions.清空场外交易暂存();
+                                                    void actions.performAutoSave?.({
+                                                        场外交易暂存: [],
+                                                        force: true
+                                                    });
+                                                }}
+                                                onClose={() => setters.setShowInteractionHub(false)}
+                                                onOpenSettings={() => {
+                                                    setters.setActiveTab('game');
+                                                    setters.setShowSettings(true);
+                                                    setters.setShowInteractionHub(false);
+                                                }}
+                                            />
+                                        );
+                                    }
+                                    if (activeTab === 'clash' && safeGameConfig?.启用战术交锋插件 !== false) {
+                                        return (
+                                            <TacticalClashModal
+                                                open={true}
+                                                embedded
+                                                loading={正在结算回合}
+                                                role={state.角色}
+                                                env={state.环境}
+                                                social={state.社交}
+                                                battle={state.战斗}
+                                                directorBible={state.导演圣经}
+                                                pendingClashes={state.场外战果暂存 || []}
+                                                onCommitClash={({ nextRole, record }) => {
+                                                    setters.setCharacter(nextRole);
+                                                    actions.追加场外战果记录(record);
+                                                    actions.pushNotification({
+                                                        title: '交锋战果已暂存',
+                                                        message: record.战果摘要,
+                                                        tone: 'success'
+                                                    });
+                                                    void actions.performAutoSave?.({
+                                                        role: nextRole,
+                                                        场外战果暂存: [...(state.场外战果暂存 || []), record],
+                                                        force: true
+                                                    });
+                                                }}
+                                                onClearClashes={() => {
+                                                    actions.清空场外战果暂存();
+                                                    void actions.performAutoSave?.({
+                                                        场外战果暂存: [],
+                                                        force: true
+                                                    });
+                                                }}
+                                                onClose={() => setters.setShowInteractionHub(false)}
+                                                onOpenSettings={() => {
+                                                    setters.setActiveTab('game');
+                                                    setters.setShowSettings(true);
+                                                    setters.setShowInteractionHub(false);
+                                                }}
+                                            />
+                                        );
+                                    }
+                                    return (
+                                        <div className="p-6 text-center text-xs text-gray-400">该互动入口已在设置中关闭。</div>
+                                    );
                                 }}
-                                onClose={() => setters.setShowTradePlugin(false)}
-                                onOpenSettings={() => {
-                                    setters.setActiveTab('game');
-                                    setters.setShowSettings(true);
-                                    setters.setShowTradePlugin(false);
-                                }}
-                            />
-                        </懒加载边界>
-                    )}
-
-                    {state.showTacticalClash && safeGameConfig?.启用战术交锋插件 !== false && (
-                        <懒加载边界
-                            onDismiss={() => setters.setShowTacticalClash(false)}
-                        >
-                            <TacticalClashModal
-                                open={true}
-                                loading={正在结算回合}
-                                role={state.角色}
-                                env={state.环境}
-                                social={state.社交}
-                                battle={state.战斗}
-                                directorBible={state.导演圣经}
-                                pendingClashes={state.场外战果暂存 || []}
-                                onCommitClash={({ nextRole, record }) => {
-                                    setters.setCharacter(nextRole);
-                                    actions.追加场外战果记录(record);
-                                    actions.pushNotification({
-                                        title: '交锋战果已暂存',
-                                        message: record.战果摘要,
-                                        tone: 'success'
-                                    });
-                                    void actions.performAutoSave?.({
-                                        role: nextRole,
-                                        场外战果暂存: [...(state.场外战果暂存 || []), record],
-                                        force: true
-                                    });
-                                }}
-                                onClearClashes={() => {
-                                    actions.清空场外战果暂存();
-                                    void actions.performAutoSave?.({
-                                        场外战果暂存: [],
-                                        force: true
-                                    });
-                                }}
-                                onClose={() => setters.setShowTacticalClash(false)}
-                                onOpenSettings={() => {
-                                    setters.setActiveTab('game');
-                                    setters.setShowSettings(true);
-                                    setters.setShowTacticalClash(false);
-                                }}
-                            />
+                            </InteractionHubModal>
                         </懒加载边界>
                     )}
                 </div>

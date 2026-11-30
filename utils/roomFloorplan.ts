@@ -79,3 +79,97 @@ export function roomDoorPoint(box: RoomBox, other: RoomBox) {
     const scale = 0.5 / Math.max(Math.abs(dx / box.w), Math.abs(dy / box.h));
     return { x: cx + dx * scale, y: cy + dy * scale };
 }
+
+/** 两盒子是否共享边（x 或 y 方向重叠、另一方向贴边）。用于判定房间在网格中是否相邻。 */
+export function roomBoxesAdjacent(a: RoomBox, b: RoomBox): boolean {
+    const xOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const yOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    if (xOverlap > 0 && yOverlap > 0) return false; // 互相覆盖不算「相邻」
+    const xGap = Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w);
+    const yGap = Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h);
+    const gap = Math.min(Math.min(a.w, a.h), Math.min(b.w, b.h)) * 0.35;
+    if (xOverlap > 0 && yGap >= 0 && yGap <= gap) return true;
+    if (yOverlap > 0 && xGap >= 0 && xGap <= gap) return true;
+    return false;
+}
+
+const 盒子中心 = (box: RoomBox) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+
+/** 两盒子最近边界的间隙距离；贴边（含对穿）为 0。 */
+const 盒子间隙 = (a: RoomBox, b: RoomBox): number => {
+    const gx = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w), 0);
+    const gy = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h), 0);
+    return Math.max(gx, gy);
+};
+
+/**
+ * 在 cellBoxes 中为「无显式格序、但连通了已知房间」的新房间分配邻接格。
+ * movable 是允许挪动的房间 ID 集合（无显式格序的新房间）；已定格序的房间是稳定锚点。
+ * 新房间优先放到连通对端「间隙最小 → 距离最近」的空格，避免通路斜穿未知地块。
+ */
+export function refineRoomSlotsWithPassages(
+    slots: Map<string, number>,
+    passages: Array<[{ ID: string }, { ID: string }]>,
+    cellBoxes: RoomBox[],
+    movable: Set<string>
+): Map<string, number> {
+    if (passages.length === 0 || cellBoxes.length === 0 || movable.size === 0) return slots;
+    const next = new Map(slots);
+    const taken = new Set(next.values());
+    const byId = new Map<string, { ID: string }>();
+    for (const [a, b] of passages) {
+        byId.set(a.ID, a);
+        byId.set(b.ID, b);
+    }
+    for (const [from, to] of passages) {
+        // 只处理「可挪动的新房间 ↔ 已定格序锚点」的通路。
+        const candidates = [
+            { room: byId.get(from.ID)!, peer: byId.get(to.ID)! },
+            { room: byId.get(to.ID)!, peer: byId.get(from.ID)! }
+        ].filter(({ room, peer }) => movable.has(room.ID) && !movable.has(peer.ID));
+        for (const { room, peer } of candidates) {
+            const peerSlot = next.get(peer.ID);
+            if (peerSlot === undefined) continue;
+            const peerBox = cellBoxes[peerSlot];
+            if (!peerBox) continue;
+            const current = next.get(room.ID);
+            // 按「间隙距离 → 中心距离」挑最近的空格；原格自身可以重新入选。
+            let best = -1;
+            let bestKey = Infinity;
+            for (let i = 0; i < cellBoxes.length; i++) {
+                if (taken.has(i) && i !== current) continue;
+                const box = cellBoxes[i];
+                const gap = 盒子间隙(box, peerBox);
+                const center = 盒子中心(box);
+                const peerCenter = 盒子中心(peerBox);
+                const dist = Math.hypot(center.x - peerCenter.x, center.y - peerCenter.y);
+                const key = gap * 1000 + dist;
+                if (key < bestKey) {
+                    bestKey = key;
+                    best = i;
+                }
+            }
+            if (best >= 0) {
+                if (current !== undefined) taken.delete(current);
+                next.set(room.ID, best);
+                taken.add(best);
+            }
+        }
+    }
+    return next;
+}
+
+/** 两盒子中心连线上（含端点附近）是否覆盖了第三盒子的主体。用于 L 形折线拐点避开已探明房间。 */
+export function roomLineHitsBox(a: RoomBox, b: RoomBox, box: RoomBox, eps = 1): boolean {
+    if (box === a || box === b) return false;
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    const bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    const 最近点 = (px: number, py: number) => {
+        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+        return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+    };
+    const c = 最近点(box.x + box.w / 2, box.y + box.h / 2);
+    const 内边距 = Math.min(box.w, box.h) * 0.2;
+    return Math.abs(c.x - (box.x + box.w / 2)) <= (box.w / 2 - 内边距) + eps
+        && Math.abs(c.y - (box.y + box.h / 2)) <= (box.h / 2 - 内边距) + eps;
+}

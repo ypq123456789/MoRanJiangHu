@@ -34,6 +34,8 @@ interface Props {
     onClearTrades: () => void;
     onClose: () => void;
     onOpenSettings?: () => void;
+    /** 嵌入互动中枢时为 true：不渲染遮罩与圆角卡片，由中枢提供外框与选项卡。 */
+    embedded?: boolean;
 }
 
 const TradePluginModal: React.FC<Props> = ({
@@ -49,7 +51,8 @@ const TradePluginModal: React.FC<Props> = ({
     onApplyTrade,
     onClearTrades,
     onClose,
-    onOpenSettings
+    onOpenSettings,
+    embedded = false
 }) => {
     const venueInfo = useMemo(() => 检测当前交易场所(env, world, directorBible), [env, world, directorBible]);
     const npcCandidates = useMemo(() => {
@@ -200,10 +203,9 @@ const TradePluginModal: React.FC<Props> = ({
         setFeedback({ type: 'ok', text: `已成交并落账：${res.record.成交摘要}` });
     };
 
-    return (
-        <div className="fixed inset-0 z-[230] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
-            <div role="dialog" aria-label="情境交易" className="w-full max-w-4xl max-h-[90vh] rounded-2xl border border-wuxia-gold/35 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col">
-                <div className="px-4 py-3 border-b border-gray-800 bg-black/50 flex flex-wrap items-center justify-between gap-2">
+    const dialogCard = (
+        <div role="dialog" aria-label="情境交易" className={embedded ? 'w-full h-full overflow-hidden flex flex-col' : 'w-full max-w-4xl max-h-[90vh] rounded-2xl border border-wuxia-gold/35 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col'}>
+            <div className="px-4 py-3 border-b border-gray-800 bg-black/50 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <span className="text-sm font-serif font-bold tracking-wider text-wuxia-gold">情境交易</span>
                         <span className="text-[11px] text-gray-400">·</span>
@@ -234,13 +236,15 @@ const TradePluginModal: React.FC<Props> = ({
                                 插件设置
                             </button>
                         )}
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-2.5 py-1 text-xs rounded border border-gray-700 text-gray-300 hover:text-white"
-                        >
-                            关闭
-                        </button>
+                        {!embedded && (
+                            <button
+                                type="button"
+                                onClick={onClose}
+                                className="px-2.5 py-1 text-xs rounded border border-gray-700 text-gray-300 hover:text-white"
+                            >
+                                关闭
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -460,6 +464,12 @@ const TradePluginModal: React.FC<Props> = ({
                     )}
                 </div>
             </div>
+    );
+
+    if (embedded) return dialogCard;
+    return (
+        <div className="fixed inset-0 z-[230] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+            {dialogCard}
         </div>
     );
 };

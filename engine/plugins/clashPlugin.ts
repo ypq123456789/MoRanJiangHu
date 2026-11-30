@@ -105,17 +105,27 @@ const 境界基础档位 = (realm?: string, tierNum?: number): number => {
     return 2;
 };
 
-const 查找主角物品品质 = (role: 角色数据结构, itemRef?: string): string => {
-    const ref = (itemRef || '').trim();
-    if (!ref) return '';
-    const item = (role.物品列表 || []).find((it: any) => it?.名称 === ref || it?.ID === ref);
-    return String(item?.品质 || '良品');
-};
-
 const 取有效装备名 = (raw?: unknown): string => {
     const text = typeof raw === 'string' ? raw.trim() : '';
     if (!text || /^(无|暂无|无装备|空|-|—)$/u.test(text)) return '';
     return text;
+};
+
+/**
+ * 装备槽里存的是物品引用（ID 或名称）。面板上必须显示物品名而不是 ID：
+ * 存档里引用是 `Item001` 这种 ID 时，直接当显示名输出就成了「护具《Item001》」。
+ * 引用在物品列表里找不到时不补占位（见 equipmentFallback 约定），返回 null 让调用方走「暂无防具」提示。
+ */
+const 解析主角装备显示 = (role: 角色数据结构, rawRef?: unknown): { name: string; quality: string } | null => {
+    const ref = 取有效装备名(rawRef);
+    if (!ref) return null;
+    const item = (role.物品列表 || []).find((it: any) => it?.ID === ref || it?.名称 === ref);
+    const name = String(item?.名称 || '').trim();
+    if (item && !name) return null;
+    // 没有物品档案时，只有引用本身看起来像名字（不是 ID 形态）才原样显示
+    const looksLikeId = /^[A-Za-z]+[-_]?\d+$/.test(ref);
+    if (!item && looksLikeId) return null;
+    return { name: item ? name : ref, quality: String(item?.品质 || '良品') };
 };
 
 export const 获取可选战术交锋目标 = (社交列表: NPC结构[], env: any): ClashTargetCandidate[] => (
@@ -138,27 +148,27 @@ export const 构建主角明牌交锋面板 = (role: 角色数据结构): Combat
     ];
     const upgradeTips: string[] = [];
 
-    const mainWeapon = 取有效装备名(role?.装备?.主武器);
+    const mainWeapon = 解析主角装备显示(role, role?.装备?.主武器);
     if (mainWeapon) {
-        const quality = 查找主角物品品质(role, mainWeapon);
-        const bonus = 品质加值表[quality] || 2;
-        offenseReasons.push({ label: `主武器《${mainWeapon}》(${quality})`, delta: bonus, hint: '已装备的主手兵刃按品质提供攻势加值；可在乾坤袋更换更高品质武器。' });
+        const bonus = 品质加值表[mainWeapon.quality] || 2;
+        offenseReasons.push({ label: `主武器《${mainWeapon.name}》(${mainWeapon.quality})`, delta: bonus, hint: '已装备的主手兵刃按品质提供攻势加值；可在乾坤袋更换更高品质武器。' });
     } else {
         upgradeTips.push('主武器空缺(+0 攻)：前往坊市购买或从行囊装备称手兵刃可直接 +1~10 攻。');
     }
 
-    const armor = 取有效装备名(role?.装备?.盔甲) || 取有效装备名(role?.装备?.胸部) || 取有效装备名((role?.装备 as any)?.外袍);
+    const armor = 解析主角装备显示(role, role?.装备?.盔甲)
+        || 解析主角装备显示(role, role?.装备?.胸部)
+        || 解析主角装备显示(role, (role?.装备 as any)?.外袍);
     if (armor) {
-        const quality = 查找主角物品品质(role, armor);
-        const bonus = Math.max(1, Math.floor((品质加值表[quality] || 2) * 0.8));
-        defenseReasons.push({ label: `护具《${armor}》(${quality})`, delta: bonus, hint: '身上的护甲与衣衫按品质提供守御加值，降低被压招击退的架势损失。' });
+        const bonus = Math.max(1, Math.floor((品质加值表[armor.quality] || 2) * 0.8));
+        defenseReasons.push({ label: `护具《${armor.name}》(${armor.quality})`, delta: bonus, hint: '身上的护甲与衣衫按品质提供守御加值，降低被压招击退的架势损失。' });
     } else {
         upgradeTips.push('身上暂无防具(+0 守)：穿戴护甲或外袍可降低被强攻压崩风险。');
     }
 
-    const subHidden = 取有效装备名(role?.装备?.暗器) || 取有效装备名(role?.装备?.副武器);
+    const subHidden = 解析主角装备显示(role, role?.装备?.暗器) || 解析主角装备显示(role, role?.装备?.副武器);
     if (subHidden) {
-        agilityReasons.push({ label: `副手/暗器《${subHidden}》`, delta: 2, hint: '佩戴副手或暗器可增强临敌变招与脱身灵活度（+2 敏）。' });
+        agilityReasons.push({ label: `副手/暗器《${subHidden.name}》`, delta: 2, hint: '佩戴副手或暗器可增强临敌变招与脱身灵活度（+2 敏）。' });
     }
 
     const skills: 功法结构[] = Array.isArray(role?.功法列表) ? role.功法列表 : [];

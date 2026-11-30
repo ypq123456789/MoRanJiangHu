@@ -16,6 +16,7 @@ import type {
     OpeningConfig
 } from '../../types';
 import { 补齐世界地图空间字段 } from '../../utils/mapSpatial';
+import { 清洗身份混合分隔 } from '../../utils/identityText';
 import { 是否无门派标识, 职位等级排序 } from '../../models/sect';
 export { 是否无门派标识 } from '../../models/sect';
 import { 读取主角声望 } from '../../models/world';
@@ -433,7 +434,7 @@ const 补全门派职位 = (source: any, totalContribution = 0, fallback = '无'
         source?.rank,
     ].map((item) => 取文本(item)).find(Boolean);
     if (customOrganizationKind && explicitCustomRank && !标准门派职位列表.includes(explicitCustomRank)) {
-        return explicitCustomRank;
+        return 清洗身份混合分隔(explicitCustomRank);
     }
     let contributionRank = fallback !== '无' || totalContribution > 0 ? '杂役弟子' : '无';
     Object.entries(门派职位贡献门槛).forEach(([rank, required]) => {
@@ -961,7 +962,11 @@ const 规范化兑换列表 = (items: any[], fallbackName: string, openingConfig
             类型: 取文本(item?.类型 || item?.分类 || item?.category, '物品'),
             兑换价格: Math.max(1, 取数字(item?.兑换价格 ?? item?.价格 ?? item?.消耗 ?? item?.奖励点, 30)),
             库存: Math.max(0, 取数字(item?.库存 ?? item?.数量 ?? item?.stock, 1)),
-            要求职位: 取文本(item?.要求职位 || item?.要求身份 || item?.门槛, 是无限流题材(openingConfig) ? '新人' : 是末日题材(openingConfig) ? '营地成员' : 是现代组织题材(openingConfig) || 是西幻题材(openingConfig) ? '成员' : '杂役弟子')
+            要求职位: 取文本(item?.要求职位 || item?.要求身份 || item?.门槛, 是无限流题材(openingConfig) ? '新人' : 是末日题材(openingConfig) ? '营地成员' : 是现代组织题材(openingConfig) || 是西幻题材(openingConfig) ? '成员' : '杂役弟子'),
+            // 聚宝阁卡片复用物品栏展示：透传 AI 生成的描述/品质/重量，缺失时保持 undefined，由展示层决定兜底
+            ...(取文本(item?.描述) ? { 描述: 取文本(item?.描述) } : {}),
+            ...(取文本(item?.品质) ? { 品质: 取文本(item?.品质) } : {}),
+            ...(取数字(item?.重量) > 0 ? { 重量: 取数字(item?.重量) } : {})
         }))
         .filter((item) => item.物品名称 && !含幕后生成占位文本(item.物品名称));
     return normalized.length > 0 ? normalized : 创建默认兑换列表(fallbackName, openingConfig);
@@ -1124,7 +1129,9 @@ const 创建默认藏经阁列表 = (sectName = '本门', openingConfig?: Openin
 
 const 功法品质权重: Record<string, number> = { 凡品: 1, 良品: 2, 上品: 3, 极品: 4, 绝世: 5, 传说: 6 };
 
-const 从藏经阁条目创建功法 = (book: any, sectName: string, openingConfig?: OpeningConfig) => {
+// 导出供藏经阁 UI 预览「学习后登记的功法」同一口径的数值（#6 藏经阁复用功法属性展示）
+// 返回对象与 功法结构 字段一致，但 类型/品质 等经文本推导为宽 string；用 any 对齐库内其他功法工厂的宽返回
+export const 从藏经阁条目创建功法 = (book: any, sectName: string, openingConfig?: OpeningConfig): any => {
     const bookName = 取文本(book?.名称, '未命名典籍');
     const inferredType = bookName.includes('剑') ? '剑法' : 取文本(book?.类型, '功法');
     const isInfinite = 是无限流题材(openingConfig) || /主神|轮回|奖励点|精神力|念动力|基因锁|枪械|血统|模块/u.test(`${bookName} ${inferredType} ${sectName}`);
@@ -1332,7 +1339,11 @@ const 补齐门派重要成员 = (sourceMembers: unknown): 详细门派结构['�
             if (nameKey && usedNames.has(nameKey)) return false;
             if (nameKey) usedNames.add(nameKey);
             return true;
-        });
+        })
+        .map((item: any) => ({
+            ...item,
+            ...(typeof item?.身份 === 'string' ? { 身份: 清洗身份混合分隔(item.身份) } : {})
+        }));
     return members as 详细门派结构['重要成员'];
 };
 
