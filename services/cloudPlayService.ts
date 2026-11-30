@@ -594,23 +594,36 @@ export const 解密字节 = async (payloadBytes: Uint8Array, session: 云端游�
     return arrayBufferToBytes(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data));
 };
 
-export const callCloudPlayApi = async (action: string, body: Record<string, unknown>): Promise<any> => {
-    const response = await fetch(`${buildImageHostProxyUrl(CLOUD_PLAY_API_PATH)}?action=${encodeURIComponent(action)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify(body)
-    });
-    const text = await response.text();
-    let payload: any = null;
+export const callCloudPlayApi = async (action: string, body: Record<string, unknown>, timeoutMs?: number): Promise<any> => {
+    // 可选超时：防止慢网络/挂起连接让调用方 UI 长时间停留在加载态。
+    const controller = timeoutMs && timeoutMs > 0 ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
-        payload = text ? JSON.parse(text) : null;
-    } catch {
-        payload = null;
+        const response = await fetch(`${buildImageHostProxyUrl(CLOUD_PLAY_API_PATH)}?action=${encodeURIComponent(action)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify(body),
+            signal: controller?.signal
+        });
+        const text = await response.text();
+        let payload: any = null;
+        try {
+            payload = text ? JSON.parse(text) : null;
+        } catch {
+            payload = null;
+        }
+        if (!response.ok || payload?.ok === false) {
+            throw new Error(readString(payload?.error) || text.slice(0, 160) || `HTTP ${response.status}`);
+        }
+        return payload;
+    } catch (error) {
+        if (controller?.signal.aborted) {
+            throw new Error(`云端请求超时（${Math.round(timeoutMs! / 1000)} 秒），请检查网络后重试`);
+        }
+        throw error;
+    } finally {
+        if (timer) clearTimeout(timer);
     }
-    if (!response.ok || payload?.ok === false) {
-        throw new Error(readString(payload?.error) || text.slice(0, 160) || `HTTP ${response.status}`);
-    }
-    return payload;
 };
 
 const 保存会话 = (session: 云端游玩账号): void => {
