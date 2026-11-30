@@ -25,6 +25,7 @@ import { 生成物品图标 } from './services/ai/itemImageGeneration';
 import { 合并物品图片档案, 获取物品图标复用Key, 物品已有可用图标, 获取物品已选图标地址 } from './utils/itemImage';
 import { 生图最大自动重试次数, 执行生图模型调用带重试, 读取生图错误文本 } from './utils/imageGenerationRetry';
 import { 丢弃背包物品, 是否杂物类物品 } from './utils/inventoryActions';
+import { 补全门派商品实体字段 } from './utils/rulebook';
 import { MusicProvider } from './components/features/Music/MusicProvider';
 import { isCapacitorPluginAvailable, isNativeCapacitorEnvironment } from './utils/nativeRuntime';
 import { isDynamicImportFetchError, lazyImportWithReload, preloadLazyImport, setLazyImportInGameActive } from './utils/lazyImportWithReload';
@@ -2050,19 +2051,36 @@ const App: React.FC = () => {
             玩家贡献: currentContribution - price,
             兑换列表: sect.兑换列表.map((g: any) => g.id === goodId ? { ...g, 库存: Math.max(0, (g.库存 || 1) - 1) } : g)
         };
+        const fullGood = 补全门派商品实体字段(good);
         const newItem = {
             ID: `exchange_${goodId}_${Date.now()}`,
-            名称: good.物品名称 || '兑换物品',
-            描述: good.描述 || '',
-            类型: (good.类型 || '消耗品') as 物品类型,
-            品质: (good.品质 || '良品') as 物品品质,
-            重量: good.重量 || 0.5,
+            名称: fullGood.物品名称 || good.物品名称 || '兑换物品',
+            描述: fullGood.描述 || '',
+            类型: (fullGood.类型 || good.类型 || '消耗品') as 物品类型,
+            品质: (fullGood.品质 || good.品质 || '良品') as 物品品质,
+            重量: fullGood.重量 || 0.5,
             堆叠数量: 1,
-            是否可堆叠: false,
-            价值: 0,
-            当前耐久: 100,
-            最大耐久: 100,
-            词条列表: []
+            是否可堆叠: fullGood.是否可堆叠 === true,
+            价值: fullGood.价值 || 0,
+            当前耐久: fullGood.当前耐久 ?? 100,
+            最大耐久: fullGood.最大耐久 ?? 100,
+            ...(fullGood.类型 === '武器' ? {
+                武器子类: fullGood.武器子类,
+                最小攻击: fullGood.最小攻击,
+                最大攻击: fullGood.最大攻击,
+                攻速修正: fullGood.攻速修正,
+                格挡率: fullGood.格挡率
+            } : {}),
+            ...(fullGood.类型 === '防具' ? {
+                装备位置: fullGood.装备位置,
+                覆盖部位: fullGood.覆盖部位,
+                物理防御: fullGood.物理防御,
+                内功防御: fullGood.内功防御
+            } : {}),
+            ...(fullGood.类型 === '消耗品' ? {
+                使用效果: fullGood.使用效果
+            } : {}),
+            词条列表: Array.isArray(fullGood.词条列表) ? fullGood.词条列表 : []
         } as 游戏物品;
         const currentItems = Array.isArray(state.角色?.物品列表) ? state.角色.物品列表 : [];
         const nextCharacter = { ...state.角色, 物品列表: [...currentItems, newItem] };

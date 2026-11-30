@@ -1,4 +1,5 @@
 import type { 装备槽位, 角色数据结构 } from '../types';
+import { 储物扩容名称正则 } from './storageCarry';
 
 export const 装备槽位列表: 装备槽位[] = [
     '头部',
@@ -104,6 +105,8 @@ export const 获取物品可装备槽位 = (item: any): 装备槽位[] => {
     if (type === '防具' || type === '上衣' || type === '防护装备' || type === '装备') return 推断防具槽位(item);
     if (type === '饰品') return 推断防具槽位({ ...item, 装备位置: '腰部' });
     if (/坐骑|马|驴|骡|车|舟|船/.test(text)) return ['坐骑'];
+    // 储物扩容类（储物袋/乾坤袋/纳戒等）允许挂到腰间槽位，与 utils/storageCarry 的储物判定共用同一词表。
+    if (储物扩容名称正则.test(text) || (type === '杂物' && /袋|囊|戒|镯/.test(text))) return ['腰部'];
     return [];
 };
 
