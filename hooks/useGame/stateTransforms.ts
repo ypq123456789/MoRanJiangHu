@@ -7,6 +7,7 @@ import {
     NPC代称外观词列表 as NPC占位外观词列表
 } from '../../utils/npcName';
 import { 是否含姓名叙事污染 } from '../../utils/dialogueSpeakerGuard';
+import { 清洗身份混合分隔 } from '../../utils/identityText';
 import { 是否仅闻名NPC } from '../../models/social';
 import { 角色数据结构, 环境信息结构, 装备槽位 } from '../../types';
 import type { 背景开局货币 } from '../../types';
@@ -3798,7 +3799,7 @@ const 推断NPC年龄 = (npc: any, fallbackIndex: number): number => {
 };
 
 const 规范化NPC身份 = (npc: any): string => {
-    const raw = 规范化文本(npc?.身份);
+    const raw = 清洗身份混合分隔(npc?.身份);
     if (raw && !/^(未知|未知身份|不详|待补充|剧情对话人物|对话人物|路人)$/u.test(raw)) return raw;
     const text = [npc?.姓名, npc?.简介, npc?.所属势力, npc?.关系状态].map((value) => 规范化文本(value)).join(' ');
     if (/同门|师兄|师姐|师弟|师妹|青云山庄/.test(text)) return '同门';
