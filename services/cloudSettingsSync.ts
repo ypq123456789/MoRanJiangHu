@@ -1238,9 +1238,10 @@ const 处理页面可见 = (): void => {
     const now = Date.now();
     // 冷却以上一次拉取「完成」时刻为锚：拉取耗时长于冷却时，也不会刚拉完就立刻重拉。
     if (now - 上次前台拉取完成时间 < 前台同步冷却毫秒) return;
+    const 拉取代次 = 生命周期代次;
     void 拉取云端设置(undefined, { silent: true })
         .then((result) => {
-            上次前台拉取完成时间 = Date.now();
+            if (拉取代次 === 生命周期代次) 上次前台拉取完成时间 = Date.now();
             const session = 读取云端游玩会话();
             const pending = session ? 读取同步状态(session).pendingUpload === true : false;
             if ((result.ok && result.changed && result.changed > 0) || pending) {
@@ -1248,7 +1249,7 @@ const 处理页面可见 = (): void => {
             }
         })
         .catch((error) => {
-            上次前台拉取完成时间 = Date.now();
+            if (拉取代次 === 生命周期代次) 上次前台拉取完成时间 = Date.now();
             console.warn('云端设置前台同步失败:', error);
         });
 };
