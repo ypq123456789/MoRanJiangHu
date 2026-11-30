@@ -269,7 +269,10 @@ const 补足跨势力账目缺口 = (bible: DirectorWorldBible): DirectorWorldBi
         const ledger = Array.isArray(f.跨势力账目) ? f.跨势力账目 : [];
         if (ledger.length === 0 || ledger.length >= 跨势力账目下限) return f;
         const peers = ledgers.filter((p, i) => i !== idx).map((p) => p.名称).filter((n) => n && n !== f.名称);
-        const known = new Set(ledger.map((r) => r.对方势力));
+        // 模型协议允许 对方势力 填势力 ID（如 FCT-002）：先把 ID 映射为势力名再建 known 集合，
+        // 否则「只有一条以 ID 指向 B 的账目」会把 B 误判为未登记，补出第二条仍指向 B 的重复账目
+        const idToName = new Map(ledgers.map((p): [string, string] => [p.id, p.名称]));
+        const known = new Set(ledger.map((r) => idToName.get(r.对方势力) || r.对方势力));
         const peer = peers.find((n) => !known.has(n)) || peers.find((n) => n) || '';
         if (!peer) return f;
         changed = true;
