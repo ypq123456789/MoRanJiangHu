@@ -256,6 +256,31 @@ const 评估圣经完整度 = (bible: DirectorWorldBible, map: 地图层级结�
     return issues;
 };
 
+/**
+ * 校验前的兜底：势力已有 1 条跨势力账目、只是没凑够下限时，用已有势力各补一条「暗中制衡」。
+ * 这类「只差 1 条」的小缺口不值得整份打回重写（每次重写都要重新掷骰子，可能把已通过的内容也改坏）；
+ * 一条都没有的势力仍然留给模型补写，避免凭空编出整张关系网。
+ */
+const 补足跨势力账目缺口 = (bible: DirectorWorldBible): DirectorWorldBible => {
+    const ledgers = bible.势力暗账 || [];
+    if (ledgers.length < 2) return bible;
+    let changed = false;
+    const next = ledgers.map((f, idx) => {
+        const ledger = Array.isArray(f.跨势力账目) ? f.跨势力账目 : [];
+        if (ledger.length === 0 || ledger.length >= 跨势力账目下限) return f;
+        const peers = ledgers.filter((p, i) => i !== idx).map((p) => p.名称).filter((n) => n && n !== f.名称);
+        // 模型协议允许 对方势力 填势力 ID（如 FCT-002）：先把 ID 映射为势力名再建 known 集合，
+        // 否则「只有一条以 ID 指向 B 的账目」会把 B 误判为未登记，补出第二条仍指向 B 的重复账目
+        const idToName = new Map(ledgers.map((p): [string, string] => [p.id, p.名称]));
+        const known = new Set(ledger.map((r) => idToName.get(r.对方势力) || r.对方势力));
+        const peer = peers.find((n) => !known.has(n)) || peers.find((n) => n) || '';
+        if (!peer) return f;
+        changed = true;
+        return { ...f, 跨势力账目: [...ledger, { 对方势力: peer, 关系: '暗中制衡', 具体渊源: f.真实诉求与暗中图谋 || '争夺核心资源与门路' }] };
+    });
+    return changed ? { ...bible, 势力暗账: next } : bible;
+};
+
 const 确保核心结构兜底 = (
     bible: DirectorWorldBible,
     params: { charData: 角色数据结构; openingConfig: OpeningConfig }
@@ -323,6 +348,8 @@ export const 生成世界与导演圣经V2 = async (params: {
     stream?: boolean;
     onDelta?: (delta: string, accumulated: string) => void;
     onRepair?: (attempt: number, sections: string[]) => void;
+    /** 定向修补仍不达标、准备整份重新生成时回调（attempt 从 1 开始）。 */
+    onRegenerate?: (attempt: number, issues: string[]) => void;
 }): Promise<WorldBibleGenerationResult> => {
     const { worldConfig, charData, openingConfig, apiConfig, extraPrompt, signal, stream = true, onDelta } = params;
     const startedAt = Date.now();
@@ -331,6 +358,9 @@ export const 生成世界与导演圣经V2 = async (params: {
     const factionCount = typeof requestedCount === 'number' && Number.isInteger(requestedCount) && requestedCount >= 3 && requestedCount <= 15 ? requestedCount : undefined;
     const factionRequirement = factionCount === undefined ? `${势力数量下限} 个及以上` : `恰好 ${factionCount} 个`;
     let requestCount = 0;
+    // 硬性失败（地图节点数不足等「规模不够」的问题）时，整份重新生成的最多次数。
+    // 定向修补会把残缺骨架喂回模型让它「在错误基础上修」，对规模不足几乎无效，这种情况必须整份重来。
+    const 整体重生成上限 = 1;
     const enabledPartners = 读取伙伴列表(openingConfig);
     const partnerHint = enabledPartners.length > 0
         ? `初始同伴（共 ${enabledPartners.length} 人）：${enabledPartners.map(({ partner, name }) => `${name}（${partner.性别 || '女'}，${partner.背景名称 || ''}，性格：${partner.性格 || ''}，关系：${partner.关系 || '自幼相识'}）`).join('；')}`
@@ -419,9 +449,9 @@ export const 生成世界与导演圣经V2 = async (params: {
         '- 保证输出完全合法的标准 JSON，数组末尾不加多余逗号。'
     ].filter(Boolean).join('\n');
 
-    const messages: 通用消息[] = 规范化文本补全消息链([
+    const buildMessages = (attemptUserPrompt: string): 通用消息[] => 规范化文本补全消息链([
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt }
+        { role: 'user', content: attemptUserPrompt }
     ], { 保留System: true, 合并同角色: false });
 
     const callGen = (reqMsgs: 通用消息[], temperature: number): Promise<string> => {
@@ -447,7 +477,7 @@ export const 生成世界与导演圣经V2 = async (params: {
         const mapLayers = 规范化地图节点数组(baseParsed?.地图层级 || baseParsed?.mapLayers || []);
         const 世界纪年 = 规范化世界纪年(baseParsed?.世界纪年);
         const rawBible = 规范化导演圣经(bibleParsed);
-        const directorBible = 确保核心结构兜底(rawBible, { charData, openingConfig });
+        const directorBible = 补足跨势力账目缺口(确保核心结构兜底(rawBible, { charData, openingConfig }));
         return { worldPrompt, mapLayers, directorBible, 世界纪年, rawText };
     };
 
@@ -461,59 +491,92 @@ export const 生成世界与导演圣经V2 = async (params: {
     const 纪年问题 = (candidate: WorldBibleGenerationResult): string[] =>
         candidate.世界纪年 ? [] : ['<世界基底>缺少有效的「世界纪年」（需给出累计年份 >= 1，禁止写成 1 年或留空）'];
 
-    let res = parseBundle(await callGen(messages, 0.75));
-    let issues = countIssues(res);
-    let eraIssues = 纪年问题(res);
-    let lastRepairError: unknown = null;
+    type Bundle = ReturnType<typeof parseBundle>;
+    const evaluate = (candidate: Bundle) => ({
+        issues: countIssues(candidate),
+        eraIssues: 纪年问题(candidate)
+    });
 
-    // Up to 2 targeted repair/regenerate passes if structural count gates failed
-    for (let repairAttempt = 1; repairAttempt <= 2 && (issues.length > 0 || eraIssues.length > 0); repairAttempt += 1) {
+    // 一次完整尝试：首稿 + 最多 2 轮定向修补。返回最终候选与剩余问题。
+    const runAttempt = async (attemptUserPrompt: string): Promise<{ res: Bundle; issues: string[]; eraIssues: string[]; repairError: unknown }> => {
+        const res = parseBundle(await callGen(buildMessages(attemptUserPrompt), 0.75));
+        let { issues, eraIssues } = evaluate(res);
+        let lastRepairError: unknown = null;
+
+        // Up to 2 targeted repair/regenerate passes if structural count gates failed
+        for (let repairAttempt = 1; repairAttempt <= 2 && (issues.length > 0 || eraIssues.length > 0); repairAttempt += 1) {
+            try {
+                const needMapRepair = 校验地图树结构(res.mapLayers).length > 0;
+                const needWorldPromptRepair = !res.worldPrompt || res.worldPrompt.length < 220;
+                const needEraRepair = eraIssues.length > 0;
+                const bibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
+                const sections = [
+                    needWorldPromptRepair && '世界观',
+                    (needMapRepair || needEraRepair) && '世界基底',
+                    bibleIssues.length > 0 && '导演圣经'
+                ].filter((tag): tag is string => typeof tag === 'string');
+                params.onRepair?.(repairAttempt, sections);
+                const repairPrompt = [
+                    `本次只输出：${sections.map((tag) => `<${tag}>`).join('、')}。使用原协议完整闭合各块，保留已有设定，只修复下列问题。`,
+                    ...issues.map((issue) => `- ${issue}`),
+                    ...eraIssues.map((issue) => `- ${issue}`),
+                    `上一版表层设定：${res.worldPrompt || res.directorBible.世界观表层摘要}`,
+                    needMapRepair
+                        ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述, 连通房间 }) => ({ ID, 名称, 层级, 父级ID, 描述, 连通房间 })))}`
+                        : needEraRepair
+                            ? `已定地点（保持不变，只需补全「世界纪年」）：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`
+                            : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
+                    bibleIssues.length ? `待修导演圣经：${JSON.stringify(res.directorBible)}` : `保留已定势力及其地图引用：${JSON.stringify(res.directorBible.势力暗账.map(({ 名称, 地盘 }) => ({ 名称, 地盘 })))}`
+                ].join('\n');
+                const repairedRaw = await callGen(buildMessages(`${userPrompt}\n\n【按以下修补任务缩小输出范围】\n${repairPrompt}`), 0.55);
+                // 兼容仅修圣经时直接返回 JSON 的渠道。逐块验收，避免用错误块覆盖第一次已通过的内容。
+                const onlyBible = sections.length === 1 && sections[0] === '导演圣经';
+                const repaired = parseBundle(onlyBible && 清理代码块(repairedRaw).startsWith('{') ? `<导演圣经>${repairedRaw}</导演圣经>` : repairedRaw);
+                if (needWorldPromptRepair && repaired.worldPrompt.length > res.worldPrompt.length) res.worldPrompt = repaired.worldPrompt;
+                if (needMapRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0) {
+                    // 修补模型常把非待修节点的「连通房间」整个漏掉。整体替换会把已知通路洗掉（生成侧已不再自动连通），
+                    // 所以只把「旧节点有、新节点没有、且对端仍存在」的通路补回去；不给原本无通路的房间凭空加门。
+                    res.mapLayers = 恢复修补丢失的房间通路(res.mapLayers, repaired.mapLayers);
+                }
+                // 修补轮只重写了圣经/世界观时，世界基底块为空，不要用它把首轮已生成的纪年覆盖成 null。
+                if (repaired.世界纪年) res.世界纪年 = repaired.世界纪年;
+                else if (needEraRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0 && !res.mapLayers.length) res.mapLayers = repaired.mapLayers;
+                const remainingBibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
+                if (remainingBibleIssues.length && 评估圣经完整度(repaired.directorBible, res.mapLayers, enabledPartnerNames, factionCount).length < remainingBibleIssues.length) {
+                    res.directorBible = repaired.directorBible;
+                }
+                res.rawText += `\n\n<!-- REPAIRED_BIBLE_${repairAttempt} -->\n${repairedRaw}`;
+                ({ issues, eraIssues } = evaluate(res));
+            } catch (err: any) {
+                if (err?.name === 'AbortError' || signal?.aborted) {
+                    throw err;
+                }
+                lastRepairError = err;
+            }
+        }
+        return { res, issues, eraIssues, repairError: lastRepairError };
+    };
+
+    let { res, issues, eraIssues, repairError: lastRepairError } = await runAttempt(userPrompt);
+    const discardedAttempts: Array<{ issues: string[]; eraIssues: string[] }> = [];
+
+    // 定向修补两轮后仍有硬伤：不要把问题甩给玩家手动重试，自动整份重新生成。
+    // 不带上一版残缺内容（只附上被驳回的原因），避免模型沿着错误骨架继续小修小补。
+    for (let regenerateAttempt = 1; regenerateAttempt <= 整体重生成上限 && issues.length > 0; regenerateAttempt += 1) {
         try {
-            const needMapRepair = 校验地图树结构(res.mapLayers).length > 0;
-            const needWorldPromptRepair = !res.worldPrompt || res.worldPrompt.length < 220;
-            const needEraRepair = eraIssues.length > 0;
-            const bibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
-            const sections = [
-                needWorldPromptRepair && '世界观',
-                (needMapRepair || needEraRepair) && '世界基底',
-                bibleIssues.length > 0 && '导演圣经'
-            ].filter((tag): tag is string => typeof tag === 'string');
-            params.onRepair?.(repairAttempt, sections);
-            const repairPrompt = [
-                `本次只输出：${sections.map((tag) => `<${tag}>`).join('、')}。使用原协议完整闭合各块，保留已有设定，只修复下列问题。`,
+            params.onRegenerate?.(regenerateAttempt, issues);
+            discardedAttempts.push({ issues: [...issues], eraIssues: [...eraIssues] });
+            const rejectedNotes = [
+                `【上一版被驳回的原因（本次必须全部规避，不要重复同样的规模缺口）】`,
                 ...issues.map((issue) => `- ${issue}`),
-                ...eraIssues.map((issue) => `- ${issue}`),
-                `上一版表层设定：${res.worldPrompt || res.directorBible.世界观表层摘要}`,
-                needMapRepair
-                    ? `待修地图：${JSON.stringify(res.mapLayers.map(({ ID, 名称, 层级, 父级ID, 描述, 连通房间 }) => ({ ID, 名称, 层级, 父级ID, 描述, 连通房间 })))}`
-                    : needEraRepair
-                        ? `已定地点（保持不变，只需补全「世界纪年」）：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`
-                        : `已定地点：${res.mapLayers.map(n => n.ID + '=' + n.名称).join('、')}`,
-                bibleIssues.length ? `待修导演圣经：${JSON.stringify(res.directorBible)}` : `保留已定势力及其地图引用：${JSON.stringify(res.directorBible.势力暗账.map(({ 名称, 地盘 }) => ({ 名称, 地盘 })))}`
+                '请重新完整输出 <世界观>、<世界基底>、<导演圣经> 三个块。'
             ].join('\n');
-            const repairedRaw = await callGen([
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: `${userPrompt}\n\n【按以下修补任务缩小输出范围】\n${repairPrompt}` }
-            ], 0.55);
-            // 兼容仅修圣经时直接返回 JSON 的渠道。逐块验收，避免用错误块覆盖第一次已通过的内容。
-            const onlyBible = sections.length === 1 && sections[0] === '导演圣经';
-            const repaired = parseBundle(onlyBible && 清理代码块(repairedRaw).startsWith('{') ? `<导演圣经>${repairedRaw}</导演圣经>` : repairedRaw);
-            if (needWorldPromptRepair && repaired.worldPrompt.length > res.worldPrompt.length) res.worldPrompt = repaired.worldPrompt;
-            if (needMapRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0) {
-                // 修补模型常把非待修节点的「连通房间」整个漏掉。整体替换会把已知通路洗掉（生成侧已不再自动连通），
-                // 所以只把「旧节点有、新节点没有、且对端仍存在」的通路补回去；不给原本无通路的房间凭空加门。
-                res.mapLayers = 恢复修补丢失的房间通路(res.mapLayers, repaired.mapLayers);
+            const next = await runAttempt(`${userPrompt}\n\n${rejectedNotes}`);
+            // 新稿至少要比被驳回的稿更接近合格才采用；否则保留原稿，避免换来一个更差的。
+            if (next.issues.length < issues.length || (next.issues.length === 0 && issues.length > 0)) {
+                ({ res, issues, eraIssues } = next);
             }
-            // 修补轮只重写了圣经/世界观时，世界基底块为空，不要用它把首轮已生成的纪年覆盖成 null。
-            if (repaired.世界纪年) res.世界纪年 = repaired.世界纪年;
-            else if (needEraRepair && repaired.mapLayers.length && 校验地图树结构(repaired.mapLayers).length === 0 && !res.mapLayers.length) res.mapLayers = repaired.mapLayers;
-            const remainingBibleIssues = 评估圣经完整度(res.directorBible, res.mapLayers, enabledPartnerNames, factionCount);
-            if (remainingBibleIssues.length && 评估圣经完整度(repaired.directorBible, res.mapLayers, enabledPartnerNames, factionCount).length < remainingBibleIssues.length) {
-                res.directorBible = repaired.directorBible;
-            }
-            res.rawText += `\n\n<!-- REPAIRED_BIBLE_${repairAttempt} -->\n${repairedRaw}`;
-            issues = countIssues(res);
-            eraIssues = 纪年问题(res);
+            lastRepairError = next.repairError ?? lastRepairError;
         } catch (err: any) {
             if (err?.name === 'AbortError' || signal?.aborted) {
                 throw err;
@@ -525,6 +588,9 @@ export const 生成世界与导演圣经V2 = async (params: {
     if (issues.length > 0) {
         const repairDetail = lastRepairError instanceof Error ? `；修补请求异常：${lastRepairError.message}` : '';
         throw new Error(`2.0 世界观与导演圣经未通过完整性校验：${issues.join('；')}${repairDetail}`);
+    }
+    if (discardedAttempts.length) {
+        res.rawText += discardedAttempts.map((d, i) => `\n\n<!-- DISCARDED_ATTEMPT_${i + 1} -->\n${d.issues.join('；')}`).join('');
     }
     if (!res.directorBible.世界观表层摘要) res.directorBible.世界观表层摘要 = res.worldPrompt.slice(0, 500);
     // 把纪年锚点钉进导演圣经，后续所有回合的时间推进都从这里延续年份，不会再退回 1 年。
@@ -538,21 +604,12 @@ export const 生成世界与导演圣经V2 = async (params: {
             : `${res.worldPrompt.trim()}\n\n${eraLine}`;
     }
 
-    // Ensure faction cross-ledger bidirectionally links existing factions cleanly if any still missing
-    if (res.directorBible.势力暗账.length >= 2) {
-        const allNames = res.directorBible.势力暗账.map((f) => f.名称);
-        res.directorBible.势力暗账.forEach((f, idx) => {
-            if (!f.领袖) {
-                f.领袖 = f.核心人物[0] || `${f.名称}执掌者`;
-            }
-            if (!f.跨势力账目 || f.跨势力账目.length === 0) {
-                const peer = allNames[(idx + 1) % allNames.length];
-                if (peer && peer !== f.名称) {
-                    f.跨势力账目 = [{ 对方势力: peer, 关系: '暗中制衡', 具体渊源: f.真实诉求与暗中图谋 || '争夺核心灵脉与门路' }];
-                }
-            }
-        });
-    }
+    // 领袖空缺的兜底（校验已拦住「无具名领袖」，这里只是保险）；跨势力账目的补足已前移到 parseBundle 的校验前兜底。
+    res.directorBible.势力暗账.forEach((f) => {
+        if (!f.领袖) {
+            f.领袖 = f.核心人物[0] || `${f.名称}执掌者`;
+        }
+    });
 
     recordDiagnosticLog('info', ['2.0 开局世界观生成完成', {
         model: apiConfig.model,

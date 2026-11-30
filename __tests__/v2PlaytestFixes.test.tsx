@@ -836,6 +836,7 @@ describe('V2 试玩反馈综合修复验证', () => {
         const apiCfg = { activeConfigId: 'c1', configs: [{ id: 'c1', 名称: '主渠道', 供应商: 'openai', baseUrl: 'https://api.example.com/v1', apiKey: 'sk', model: 'gpt-4o' }], 功能模型占位: {} } as any;
         const bible = 创建空白导演圣经();
         const storyObj = { 当前章节: { 标题: '第一章', 当前分解组: 1, 核心冲突: '药方', 当前待解问题: [] }, 历史卷宗: [] } as any;
+        const fandomStoryObj = { 当前章节: { 标题: '原著第一章', 当前分解组: 1, 原著换章条件: ['主角做出选择'], 当前待解问题: [] }, 历史卷宗: [] } as any;
         const sampleTasks = [{ id: 't1', 标题: '查明兽药去向', 状态: '进行中', 描述: '查明去向', 当前目标列表: [{ 描述: '搜索地窖', 当前进度: 0, 总需进度: 1, 完成状态: false }], 奖励列表: ['铜钱 20'] }] as any;
         const sampleHistory = [
             { role: 'user' as const, content: '查看周围情况', timestamp: 1000, gameTime: '1:01:01:06:00' },
@@ -947,6 +948,7 @@ describe('V2 试玩反馈综合修复验证', () => {
                     onClose={() => {}}
                 />
                 <StoryModal story={storyObj} directorBible={bible} worldEvents={[]} onClose={() => {}} />
+                <StoryModal story={fandomStoryObj} directorBible={bible} worldEvents={[]} isFandomMode onClose={() => {}} />
                 <MobileStory story={storyObj} directorBible={bible} worldEvents={[]} onClose={() => {}} />
                 <HeroinePlanModal onClose={() => {}} />
                 <MobileHeroinePlanModal onClose={() => {}} />

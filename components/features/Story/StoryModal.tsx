@@ -179,7 +179,7 @@ const StoryModal: React.FC<Props> = ({ story, storyPlan, directorBible, worldEve
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                         <字段块 标题="已完成摘要" 内容={取数组(当前章节.已完成摘要)} />
                         <字段块 标题="当前待解问题" 内容={取数组(当前章节.当前待解问题)} />
-                        <字段块 标题="原著换章条件" 内容={取数组(当前章节.原著换章条件)} />
+                        {isFandomMode && <字段块 标题="原著换章条件" 内容={取数组(当前章节.原著换章条件)} />}
                     </div>
 
                     {storyPlan && (

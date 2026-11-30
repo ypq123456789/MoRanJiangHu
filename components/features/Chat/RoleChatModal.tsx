@@ -34,6 +34,8 @@ interface Props {
     自动回复上限: number;
     单聊气泡样式: 'single' | 'split';
     群聊气泡样式: 'single' | 'split';
+    /** 嵌入「互动」中枢的选项卡内容区：不渲染遮罩与关闭按钮，由中枢负责关闭。 */
+    embedded?: boolean;
 }
 
 // 「角色对话」侧聊面板：与单个在场 NPC 场外对话。
@@ -56,7 +58,8 @@ const RoleChatModal: React.FC<Props> = ({
     群聊开启,
     自动回复上限,
     单聊气泡样式,
-    群聊气泡样式
+    群聊气泡样式,
+    embedded = false
 }) => {
     const [mode, setMode] = useState<'single' | 'group'>('single');
     const [selectedNpcId, setSelectedNpcId] = useState('');
@@ -190,6 +193,7 @@ const RoleChatModal: React.FC<Props> = ({
             onClose={onClose}
             onSwitchToSingle={() => setMode('single')}
             onOpenSettings={onOpenSettings}
+            embedded={embedded}
         />;
     }
 
@@ -213,9 +217,10 @@ const RoleChatModal: React.FC<Props> = ({
         );
     };
 
-    return (
-        <div className="fixed inset-0 z-[230] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-3xl h-[85vh] rounded-2xl border border-wuxia-gold/30 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col">
+    const dialogCard = (
+            <div className={embedded
+                ? 'w-full h-full overflow-hidden flex flex-col'
+                : 'w-full max-w-3xl h-[85vh] rounded-2xl border border-wuxia-gold/30 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col'}>
                 <div className="px-4 py-3 border-b border-gray-800/80 bg-black/40 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="flex items-center gap-1 shrink-0">
@@ -252,8 +257,9 @@ const RoleChatModal: React.FC<Props> = ({
                             type="button"
                             onClick={() => { onDiscard(); onClose(); }}
                             className="px-2 py-1 text-[11px] rounded border border-gray-700 text-gray-400 hover:text-white"
+                            title={embedded ? '丢弃当前暂存的场外对话并关闭中枢' : '丢弃当前暂存的场外对话并关闭'}
                         >
-                            关闭
+                            {embedded ? '丢弃并关闭' : '关闭'}
                         </button>
                     </div>
                 </div>
@@ -379,6 +385,12 @@ const RoleChatModal: React.FC<Props> = ({
                     </div>
                 </div>
             </div>
+    );
+
+    if (embedded) return dialogCard;
+    return (
+        <div className="fixed inset-0 z-[230] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+            {dialogCard}
         </div>
     );
 };
