@@ -172,6 +172,7 @@ interface Props {
             onPolishProgress?: (progress: PolishProgress) => void;
             onWorldEvolutionProgress?: (progress: WorldEvolutionProgress) => void;
             onPlanningProgress?: (progress: PlanningProgress) => void;
+            onDirectorProgress?: (progress: PlanningProgress) => void;
             onVariableGenerationProgress?: (progress: VariableGenerationProgress) => void;
             onMapUpdateProgress?: (progress: MapUpdateProgress) => void;
             onStageFailureDecision?: (params: IndependentStageFailureParams) => Promise<IndependentStageFailureDecision> | IndependentStageFailureDecision;
@@ -290,6 +291,7 @@ const InputArea: React.FC<Props> = ({
     const [polishProgress, setPolishProgress] = useState<PolishProgress | null>(null);
     const [worldEvolutionProgress, setWorldEvolutionProgress] = useState<WorldEvolutionProgress | null>(null);
     const [planningProgress, setPlanningProgress] = useState<PlanningProgress | null>(null);
+    const [directorProgress, setDirectorProgress] = useState<PlanningProgress | null>(null);
     const [variableGenerationProgress, setVariableGenerationProgress] = useState<VariableGenerationProgress | null>(null);
     const variableRetryRef = useRef<symbol | null>(null);
     const [variableRetryPending, setVariableRetryPending] = useState(false);
@@ -553,6 +555,7 @@ const InputArea: React.FC<Props> = ({
         setPolishProgress(null);
         setWorldEvolutionProgress(null);
         setPlanningProgress(null);
+        setDirectorProgress(null);
         setVariableGenerationProgress(null);
         setMapUpdateProgress(null);
         setExpandedRawStageId(null);
@@ -568,6 +571,7 @@ const InputArea: React.FC<Props> = ({
                 onPolishProgress: (progress) => 记录并设置队列进度('polish', progress, setPolishProgress),
                 onWorldEvolutionProgress: (progress) => 记录并设置队列进度('world', progress, setWorldEvolutionProgress),
                 onPlanningProgress: (progress) => 记录并设置队列进度('planning', progress, setPlanningProgress),
+                onDirectorProgress: (progress) => 记录并设置队列进度('director', progress, setDirectorProgress),
                 onVariableGenerationProgress: (progress) => 记录并设置队列进度('variable', progress, setVariableGenerationProgress),
                 onMapUpdateProgress: (progress) => 记录并设置队列进度('map', progress, setMapUpdateProgress),
                 onStageFailureDecision: async (params) => {
@@ -598,6 +602,7 @@ const InputArea: React.FC<Props> = ({
                     onPolishProgress: (progress) => 记录并设置队列进度('polish.retry', progress, setPolishProgress),
                     onWorldEvolutionProgress: (progress) => 记录并设置队列进度('world.retry', progress, setWorldEvolutionProgress),
                     onPlanningProgress: (progress) => 记录并设置队列进度('planning.retry', progress, setPlanningProgress),
+                    onDirectorProgress: (progress) => 记录并设置队列进度('director.retry', progress, setDirectorProgress),
                     onVariableGenerationProgress: (progress) => 记录并设置队列进度('variable.retry', progress, setVariableGenerationProgress),
                     onMapUpdateProgress: (progress) => 记录并设置队列进度('map.retry', progress, setMapUpdateProgress),
                     onStageFailureDecision: async (params) => {
@@ -970,6 +975,7 @@ const InputArea: React.FC<Props> = ({
         { id: 'opening-save', label: '最终落盘', progress: openingFinalProgress }
     ] : [
         { id: 'polish', label: '文章优化', progress: effectivePolishProgress },
+        ...(directorProgress ? [{ id: 'director', label: '2.0 导演推演', progress: directorProgress }] : []),
         { id: 'variable', label: '变量生成', progress: effectiveVariableGenerationProgress },
         { id: 'world', label: '动态世界', progress: effectiveWorldEvolutionProgress },
         { id: 'planning', label: '规划分析', progress: effectivePlanningProgress },

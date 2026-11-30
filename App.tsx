@@ -3307,6 +3307,7 @@ const App: React.FC = () => {
                                          variable: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.变量计算非流式输出 ? 'non-stream' : 'stream',
                                          world: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.世界演变非流式输出 ? 'non-stream' : 'stream',
                                          planning: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.规划分析非流式输出 ? 'non-stream' : 'stream',
+                                         director: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.导演推演非流式输出 ? 'non-stream' : 'stream',
                                          map: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.地图自动更新非流式输出 ? 'non-stream' : 'stream',
                                          recall: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.剧情回忆非流式输出 ? 'non-stream' : 'stream',
                                          summary: state.gameConfig?.启用非流式输出 || state.apiConfig?.功能模型占位?.记忆总结非流式输出 ? 'non-stream' : 'stream',

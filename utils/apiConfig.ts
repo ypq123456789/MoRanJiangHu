@@ -790,6 +790,11 @@ export const 默认功能模型占位: 功能模型占位配置结构 = {
     规划分析独立模型开关: false,
     女主规划独立模型开关: false,
     剧情规划独立模型开关: false,
+    导演推演独立模型开关: false,
+    导演推演使用模型: '',
+    导演推演渠道ID: '',
+    导演推演API地址: '',
+    导演推演API密钥: '',
     文章优化独立模型开关: false,
     省次数模式启用: false,
     省次数模式使用模型: '',
@@ -829,6 +834,7 @@ export const 默认功能模型占位: 功能模型占位配置结构 = {
      变量计算非流式输出: false,
      世界演变非流式输出: false,
      规划分析非流式输出: false,
+     导演推演非流式输出: false,
      地图自动更新非流式输出: false,
      记忆总结非流式输出: false,
      记忆精炼非流式输出: false,
@@ -1582,6 +1588,11 @@ const 标准化功能模型占位 = (raw: any): 功能模型占位配置结构 =
         规划分析独立模型开关: 读取布尔值(raw?.规划分析独立模型开关) ?? legacyPlanningEnabled,
         女主规划独立模型开关: Boolean(raw?.女主规划独立模型开关),
         剧情规划独立模型开关: Boolean(raw?.剧情规划独立模型开关),
+        导演推演独立模型开关: Boolean(raw?.导演推演独立模型开关),
+        导演推演使用模型: 读取字符串(raw?.导演推演使用模型),
+        导演推演渠道ID: 读取字符串(raw?.导演推演渠道ID),
+        导演推演API地址: 读取字符串(raw?.导演推演API地址),
+        导演推演API密钥: 读取字符串(raw?.导演推演API密钥),
         文章优化独立模型开关: Boolean(raw?.文章优化独立模型开关),
         省次数模式启用: Boolean(raw?.省次数模式启用),
         省次数模式使用模型: 读取字符串(raw?.省次数模式使用模型),
@@ -1806,6 +1817,7 @@ const 标准化功能模型占位 = (raw: any): 功能模型占位配置结构 =
         变量计算非流式输出: raw?.变量计算非流式输出 === true,
         世界演变非流式输出: raw?.世界演变非流式输出 === true,
         规划分析非流式输出: raw?.规划分析非流式输出 === true,
+        导演推演非流式输出: raw?.导演推演非流式输出 === true,
         地图自动更新非流式输出: raw?.地图自动更新非流式输出 === true,
         记忆总结非流式输出: raw?.记忆总结非流式输出 === true,
         记忆精炼非流式输出: raw?.记忆精炼非流式输出 === true,
@@ -2556,6 +2568,28 @@ export const 获取女主规划接口配置 = (settings: 接口设置结构): �
 
 export const 获取剧情规划接口配置 = (settings: 接口设置结构): 当前可用接口结构 | null => {
     return 获取规划分析接口配置(settings);
+};
+
+/**
+ * 2.0 导演推演（正文后的伏笔核销/暗线推进/动态重规划）接口。
+ * 未开启独立模型开关时回落主剧情接口——与规划分析共用同一回落链，保证旧行为不变。
+ */
+export const 获取导演推演接口配置 = (settings: 接口设置结构): 当前可用接口结构 | null => {
+    const feature = (settings as any)?.功能模型占位;
+    const enabled = Boolean(feature?.导演推演独立模型开关);
+    if (enabled) {
+        return 构建独立文本接口配置(settings, {
+            渠道ID: feature?.导演推演渠道ID,
+            使用模型: feature?.导演推演使用模型,
+            API地址: feature?.导演推演API地址,
+            API密钥: feature?.导演推演API密钥
+        });
+    }
+    // 未开启导演独立模型时沿用旧行为：优先复用已配置的规划分析接口（同为正文后的分析类请求），
+    // 仅在其不可用时才回落主剧情接口，避免静默改用用户未为导演阶段选择的高成本模型。
+    const planningApi = 获取规划分析接口配置(settings);
+    if (planningApi) return planningApi;
+    return 获取主剧情接口配置(settings);
 };
 
 type 已发现ComfyUI后端缓存项 = Pick<Partial<发现图片后端记录结构>, 'id' | 'workspace' | 'provider' | 'lastHeartbeatAt' | 'connectTokenMatched'> & {
