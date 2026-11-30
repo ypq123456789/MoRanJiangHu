@@ -30,6 +30,7 @@ import {
     叙事状态结构,
     叙事平静值配置结构,
 } from '../types';
+import type { InteractionHubTab } from '../components/features/Chat/InteractionHubModal';
 import { 默认中期转长期提示词, 默认短期转中期提示词, 默认NPC记忆总结提示词 } from '../prompts/runtime/defaults';
 import { 节日列表 } from '../data/world'; 
 import * as dbService from '../services/dbService';
@@ -221,9 +222,9 @@ export const useGameState = () => {
     const [showStory, setShowStory] = useState(false);
     const [showHeroinePlan, setShowHeroinePlan] = useState(false);
     const [showMemory, setShowMemory] = useState(false);
-    const [showRoleChat, setShowRoleChat] = useState(false);
-    const [showTradePlugin, setShowTradePlugin] = useState(false);
-    const [showTacticalClash, setShowTacticalClash] = useState(false);
+    // 互动中枢：角色对话 / 情境交易 / 战术交锋 三合一（tab 记住玩家最后停留的选项卡）。
+    const [showInteractionHub, setShowInteractionHub] = useState(false);
+    const [interactionHubTab, setInteractionHubTab] = useState<InteractionHubTab>('role_chat');
     
     // Save/Load Modal
     const [showSaveLoad, setShowSaveLoad] = useState<{ show: boolean, mode: 'save' | 'load' }>({ show: false, mode: 'save' });
@@ -509,9 +510,8 @@ export const useGameState = () => {
         showStory, setShowStory,
         showHeroinePlan, setShowHeroinePlan,
         showMemory, setShowMemory,
-        showRoleChat, setShowRoleChat,
-        showTradePlugin, setShowTradePlugin,
-        showTacticalClash, setShowTacticalClash,
+        showInteractionHub, setShowInteractionHub,
+        interactionHubTab, setInteractionHubTab,
         showSaveLoad, setShowSaveLoad, // New
         activeTab, setActiveTab,
         

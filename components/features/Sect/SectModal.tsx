@@ -5,6 +5,11 @@ import { 门派位置文案, type 门派所在状态 } from '../../../utils/sect
 import type { 环境信息结构 } from '../../../models/environment';
 import { 读取同门名录, 是主角成员, type 同门资料来源 } from '../../../utils/sectRoster';
 import { 提取人物头像地址 } from '../../../utils/personAvatar';
+import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
+import { 获取物品明细分组 } from '../../../utils/rulebook';
+import { 计算功法数值明细 } from '../../../utils/cultivationSystem';
+import { 从藏经阁条目创建功法 } from '../../../hooks/useGame/storyState';
+import type { OpeningConfig } from '../../../models/system';
 
 interface Props extends 同门资料来源 {
     sectData: 详细门派结构;
@@ -18,6 +23,7 @@ interface Props extends 同门资料来源 {
     sectLocation?: 门派所在状态;
     learnedBookIds?: string[];
     env?: 环境信息结构;
+    openingConfig?: OpeningConfig;
 }
 
 type Tab = 'hall' | 'exchange' | 'library' | 'members';
@@ -204,8 +210,98 @@ const 获取组织显示文案 = (sectData: 详细门派结构) => {
     };
 };
 
-const MemberAvatar: React.FC<{ member: any; socialList?: any[] }> = ({ member, socialList }) => {
-    const src = (() => {
+// #6 聚宝阁复用物品栏展示：品质着色标签 + 描述 + 与物品栏同一口径的属性明细（价值/重量/装备属性/词条）
+// 兑换条目通常没有 价值/堆叠/耐久 字段（价格是贡献点），无数据支撑的基础条目不渲染，避免「0 铜 / 1\/1 / 0\/0」噪声
+const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
+    const 品质文本 = String(good?.品质 || '').trim();
+    const 描述文本 = String(good?.描述 || '').trim();
+    const 重量数值 = Number(good?.重量);
+    const 明细分组 = useMemo(() => {
+        const groups = 获取物品明细分组({ ...good, 名称: good?.物品名称, 品质: 品质文本 || '良品' });
+        const 有价值 = Number(good?.价值) > 0;
+        const 有堆叠 = Number(good?.最大堆叠) > 0 || Number(good?.堆叠数量) > 0;
+        const 有耐久 = Number(good?.最大耐久) > 0;
+        return groups
+            .map((group) => ({
+                ...group,
+                条目: group.条目.filter((entry) => {
+                    if (group.标题 !== '基础') return true;
+                    if (entry.标签 === '单件价值' && !有价值) return false;
+                    if (entry.标签 === '堆叠' && !有堆叠) return false;
+                    if (entry.标签 === '耐久' && !有耐久) return false;
+                    if (entry.标签 === '重量') return false; // 重量走徽章展示，避免重复
+                    return true;
+                })
+            }))
+            .filter((group) => group.条目.length > 0);
+    }, [good, 品质文本]);
+    if (!描述文本 && 明细分组.length === 0 && !品质文本) return null;
+    return (
+        <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+                {品质文本 ? (
+                    <span className={`text-xs px-2 py-0.5 rounded border bg-black/60 ${getRarityStyles(品质文本).text} ${getRarityStyles(品质文本).border}`}>{品质文本}</span>
+                ) : null}
+                {Number.isFinite(重量数值) && 重量数值 > 0 ? (
+                    <span className="text-xs px-2 py-0.5 rounded border border-white/15 bg-black/35 text-gray-300">重量 {重量数值} 斤</span>
+                ) : null}
+            </div>
+            {描述文本 ? <p className="text-sm leading-6 text-gray-300">{描述文本}</p> : null}
+            {明细分组.length > 0 ? (
+                <div className="space-y-1.5">
+                    {明细分组.map((group) => (
+                        <div key={group.标题} className="rounded border border-white/10 bg-black/25 px-2.5 py-2">
+                            <div className="text-[11px] font-bold tracking-widest text-wuxia-gold/80">{group.标题}</div>
+                            <div className="mt-1 grid grid-cols-2 gap-1.5">
+                                {group.条目.map((entry) => (
+                                    <div key={entry.标签} className="min-w-0 break-words text-[11px] leading-4 text-gray-300" title={entry.依据}>
+                                        <span className="text-gray-400">{entry.标签}</span>
+                                        <span className="ml-1.5 font-mono text-amber-100">{entry.数值}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            ) : null}
+        </div>
+    );
+};
+
+// #6 藏经阁复用功法属性展示：用「学成后登记功法」的同一推导（从藏经阁条目创建功法）预览数值加成
+const 藏经功法预览区: React.FC<{ book: any; sectName: string; openingConfig?: OpeningConfig }> = ({ book, sectName, openingConfig }) => {
+    const 明细 = useMemo(() => 计算功法数值明细(从藏经阁条目创建功法(book, sectName, openingConfig)), [book, sectName, openingConfig]);
+    const 数值条目 = [
+        明细.攻击力 > 0 && { 标签: '攻击', 数值: `+${明细.攻击力}` },
+        明细.防御力 > 0 && { 标签: '防御', 数值: `+${明细.防御力}` },
+        明细.身法 > 0 && { 标签: '身法', 数值: `+${明细.身法}` },
+        明细.气血上限 > 0 && { 标签: '气血上限', 数值: `+${明细.气血上限}` },
+        明细.灵力上限 > 0 && { 标签: '灵力上限', 数值: `+${明细.灵力上限}` },
+        明细.调息回复 > 0 && { 标签: '调息回复', 数值: `+${明细.调息回复}/息` },
+        明细.暴击率 > 0 && { 标签: '暴击率', 数值: `+${明细.暴击率}%` },
+        明细.闪避率 > 0 && { 标签: '闪避率', 数值: `+${明细.闪避率}%` },
+        ...(Object.keys(明细.六维百分比).map((attr) => ({ 标签: attr, 数值: `+${明细.六维百分比[attr]}%` }))),
+        ...(Object.keys(明细.六维固定).map((attr) => ({ 标签: attr, 数值: `+${明细.六维固定[attr]}` })))
+    ].filter(Boolean) as Array<{ 标签: string; 数值: string }>;
+    if (数值条目.length === 0) return null;
+    return (
+        <div className="mt-3 rounded border border-emerald-400/20 bg-emerald-950/15 px-3 py-2">
+            <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold tracking-widest text-emerald-200/90">初习增益预览（第 1 重）</span>
+                <span className="text-[10px] text-gray-400">学成登记后可在能力面板查看完整层级路线</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {数值条目.map((entry) => (
+                    <span key={entry.标签} className="rounded border border-emerald-600/35 bg-emerald-950/35 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+                        {entry.标签} {entry.数值}
+                    </span>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+const MemberAvatar: React.FC<{ member: any; socialList?: any[] }> = ({ member, socialList }) => {    const src = (() => {
         const directSrc = 提取人物头像地址(member);
         if (directSrc) return directSrc;
         if (!Array.isArray(socialList)) return '';
@@ -262,7 +358,7 @@ const 估算月俸数量 = (sectData: 详细门派结构): number => {
     return Math.max(0, base + contributionBonus + scaleBonus);
 };
 
-const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, onGoToSect, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers }) => {
+const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, onGoToSect, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers, openingConfig }) => {
     const [activeTab, setActiveTab] = useState<Tab>('hall');
     const 文案 = useMemo(() => 获取组织显示文案(sectData), [sectData]);
     const 显示职位 = (rank?: string) => 文案.rankMap[String(rank || '').trim()] || rank || '无';
@@ -587,12 +683,14 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                           }).map(good => {
                                          const discountedPrice = 计算折后贡献(good.兑换价格);
                                          const canExchange = 职位可达(good.要求职位) && sectData.玩家贡献 >= discountedPrice && good.库存 > 0;
+                                         const 品质文本 = String(good?.品质 || '').trim();
                                          return (
                                              <div key={good.id} className="bg-black/40 border border-gray-700 p-4 rounded-lg flex flex-col gap-3 group hover:border-wuxia-gold/50 transition-colors">
                                                  <div className="flex justify-between items-start">
-                                                     <div className="font-bold text-gray-100">{good.物品名称}</div>
+                                                     <div className={`font-bold text-gray-100 ${品质文本 ? getRarityNameClass(品质文本) : ''}`}>{good.物品名称}</div>
                                                      <span className="text-xs bg-gray-800 text-gray-100 px-1.5 py-0.5 rounded">{good.类型}</span>
                                                  </div>
+                                                 <兑换物品属性区 good={good} />
                                                  <div className="text-sm text-gray-200">
                                                      要求: <span className="text-gray-100">{显示职位(good.要求职位)}</span>
                                                  </div>
@@ -644,6 +742,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                   </span>
                                              </div>
                                              <p className="mt-4 text-sm leading-6 text-gray-300">{book.简介}</p>
+                                             <藏经功法预览区 book={book} sectName={sectData.名称} openingConfig={openingConfig} />
                                               <div className="mt-4 grid grid-cols-2 gap-2 text-sm text-gray-300">
                                                   <div className="rounded border border-white/10 bg-black/20 px-3 py-2">职位 {显示职位(book.要求职位)}</div>
                                                   <div className="rounded border border-white/10 bg-black/20 px-3 py-2">累计贡献 {book.要求累计贡献}</div>

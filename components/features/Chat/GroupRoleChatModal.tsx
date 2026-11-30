@@ -30,6 +30,8 @@ interface Props {
     onClose: () => void;
     onSwitchToSingle: () => void;
     onOpenSettings?: () => void;
+    /** 嵌入「互动」中枢的选项卡内容区：不渲染遮罩与关闭按钮，由中枢负责关闭。 */
+    embedded?: boolean;
 }
 
 const 取ID = (npc: any): string => String(npc?.id || npc?.姓名 || '').trim();
@@ -42,7 +44,8 @@ const 分段 = (text: string, style: 'single' | 'split'): string[] => {
 const GroupRoleChatModal: React.FC<Props> = (props) => {
     const {
         loading, 环境, 社交列表, 场外对话, 配置就绪, 自动回复上限, 气泡样式,
-        onSend, onStop, onDiscard, onClear, onClose, onSwitchToSingle, onOpenSettings
+        onSend, onStop, onDiscard, onClear, onClose, onSwitchToSingle, onOpenSettings,
+        embedded = false
     } = props;
     const restoredGroup = useMemo(() => [...(Array.isArray(场外对话) ? 场外对话 : [])]
         .reverse()
@@ -204,8 +207,9 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
     const busy = sending || loading;
     const canStart = 配置就绪 && !loading && selectedIds.length >= 2 && confirmed && (draft.trim().length > 0 || sending);
 
-    return <div className="fixed inset-0 z-[230] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="w-full max-w-5xl h-[88vh] rounded-2xl border border-wuxia-gold/30 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col">
+    const dialogCard = <div className={embedded
+        ? 'w-full h-full overflow-hidden flex flex-col'
+        : 'w-full max-w-5xl h-[88vh] rounded-2xl border border-wuxia-gold/30 bg-ink-black/95 shadow-[0_20px_60px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col'}>
             <div className="px-4 py-3 border-b border-gray-800/80 bg-black/40 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                     <button type="button" onClick={onSwitchToSingle} disabled={busy} className="px-3 py-1.5 rounded border border-gray-700 text-xs text-gray-300 disabled:opacity-40">单聊</button>
@@ -213,7 +217,7 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
                 </div>
                 <div className="flex items-center gap-2">
                     {场外对话.length > 0 && <button type="button" onClick={onClear} disabled={busy} className="px-2 py-1 text-[11px] rounded border border-gray-700 text-gray-400 disabled:opacity-40">清空全部暂存</button>}
-                    <button type="button" onClick={close} className="px-2 py-1 text-[11px] rounded border border-gray-700 text-gray-400 hover:text-white">关闭</button>
+                    <button type="button" onClick={close} className="px-2 py-1 text-[11px] rounded border border-gray-700 text-gray-400 hover:text-white">{embedded ? '丢弃并关闭' : '关闭'}</button>
                 </div>
             </div>
 
@@ -265,8 +269,14 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
                     </div>
                 </div>
             </div>
+        </div>;
+
+    if (embedded) return dialogCard;
+    return (
+        <div className="fixed inset-0 z-[230] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+            {dialogCard}
         </div>
-    </div>;
+    );
 };
 
 export default GroupRoleChatModal;

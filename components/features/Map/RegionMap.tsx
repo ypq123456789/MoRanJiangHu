@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { 地点树节点 } from '../../../utils/locationTree';
 import { 构建地图人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
-import { getRoomSlots, layoutRoomGrid, roomDoorPoint } from '../../../utils/roomFloorplan';
+import { getRoomSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint, roomLineHitsBox } from '../../../utils/roomFloorplan';
 import { getRoomPassages } from '../../../utils/roomConnections';
 
 interface Props {
@@ -96,9 +96,18 @@ function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人
             const used = new Set(slots.values());
             const roomCount = Array.from(used).reduce((count, index) => Math.max(count, index + 1), 0);
             const plan = layoutRoomGrid(node.ID, inner, roomCount);
-            item.fog = [...plan.fog, ...plan.rooms.filter((_, index) => !used.has(index))];
-            item.passages = getRoomPassages(kids);
-            kids.forEach(child => item.子节点.push(排布子项(child, plan.rooms[slots.get(child.ID)!], depth + 1)));
+            const passages = getRoomPassages(kids);
+            // 无显式格序、但连通了已定格序房间的新房间，挪到对端最近的空格，
+            // 让新通路尽量不斜穿未知地块（显式格序 = 存档已落盘的稳定位置，不可动）。
+            const explicit = new Set(kids.filter(child => Number.isSafeInteger(child.房间格序)).map(child => child.ID));
+            const movable = new Set(kids.filter(child => !explicit.has(child.ID)).map(child => child.ID));
+            const refined = passages.length > 0
+                ? refineRoomSlotsWithPassages(slots, passages, plan.rooms, movable)
+                : slots;
+            const refinedUsed = new Set(refined.values());
+            item.fog = [...plan.fog, ...plan.rooms.filter((_, index) => !refinedUsed.has(index))];
+            item.passages = passages;
+            kids.forEach(child => item.子节点.push(排布子项(child, plan.rooms[refined.get(child.ID)!], depth + 1)));
             return;
         }
         if (kids.length === 0) return;
@@ -561,10 +570,29 @@ const RegionMap: React.FC<Props> = ({
                     const a = byId.get(from.ID)!.box, b = byId.get(to.ID)!.box;
                     const start = roomDoorPoint(a, b), end = roomDoorPoint(b, a);
                     const key = JSON.stringify([from.ID, to.ID]);
+                    const 相邻 = roomBoxesAdjacent(a, b);
+                    // 不相邻的房间不再画斜穿未知地块的直线：走 L 形折线，拐点避开已探明的房间主体。
+                    const 折线 = 相邻 ? [start, end] : (() => {
+                        const 已探明房间 = flat.filter(item => item.node.层级 === '子地点' && item.node.ID !== from.ID && item.node.ID !== to.ID)
+                            .map(item => item.box);
+                        const 候选拐点 = [
+                            { x: end.x, y: start.y },
+                            { x: start.x, y: end.y }
+                        ];
+                        const 命中 = (corner: { x: number; y: number }) => 已探明房间.some(box =>
+                            roomLineHitsBox({ x: start.x, y: start.y, w: 0.01, h: 0.01 }, { x: corner.x, y: corner.y, w: 0.01, h: 0.01 }, box)
+                            || roomLineHitsBox({ x: corner.x, y: corner.y, w: 0.01, h: 0.01 }, { x: end.x, y: end.y, w: 0.01, h: 0.01 }, box)
+                        );
+                        const corner = !命中(候选拐点[0]) ? 候选拐点[0] : !命中(候选拐点[1]) ? 候选拐点[1] : 候选拐点[0];
+                        return [start, corner, end];
+                    })();
+                    const 通路线段 = 折线.map((point, index) => (
+                        index === 0 ? null : <line key={`seg-${index}`} x1={折线[index - 1].x} y1={折线[index - 1].y} x2={point.x} y2={point.y}
+                            stroke="var(--mm-passage)" strokeWidth={1.6 * px2world} strokeDasharray={`${3 * px2world} ${2 * px2world}`} />
+                    ));
                     return <g key={key} data-room-passage={key} pointerEvents="none">
                         <title>{from.名称} ↔ {to.名称}</title>
-                        <line x1={start.x} y1={start.y} x2={end.x} y2={end.y}
-                            stroke="var(--mm-passage)" strokeWidth={1.6 * px2world} strokeDasharray={`${3 * px2world} ${2 * px2world}`} />
+                        {通路线段}
                         {[start, end].map((point, i) => <circle key={i} cx={point.x} cy={point.y} r={2.2 * px2world}
                             fill="var(--mm-passage)" stroke="var(--mm-halo)" strokeWidth={0.8 * px2world} />)}
                     </g>;
