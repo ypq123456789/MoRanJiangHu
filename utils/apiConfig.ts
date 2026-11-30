@@ -2577,13 +2577,19 @@ export const 获取剧情规划接口配置 = (settings: 接口设置结构): �
 export const 获取导演推演接口配置 = (settings: 接口设置结构): 当前可用接口结构 | null => {
     const feature = (settings as any)?.功能模型占位;
     const enabled = Boolean(feature?.导演推演独立模型开关);
-    if (!enabled) return 获取主剧情接口配置(settings);
-    return 构建独立文本接口配置(settings, {
-        渠道ID: feature?.导演推演渠道ID,
-        使用模型: feature?.导演推演使用模型,
-        API地址: feature?.导演推演API地址,
-        API密钥: feature?.导演推演API密钥
-    });
+    if (enabled) {
+        return 构建独立文本接口配置(settings, {
+            渠道ID: feature?.导演推演渠道ID,
+            使用模型: feature?.导演推演使用模型,
+            API地址: feature?.导演推演API地址,
+            API密钥: feature?.导演推演API密钥
+        });
+    }
+    // 未开启导演独立模型时沿用旧行为：优先复用已配置的规划分析接口（同为正文后的分析类请求），
+    // 仅在其不可用时才回落主剧情接口，避免静默改用用户未为导演阶段选择的高成本模型。
+    const planningApi = 获取规划分析接口配置(settings);
+    if (planningApi) return planningApi;
+    return 获取主剧情接口配置(settings);
 };
 
 type 已发现ComfyUI后端缓存项 = Pick<Partial<发现图片后端记录结构>, 'id' | 'workspace' | 'provider' | 'lastHeartbeatAt' | 'connectTokenMatched'> & {

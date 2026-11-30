@@ -1596,9 +1596,9 @@ export const 执行主剧情发送工作流 = async (
         director: 构建队列阶段模型信息('2.0 导演推演', 获取导演推演接口配置(currentState.apiConfig), activeApi),
         map: 构建队列阶段模型信息('地图更新', 获取地图自动更新接口配置(currentState.apiConfig), activeApi)
     };
-    const stageTiming: Partial<Record<独立阶段标识 | 'recall', { startedAt: number; finishedAt?: number }>> = {};
+    const stageTiming: Partial<Record<独立阶段标识 | 'recall' | 'director', { startedAt: number; finishedAt?: number }>> = {};
     const 附加队列阶段运行信息 = <T extends 队列阶段计时进度 & { channelName?: string; modelName?: string }>(
-        stageId: 独立阶段标识 | 'recall',
+        stageId: 独立阶段标识 | 'recall' | 'director',
         progress: T,
         info: 队列阶段模型信息
     ): T => {
@@ -1642,7 +1642,7 @@ export const 执行主剧情发送工作流 = async (
                 ? (progress) => originalOptions.onPlanningProgress?.(附加队列阶段运行信息('planning', progress, stageModelInfo.planning))
                 : undefined,
             onDirectorProgress: originalOptions.onDirectorProgress
-                ? (progress) => originalOptions.onDirectorProgress?.(附加队列阶段运行信息('planning', progress, stageModelInfo.director))
+                ? (progress) => originalOptions.onDirectorProgress?.(附加队列阶段运行信息('director', progress, stageModelInfo.director))
                 : undefined,
             onMapUpdateProgress: originalOptions.onMapUpdateProgress
                 ? (progress) => originalOptions.onMapUpdateProgress?.(附加队列阶段运行信息('map', progress, stageModelInfo.map))
@@ -2197,8 +2197,11 @@ export const 执行主剧情发送工作流 = async (
 
             const runV2PostTurn = async () => {
                 let directorCompleted = false;
+                // 记录导演流式期间收到的原始回复，供终态事件保留展示（新请求开始时清空）。
+                let directorRawText = '';
                 try {
-                    options?.onPlanningProgress?.({ phase: 'start', text: '2.0 导演推演（独立请求）：正在核销伏笔、推进暗线与检测重规划...' });
+                    // 导演是独立请求：开始/结束事件只走 onDirectorProgress，不再占用规划分析通道。
+                    options?.onDirectorProgress?.({ phase: 'start', text: '2.0 导演推演（独立请求）：正在核销伏笔、推进暗线与检测重规划...' });
                     options?.onWorldEvolutionProgress?.({ phase: 'start', text: '正在结算离屏人物倒计时与势力暗账...' });
                     const directorUseStreaming = runtimeGameConfigV2.启用非流式输出 !== true
                         && currentState.apiConfig?.功能模型占位?.导演推演非流式输出 !== true;
@@ -2213,6 +2216,7 @@ export const 执行主剧情发送工作流 = async (
                         onDelta: directorUseStreaming && options?.onDirectorProgress
                             ? (_delta, accumulated) => {
                                 if (controller.signal.aborted) return;
+                                directorRawText = accumulated;
                                 options?.onDirectorProgress?.({
                                     phase: 'stream',
                                     text: '2.0 导演推演中（流式原始回复）：',
@@ -2254,13 +2258,14 @@ export const 执行主剧情发送工作流 = async (
                             : []
                     };
 
-                    options?.onPlanningProgress?.({
+                    // 终态保留最后一次收到的原始回复，完成后仍可展开查看/复制。
+                    options?.onDirectorProgress?.({
                         phase: 'done',
                         text: postRes.replanned
                             ? `2.0 导演已完成动态重规划${postRes.replanReason ? `：${postRes.replanReason}` : ''}`
-                            : '2.0 导演推演与伏笔台账更新完成。'
+                            : '2.0 导演推演与伏笔台账更新完成。',
+                        rawText: directorRawText || undefined
                     });
-                    options?.onDirectorProgress?.({ phase: 'done', text: '2.0 导演推演完成。' });
                     options?.onWorldEvolutionProgress?.({
                         phase: 'done',
                         text: postRes.offscreenSpillovers.length > 0
@@ -2633,8 +2638,11 @@ export const 执行主剧情发送工作流 = async (
                 } catch (postErr: any) {
                     收束自动存档完成(null);
                     if (postErr?.name === 'AbortError' || !是否当前V2会话仍有效()) {
-                        options?.onPlanningProgress?.({ phase: 'cancelled', text: '2.0 后台导演推演已取消，当前正文已保留。' });
-                        options?.onDirectorProgress?.({ phase: 'cancelled', text: '2.0 导演推演已取消。' });
+                        options?.onDirectorProgress?.({
+                            phase: 'cancelled',
+                            text: '2.0 后台导演推演已取消，当前正文已保留。',
+                            rawText: directorRawText || undefined
+                        });
                         options?.onWorldEvolutionProgress?.({ phase: 'cancelled', text: '2.0 离屏演化已取消。' });
                         return;
                     }
@@ -2645,8 +2653,11 @@ export const 执行主剧情发送工作流 = async (
                         const publicSocial = 补录公开局外人物({ social, logs: displayResponse.logs, playerName: v2State.角色.姓名,
                             directorBible: preTurnDirectorBible, tasks: latest?.任务列表 || v2State.任务列表 });
                         if (publicSocial !== social) deps.设置社交?.(规范化社交列表(publicSocial, { 合并同名: false }));
-                        options?.onPlanningProgress?.({ phase: 'error', text: postErr?.message || '2.0 导演推演失败' });
-                        options?.onDirectorProgress?.({ phase: 'error', text: postErr?.message || '2.0 导演推演失败' });
+                        options?.onDirectorProgress?.({
+                            phase: 'error',
+                            text: postErr?.message || '2.0 导演推演失败',
+                            rawText: directorRawText || undefined
+                        });
                         options?.onWorldEvolutionProgress?.({ phase: 'error', text: '导演推演失败，本回合离屏演化未完成。' });
                     }
                 } finally {
