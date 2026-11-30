@@ -1069,6 +1069,13 @@ const 合并同名可堆叠物品 = (items: any[]): any[] => {
         ].map((value) => 规范化文本(value)).join(' ');
         return /净水片|净水|水片|饮水|水袋|水壶|瓶装水|绷带|纱布|敷料|止血|粗糙绷带|子弹|弹药|毫米|口径|弹匣|药片|药剂|抗生素|止痛|罐头|压缩饼干|电池|燃油|火柴|打火机|滤芯/.test(text);
     };
+    // 背景初始物品（残卷/储物袋/干粮等）物化时类型多为「杂物/杂项」且不带是否可堆叠，
+    // AI 开局又会照建档再写一份同名物品 → 背包出现两条同名词目（玩家反馈：2 残卷/2 储物袋/2 温热干粮）。
+    // 这类生活杂物同名合并是安全兜底：武器/防具/饰品/秘籍仍不合并，唯一剧情道具仍被排除。
+    const isMergeableMiscItem = (item: any): boolean => {
+        const type = 规范化文本(item?.类型);
+        return type === '杂物' || type === '杂项';
+    };
     const buildKey = (item: any): string => [
         规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase(),
         规范化文本(item?.类型),
@@ -1077,7 +1084,10 @@ const 合并同名可堆叠物品 = (items: any[]): any[] => {
     ].join('|');
     items.forEach((item) => {
         if (!item) return;
-        const shouldTreatAsStackable = item.是否可堆叠 === true || isSoftStackableSupply(item) || 无限流支线剧情资源正则.test(规范化文本(item?.名称));
+        const shouldTreatAsStackable = item.是否可堆叠 === true
+            || isSoftStackableSupply(item)
+            || 无限流支线剧情资源正则.test(规范化文本(item?.名称))
+            || isMergeableMiscItem(item);
         if (shouldTreatAsStackable) {
             item.是否可堆叠 = true;
             item.最大堆叠 = Math.max(规范化整数(item?.最大堆叠, 0), 规范化整数(item?.堆叠数量, 1), 99);
