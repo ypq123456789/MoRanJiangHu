@@ -1915,7 +1915,9 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         .filter(Boolean)
         .map((item: any, idx: number) => ({ ...item, 索引: idx }));
     (role as any).功法列表 = 标准化功法列表((role as any).功法列表);
-    (role as any).功法装配 = 规范化功法装配((role as any).功法列表, (role as any).功法装配);
+    (role as any).功法装配 = 规范化功法装配((role as any).功法列表, (role as any).功法装配, {
+        禁止自动补装: (role as any).功法装配手动管理 === true
+    });
     (role as any).技艺 = 标准化角色技艺((role as any).技艺);
 
     // 兜底：如果技艺全为"未入门/熟练度0"，根据角色信息自动给基础值
