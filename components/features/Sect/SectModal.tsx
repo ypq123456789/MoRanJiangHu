@@ -219,9 +219,11 @@ const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
     const 重量数值 = Number(fullGood?.重量);
     const 明细分组 = useMemo(() => {
         const groups = 获取物品明细分组({ ...fullGood, 名称: fullGood?.物品名称 || good?.物品名称, 品质: 品质文本 || '良品' });
-        const 有价值 = Number(fullGood?.价值) > 0;
-        const 有堆叠 = Number(fullGood?.最大堆叠) > 0 || Number(fullGood?.堆叠数量) > 0;
-        const 有耐久 = Number(fullGood?.最大耐久) > 0;
+        // 基础字段噪声过滤按「原始条目」判定：补全函数会给所有条目补 价值/堆叠/耐久，
+        // 用补全值判定会让无数据支撑的老条目渲染出「158 铜 / 1/1 / 0/0」假数据噪声。
+        const 有价值 = Number(good?.价值) > 0;
+        const 有堆叠 = Number(good?.最大堆叠) > 0 || Number(good?.堆叠数量) > 0;
+        const 有耐久 = Number(good?.最大耐久) > 0;
         return groups
             .map((group) => ({
                 ...group,
@@ -235,7 +237,7 @@ const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
                 })
             }))
             .filter((group) => group.条目.length > 0);
-    }, [fullGood, 品质文本]);
+    }, [fullGood, good, 品质文本]);
     if (!描述文本 && 明细分组.length === 0 && !品质文本) return null;
     return (
         <div className="space-y-2">
