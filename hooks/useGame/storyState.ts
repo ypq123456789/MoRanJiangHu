@@ -483,6 +483,62 @@ const 取字符串数组 = (value: any): string[] => (
         : []
 );
 
+/**
+ * 容错版字符串数组 (#24)：AI 写切章命令时经常把数组值写成畸形形态——
+ * `push 已完成摘要 = ["a","b"]`（值本身是数组 → 嵌套）、
+ * `set 已完成摘要 = "文本"`（字符串 → 整字段丢失）、
+ * `push 已完成摘要 = {回合:2, 摘要:"..."}`（对象条目 → 静默滤掉）。
+ * 严格版 取字符串数组 会把这些全部丢成空数组，玩家看到的就是「已完成摘要被截断/清空」。
+ * 这里做三层容错：递归拍平嵌套数组、裸字符串包成单元素数组、对象条目提取最长字符串值。
+ * 只用于剧情累计字段，不全局替换严格版口径。
+ */
+const 取容错字符串数组 = (value: any): string[] => {
+    const 提取对象文本 = (entry: any): string => {
+        if (!entry || typeof entry !== 'object') return '';
+        // 对象条目优先取「摘要/内容/描述/说明」这类语义字段，其次取最长文本值
+        const semantic = ['摘要', '内容', '描述', '说明', '详情']
+            .map((key) => 取文本((entry as any)[key]))
+            .filter(Boolean)[0];
+        if (semantic) return semantic;
+        const texts = Object.entries(entry)
+            .filter(([key]) => key !== '索引')
+            .map(([, child]) => {
+                if (typeof child === 'string') return child.trim();
+                if (typeof child === 'number' || typeof child === 'boolean') return String(child);
+                if (Array.isArray(child)) return 取容错字符串数组(child).join('；');
+                return '';
+            })
+            .filter(Boolean);
+        return texts.sort((a, b) => b.length - a.length)[0] || '';
+    };
+    const 递归收集 = (item: any, depth: number): string[] => {
+        if (item === null || item === undefined) return [];
+        if (typeof item === 'string') {
+            const text = item.trim();
+            return text ? [text] : [];
+        }
+        if (typeof item === 'number' || typeof item === 'boolean') return [String(item)];
+        if (depth >= 4) return [];
+        if (Array.isArray(item)) return item.flatMap((child) => 递归收集(child, depth + 1));
+        if (typeof item === 'object') {
+            const text = 提取对象文本(item);
+            return text ? [text] : [];
+        }
+        return [];
+    };
+    if (value === null || value === undefined) return [];
+    if (typeof value === 'string') {
+        const text = value.trim();
+        return text ? [text] : [];
+    }
+    if (Array.isArray(value)) return 递归收集(value, 0);
+    if (typeof value === 'object') {
+        const text = 提取对象文本(value);
+        return text ? [text] : [];
+    }
+    return [];
+};
+
 type 组织题材 = '营地' | '组织' | '轮回小队' | '宗门' | '门派' | '';
 
 const 获取开局题材分组 = (openingConfig?: OpeningConfig) => 获取题材模式配置(openingConfig?.题材模式).group;
@@ -2310,9 +2366,9 @@ export const 规范化剧情状态 = (raw?: any): 剧情系统结构 => {
                     : '未开始',
             原著换章条件: 取字符串数组(chapter?.原著换章条件),
             原著切换说明: 取字符串数组(chapter?.原著切换说明),
-            已完成摘要: 取字符串数组(chapter?.已完成摘要),
-            当前待解问题: 取字符串数组(chapter?.当前待解问题),
-            切章后沉淀要点: 取字符串数组(chapter?.切章后沉淀要点)
+            已完成摘要: 取容错字符串数组(chapter?.已完成摘要),
+            当前待解问题: 取容错字符串数组(chapter?.当前待解问题),
+            切章后沉淀要点: 取容错字符串数组(chapter?.切章后沉淀要点)
         },
         下一章预告: {
             标题: 取文本(preview?.标题),
