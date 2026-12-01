@@ -12,6 +12,7 @@ import {
     判定功法适用槽位,
     装配功法到槽位,
     卸下功法槽位,
+    一键最优装配功法,
     计算功法数值明细,
     研习功法一步,
     突破功法重数,
@@ -86,8 +87,10 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
     const [actionFeedback, setActionFeedback] = useState<string>('');
     const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);
     const slots = useMemo(
-        () => 规范化功法装配(safeSkills, character?.功法装配),
-        [safeSkills, character?.功法装配]
+        () => 规范化功法装配(safeSkills, character?.功法装配, {
+            禁止自动补装: character?.功法装配手动管理 === true
+        }),
+        [safeSkills, character?.功法装配, character?.功法装配手动管理]
     );
 
     useEffect(() => {
@@ -252,7 +255,7 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                                     const nextSlots = 卸下功法槽位(slots, current);
                                                                     const msg = `已从「${equippedSlot}」卸下「${current.名称}」。`;
                                                                     setActionFeedback(msg);
-                                                                    onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
+                                                                    onUpdateCharacter({ ...character, 功法装配: nextSlots, 功法装配手动管理: true }, msg);
                                                                 }}
                                                                 className="rounded border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] text-amber-200"
                                                             >
@@ -264,9 +267,9 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                                     key={slotName}
                                                                     type="button"
                                                                     onClick={() => {
-                                                                        const res = 装配功法到槽位(safeSkills, slots, current, slotName);
+                                                                        const res = 装配功法到槽位(safeSkills, slots, current, slotName, { 禁止自动补装: true });
                                                                         setActionFeedback(res.message);
-                                                                        onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                        onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
                                                                     }}
                                                                     className="rounded border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-[11px] text-emerald-200"
                                                                 >
@@ -274,6 +277,17 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                                 </button>
                                                             ))
                                                         )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const res = 一键最优装配功法(safeSkills, slots);
+                                                                setActionFeedback(res.message);
+                                                                onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
+                                                            }}
+                                                            className="rounded border border-sky-500/40 bg-sky-950/40 px-2.5 py-1 text-[11px] text-sky-200"
+                                                        >
+                                                            一键最优装配
+                                                        </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => {

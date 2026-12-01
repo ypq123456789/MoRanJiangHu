@@ -189,6 +189,21 @@ export const 判定功法适用槽位 = (art: Partial<功法结构>): 功法槽�
     return ['外功招式'];
 };
 
+/** 自动装配排序：品质高者先占槽；同品质按重数/熟练度进展。 */
+const 功法品质排序权重: Record<string, number> = {
+    传说: 6,
+    绝世: 5,
+    极品: 4,
+    上品: 3,
+    良品: 2,
+    凡品: 1
+};
+export const 功法装配优先级 = (art: Partial<功法结构>): number => {
+    const quality = 功法品质排序权重[trim(art.品质)] || 0;
+    const progress = (Number(art?.当前重数) || 0) * 0.1 + (Number(art?.当前熟练度) || 0) / 10000;
+    return quality * 100 + progress;
+};
+
 export const 创建空功法装配 = (): 功法装配槽位结构 => ({
     主修心法: null,
     辅修心法: [],
@@ -217,7 +232,11 @@ export const 查询功法已装配槽位 = (slots: 功法装配槽位结构 | un
     return null;
 };
 
-export const 规范化功法装配 = (arts: 功法结构[], raw?: Partial<功法装配槽位结构> | null): 功法装配槽位结构 => {
+export const 规范化功法装配 = (
+    arts: 功法结构[],
+    raw?: Partial<功法装配槽位结构> | null,
+    options?: { 禁止自动补装?: boolean }
+): 功法装配槽位结构 => {
     const list = Array.isArray(arts) ? arts : [];
     const seen = new Set<string>();
     const misplacedArts: 功法结构[] = [];
@@ -280,14 +299,21 @@ export const 规范化功法装配 = (arts: 功法结构[], raw?: Partial<功法
         autoPlaceArt(art);
     }
 
-    // 仅对缺少槽位配置的旧存档/新开局执行首次自动装配；玩家显式卸空时保留全空状态
-    const hasExplicitSlotObject = Boolean(
-        raw && typeof raw === 'object'
-        && ('主修心法' in raw || '辅修心法' in raw || '外功招式' in raw || '身法遁法' in raw)
-    );
-    const hasAnyEquipped = Boolean(next.主修心法 || next.身法遁法 || next.辅修心法.length || next.外功招式.length);
-    if (!hasExplicitSlotObject && !hasAnyEquipped && list.length > 0) {
-        for (const art of list) {
+    // 自动补装（缺口填充）：槽位有空且角色未开启手动管理时，把未装配功法按
+    // 品质优先填进空槽。覆盖三类开局：旧档无装配对象、AI 写入全空装配对象、
+    // AI 只装配了部分槽位。玩家在功法界面手动装配/卸下后会设置 功法装配手动管理
+    // 标志（随存档持久化），此后一切自动补装停止，全空意愿也被保留。
+    const hasEmptySlot = !next.主修心法 || !next.身法遁法
+        || next.辅修心法.length < 功法槽位上限.辅修心法
+        || next.外功招式.length < 功法槽位上限.外功招式;
+    if (options?.禁止自动补装 !== true && list.length > 0 && hasEmptySlot) {
+        const pending = list
+            .filter((art) => {
+                const key = 取功法唯一键(art);
+                return key && !seen.has(key);
+            })
+            .sort((a, b) => 功法装配优先级(b) - 功法装配优先级(a));
+        for (const art of pending) {
             autoPlaceArt(art);
         }
     }
@@ -314,10 +340,13 @@ export const 装配功法到槽位 = (
     arts: 功法结构[],
     rawSlots: 功法装配槽位结构 | undefined,
     art: 功法结构,
-    preferredSlot?: 功法槽位键
+    preferredSlot?: 功法槽位键,
+    options?: { 禁止自动补装?: boolean }
 ): { ok: boolean; slots: 功法装配槽位结构; message: string } => {
     const key = 取功法唯一键(art);
-    const normalized = 规范化功法装配(arts, rawSlots);
+    // 玩家手动装配属于明确的手动管理动作：内部规范化必须继承禁止补装闸门，
+    // 否则装一门会被顺带把其他空槽全填满（覆盖玩家的部分装配意愿）。
+    const normalized = 规范化功法装配(arts, rawSlots, options);
     const allowed = 判定功法适用槽位(art);
     const targetSlot = preferredSlot && allowed.includes(preferredSlot) ? preferredSlot : allowed[0];
     const cleared = 卸下功法槽位(normalized, art);
@@ -388,6 +417,63 @@ export const 获取已装配功法列表 = (arts: 功法结构[], slots?: 功法
         }
     }
     return result;
+};
+
+/**
+ * 一键最优装配：卸空全部槽位后按「品质 > 修习进展」从高到低装满。
+ * 槽位约束：主修心法只收 inner 定位功法；身法遁法只收 movement；
+ * 辅修心法 ≤2、外功招式 ≤3。返回装配后的槽位结构与提示文案。
+ */
+export const 一键最优装配功法 = (arts: 功法结构[], rawSlots?: 功法装配槽位结构 | null): { slots: 功法装配槽位结构; message: string } => {
+    const list = Array.isArray(arts) ? arts : [];
+    if (list.length === 0) {
+        return { slots: 创建空功法装配(), message: '尚无可装配的功法。' };
+    }
+    // 主修心法优先给品质最高的 inner 功法；身法遁法优先 movement；其余按品质序填辅修/外功。
+    const sorted = [...list].sort((a, b) => 功法装配优先级(b) - 功法装配优先级(a));
+    const next = 创建空功法装配();
+    const seen = new Set<string>();
+    const place = (art: 功法结构): boolean => {
+        const key = 取功法唯一键(art);
+        if (!key || seen.has(key)) return false;
+        const candidates = 判定功法适用槽位(art);
+        for (const slot of candidates) {
+            if (slot === '主修心法' && !next.主修心法) {
+                next.主修心法 = key;
+                seen.add(key);
+                return true;
+            }
+            if (slot === '身法遁法' && !next.身法遁法) {
+                next.身法遁法 = key;
+                seen.add(key);
+                return true;
+            }
+            if (slot === '辅修心法' && next.辅修心法.length < 功法槽位上限.辅修心法) {
+                next.辅修心法.push(key);
+                seen.add(key);
+                return true;
+            }
+            if (slot === '外功招式' && next.外功招式.length < 功法槽位上限.外功招式) {
+                next.外功招式.push(key);
+                seen.add(key);
+                return true;
+            }
+        }
+        return false;
+    };
+    // 第一轮：主修/身法只收最优的 inner/movement，避免高品质外功抢占单槽。
+    for (const art of sorted) {
+        const archetype = 推断功法体系定位(art);
+        if (archetype === 'inner' && !next.主修心法) place(art);
+        else if (archetype === 'movement' && !next.身法遁法) place(art);
+    }
+    // 第二轮：其余功法按品质序填满辅修/外功（inner 仍可进辅修，movement 无辅修位则跳过）。
+    for (const art of sorted) {
+        if (next.辅修心法.length >= 功法槽位上限.辅修心法 && next.外功招式.length >= 功法槽位上限.外功招式) break;
+        place(art);
+    }
+    const count = next.辅修心法.length + next.外功招式.length + (next.主修心法 ? 1 : 0) + (next.身法遁法 ? 1 : 0);
+    return { slots: next, message: count > 0 ? `已按品质自动装配 ${count} 门功法。` : '没有适合装配的功法。' };
 };
 
 export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功法槽位键 | null): 功法数值加成明细 => {

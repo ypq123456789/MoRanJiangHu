@@ -130,7 +130,8 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(reEquip.slots.辅修心法).toContain('art_1');
 
         const emptied = 卸下功法槽位(卸下功法槽位(slots, innerArt), outerArt);
-        const keptEmpty = 规范化功法装配([innerArt, outerArt], emptied);
+        // 玩家手动卸空后 onUpdateCharacter 会设置 功法装配手动管理=true，规范化链据此保留全空意愿
+        const keptEmpty = 规范化功法装配([innerArt, outerArt], emptied, { 禁止自动补装: true });
         expect(keptEmpty.主修心法).toBeNull();
         expect(keptEmpty.外功招式).toEqual([]);
     });
