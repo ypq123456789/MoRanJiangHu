@@ -929,6 +929,44 @@ const 构建室内结构名称列表 = (layer: 地图层级结构): Array<{ name
     ];
 };
 
+/**
+ * 室内/细节卡片层的布局索引映射 (#22)：
+ * - AI 可能不写外墙/门，或把外墙/门夹在中间——这里统一用「虚拟索引」归位（外墙=0、门=末位、房间按序），
+ *   让 计算室内结构布局 的 roomTotal 始终等于真实房间数；
+ * - 与层级同名的主体房间（如 客栈大堂 层里的「大堂」）固定放到房间网格的中央槽位，
+ *   避免它被当作第一个条目挤在左上角。
+ */
+const 计算室内布局索引映射 = (
+    layer: 地图层级结构,
+    layerBuildings: 地图建筑结构[]
+): { total: number; 索引映射: Map<string, number> } => {
+    const 是骨架结构 = (building: 地图建筑结构) => building.分类 === '外墙' || building.分类 === '门';
+    const rooms = layerBuildings.filter((building) => !是骨架结构(building));
+    const virtualTotal = Math.max(rooms.length + 2, 1);
+    const ordered = [...rooms];
+    if (ordered.length > 1) {
+        const centerSlot = Math.floor((ordered.length - 1) / 2);
+        const mainRoom = ordered.find((building) => 层级名称命中(building.名称, layer.名称));
+        if (mainRoom) {
+            ordered.splice(ordered.indexOf(mainRoom), 1);
+            ordered.splice(Math.min(centerSlot, ordered.length), 0, mainRoom);
+        }
+    }
+    const 索引映射 = new Map<string, number>();
+    layerBuildings.forEach((building) => {
+        if (building.分类 === '外墙') {
+            索引映射.set(building.ID, 0);
+            return;
+        }
+        if (building.分类 === '门') {
+            索引映射.set(building.ID, virtualTotal - 1);
+            return;
+        }
+        索引映射.set(building.ID, 1 + ordered.indexOf(building));
+    });
+    return { total: virtualTotal, 索引映射 };
+};
+
 const 计算道路附近落点 = (
     point: 地图坐标点结构,
     layer: 地图层级结构,
@@ -1076,21 +1114,42 @@ const 规范化地图层级列表 = (world: any): 地图层级结构[] => (
         : []
 );
 
-const 规范化地图建筑列表 = (world: any): 地图建筑结构[] => (
-    Array.isArray(world?.地图建筑)
-        ? world.地图建筑
-            .map((item: any, index: number) => ({
-                ID: 取文本(item?.ID, 生成地图对象ID('building', item?.名称, item?.所在层级ID, index)),
-                名称: 取文本(item?.名称, `未命名建筑${index + 1}`),
-                描述: 取文本(item?.描述),
-                归属: 规范化地点归属(item?.归属),
-                所在层级ID: 取文本(item?.所在层级ID ?? item?.层级ID),
-                分类: 取文本(item?.分类, '建筑'),
-                四角坐标: 规范化四角(item?.四角坐标 ?? item?.边界四角坐标, 5, 4),
-            }))
-            .filter((item) => item.名称)
-        : []
-);
+const 规范化地图建筑列表 = (world: any): 地图建筑结构[] => {
+    const normalized = (Array.isArray(world?.地图建筑) ? world.地图建筑 : [])
+        .map((item: any, index: number) => ({
+            ID: 取文本(item?.ID, 生成地图对象ID('building', item?.名称, item?.所在层级ID, index)),
+            名称: 取文本(item?.名称, `未命名建筑${index + 1}`),
+            描述: 取文本(item?.描述),
+            归属: 规范化地点归属(item?.归属),
+            所在层级ID: 取文本(item?.所在层级ID ?? item?.层级ID),
+            分类: 取文本(item?.分类, '建筑'),
+            四角坐标: 规范化四角(item?.四角坐标 ?? item?.边界四角坐标, 5, 4),
+        }))
+        .filter((item) => item.名称);
+    // 同层同名去重 (#22)：AI 重复生成同一房间时保留首条，并入描述与更具体的分类，
+    // 避免重复条目占用室内槽位把主体房间挤偏。不同层级的同名房间（两座客栈都有大堂）是合法的。
+    const deduped: 地图建筑结构[] = [];
+    const seenKeys = new Map<string, number>();
+    normalized.forEach((building) => {
+        if (!building.所在层级ID) {
+            deduped.push(building);
+            return;
+        }
+        const key = `${building.所在层级ID}|${归一化地图文本(building.名称)}`;
+        const existingIndex = seenKeys.get(key);
+        if (existingIndex === undefined) {
+            seenKeys.set(key, deduped.length);
+            deduped.push(building);
+            return;
+        }
+        const keeper = deduped[existingIndex];
+        if (!keeper.描述 && building.描述) keeper.描述 = building.描述;
+        if ((!keeper.分类 || keeper.分类 === '建筑') && building.分类 && building.分类 !== '建筑') {
+            keeper.分类 = building.分类;
+        }
+    });
+    return deduped;
+};
 
 const 规范化地图道路列表 = (world: any): 地图道路结构[] => (
     Array.isArray(world?.地图道路)
@@ -1661,8 +1720,8 @@ const 从旧版字段派生地图空间 = (
         if (!layer) return;
         const siblings = buildings.filter((item) => item.所在层级ID === building.所在层级ID);
         if (是否室内层级(layer)) {
-            const indoorIndex = siblings.findIndex((item) => item.ID === building.ID);
-            building.四角坐标 = 计算室内结构布局(layer, indoorIndex >= 0 ? indoorIndex : index, Math.max(siblings.length, 1), building.分类);
+            const { total, 索引映射 } = 计算室内布局索引映射(layer, siblings);
+            building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building.ID) ?? index, total, building.分类);
         } else if (!building.四角坐标 || building.四角坐标.length < 4) {
             building.四角坐标 = 计算矩形布局(layer, index, Math.max(siblings.length, 1));
         }
@@ -1675,8 +1734,9 @@ const 从旧版字段派生地图空间 = (
     layers.forEach((layer) => {
         const layerBuildings = buildings.filter((building) => building.所在层级ID === layer.ID);
         if (是否细节卡片层级(layer)) {
+            const { total, 索引映射 } = 计算室内布局索引映射(layer, layerBuildings);
             layerBuildings.forEach((building, index) => {
-                building.四角坐标 = 计算室内结构布局(layer, index, Math.max(layerBuildings.length, 1), building.分类);
+                building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building.ID) ?? index, total, building.分类);
             });
             return;
         }

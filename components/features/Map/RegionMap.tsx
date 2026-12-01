@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { 地点树节点 } from '../../../utils/locationTree';
 import { 构建地图人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
 import { getRoomSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint, roomLineHitsBox } from '../../../utils/roomFloorplan';
-import { getRoomPassages } from '../../../utils/roomConnections';
+import { getRoomPassages, 补齐孤立房间通路 } from '../../../utils/roomConnections';
 
 interface Props {
     /** 当前层子节点（保留兼容；连续地图优先使用 allNodes） */
@@ -96,7 +96,7 @@ function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人
             const used = new Set(slots.values());
             const roomCount = Array.from(used).reduce((count, index) => Math.max(count, index + 1), 0);
             const plan = layoutRoomGrid(node.ID, inner, roomCount);
-            const passages = getRoomPassages(kids);
+            const passages = 补齐孤立房间通路(kids);
             // 无显式格序、但连通了已定格序房间的新房间，挪到对端最近的空格，
             // 让新通路尽量不斜穿未知地块（显式格序 = 存档已落盘的稳定位置，不可动）。
             const explicit = new Set(kids.filter(child => Number.isSafeInteger(child.房间格序)).map(child => child.ID));
@@ -588,7 +588,7 @@ const RegionMap: React.FC<Props> = ({
                     })();
                     const 通路线段 = 折线.map((point, index) => (
                         index === 0 ? null : <line key={`seg-${index}`} x1={折线[index - 1].x} y1={折线[index - 1].y} x2={point.x} y2={point.y}
-                            stroke="var(--mm-passage)" strokeWidth={1.6 * px2world} strokeDasharray={`${3 * px2world} ${2 * px2world}`} />
+                            stroke="var(--mm-passage)" strokeWidth={2.4 * px2world} strokeLinecap="round" strokeLinejoin="round" />
                     ));
                     return <g key={key} data-room-passage={key} pointerEvents="none">
                         <title>{from.名称} ↔ {to.名称}</title>
