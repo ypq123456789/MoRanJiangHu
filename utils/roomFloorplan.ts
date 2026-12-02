@@ -159,6 +159,67 @@ export function refineRoomSlotsWithPassages(
     return next;
 }
 
+/**
+ * 让每条通路的两端真正相邻。旧 refineRoomSlotsWithPassages 只挪「无显式格序的新房间」，
+ * 已落盘格序的房间即使被新通路连上也会相隔很远，表现为地图上的通路画成 L 形折线。
+ * 这里在视图派生层统一对齐：优先挪动未定格序的一端；格子全占用时与邻格房主交换；
+ * 结果对同一输入确定，不改变存档里的房间格序。
+ */
+export function alignPassageSlots(
+    slots: Map<string, number>,
+    passages: Array<[{ ID: string }, { ID: string }]>,
+    cellBoxes: RoomBox[],
+    pinned: Set<string> = new Set()
+): Map<string, number> {
+    if (passages.length === 0 || cellBoxes.length === 0 || slots.size === 0) return slots;
+    const next = new Map(slots);
+    const 相邻 = (a?: number, b?: number): boolean => (
+        a !== undefined && b !== undefined
+        && Boolean(cellBoxes[a] && cellBoxes[b] && roomBoxesAdjacent(cellBoxes[a], cellBoxes[b]))
+    );
+    const 中心距离 = (a: number, b: number): number => {
+        const ca = 盒子中心(cellBoxes[a]);
+        const cb = 盒子中心(cellBoxes[b]);
+        return Math.hypot(ca.x - cb.x, ca.y - cb.y);
+    };
+
+    for (let pass = 0; pass < Math.max(2, passages.length * 2); pass++) {
+        let moved = false;
+        for (const [a, b] of passages) {
+            const sa = next.get(a.ID);
+            const sb = next.get(b.ID);
+            if (sa === undefined || sb === undefined || 相邻(sa, sb)) continue;
+            const aPinned = pinned.has(a.ID);
+            const bPinned = pinned.has(b.ID);
+            const moveA = aPinned ? false : bPinned ? true : a.ID.localeCompare(b.ID) > 0;
+            const mover = moveA ? a : b;
+            const peer = moveA ? b : a;
+            const peerSlot = next.get(peer.ID)!;
+            const oldSlot = next.get(mover.ID)!;
+            const 占用 = new Map<number, string>();
+            next.forEach((slot, id) => {
+                if (id !== mover.ID) 占用.set(slot, id);
+            });
+            const 目标 = cellBoxes
+                .map((box, index) => ({ box, index }))
+                .filter(({ box }) => roomBoxesAdjacent(box, cellBoxes[peerSlot]))
+                .map(({ index }) => {
+                    const holder = 占用.get(index);
+                    return { index, holder, 可换: !holder || !pinned.has(holder), cost: 中心距离(index, peerSlot) };
+                })
+                .filter((entry) => entry.可换)
+                // 空格优先于交换；同类按到对端的距离，保证同输入同结果
+                .sort((x, y) => (x.holder ? 1 : 0) - (y.holder ? 1 : 0) || x.cost - y.cost)[0];
+            if (!目标) continue;
+            if (目标.holder) next.set(目标.holder, oldSlot);
+            next.set(mover.ID, 目标.index);
+            moved = true;
+        }
+        if (!moved) break;
+    }
+    return next;
+}
+
 /** 两盒子中心连线上（含端点附近）是否覆盖了第三盒子的主体。用于 L 形折线拐点避开已探明房间。 */
 export function roomLineHitsBox(a: RoomBox, b: RoomBox, box: RoomBox, eps = 1): boolean {
     if (box === a || box === b) return false;

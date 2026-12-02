@@ -459,6 +459,9 @@ export const 解析标准地点层级链 = (
         }
     }
 
+    // 地图树定位失败时也要给出与地图同款的标准层级链，不能退回「大地点/中地点/小地点/具体地点」
+    // 四段原始串——AI 常把多级路径写进一个字段（如 具体地点=「灵犀坊市后巷/青纸灯笼暗处」），
+    // 直接展示就会变成「一个层级用 / 拼多个层级」。这里统一拆 token 后映射到标准层级。
     const rawFields = [env?.大地点, env?.中地点, env?.小地点, env?.具体地点]
         .map((part) => (typeof part === 'string' ? part.trim() : ''))
         .filter(Boolean);
@@ -466,39 +469,44 @@ export const 解析标准地点层级链 = (
         return [{ name: '未知地点' }];
     }
 
-    const hasCompositeSep = rawFields.some((f) => /[>＞／/\\|｜]+/u.test(f));
-    if (hasCompositeSep) {
-        const tokens: string[] = [];
-        for (const f of rawFields) {
-            for (const sub of f.split(/[>＞／/\\|｜]+/u).map((s) => s.trim()).filter(Boolean)) {
-                tokens.push(sub);
-            }
+    const tokens: string[] = [];
+    for (const field of rawFields) {
+        for (const sub of field.split(/[>＞／/\\|｜]+/u).map((s) => s.trim()).filter(Boolean)) {
+            const cleaned = tokens.length > 0 ? (剥离祖先地名前缀(sub, tokens) || sub) : sub;
+            if (tokens.some((t) => 归一化地图文本(t) === 归一化地图文本(cleaned))) continue;
+            tokens.push(cleaned);
         }
-        const deduped: string[] = [];
-        const seen = new Set<string>();
-        for (let i = 0; i < tokens.length; i++) {
-            const cur = i === tokens.length - 1 && deduped.length > 0
-                ? (剥离祖先地名前缀(tokens[i], deduped) || tokens[i])
-                : tokens[i];
-            const key = 归一化地图文本(cur);
-            if (!key || seen.has(key)) continue;
-            seen.add(key);
-            deduped.push(cur);
+    }
+    if (tokens.length === 0) return [{ name: '未知地点' }];
+
+    // 地图节点名称 → 层级：能命中的直接沿用地图层级，保证顶栏与舆图索引一致。
+    const 地图名称层级 = new Map<string, 地点层级类型>();
+    if (Array.isArray(world?.地图层级)) {
+        for (const layer of world!.地图层级 as any[]) {
+            const name = 取文本(layer?.名称);
+            const level = 归一化层级(layer?.层级);
+            if (name && !地图名称层级.has(归一化地图文本(name))) 地图名称层级.set(归一化地图文本(name), level);
         }
-        return (deduped.length > 0 ? deduped : ['未知地点']).map((name) => ({ name }));
     }
 
-    // 标准无复合斜杠的四段环境：仅剥离末级与小地点的粘连前缀，并仅折叠相邻重复以保留合法同名末级
-    const rawSmall = typeof env?.小地点 === 'string' ? env.小地点.trim() : '';
-    const rawSpecific = typeof env?.具体地点 === 'string' ? env.具体地点.trim() : '';
-    let normalizedSpecific = rawSpecific;
-    if (rawSmall && rawSpecific.startsWith(rawSmall)) {
-        const stripped = rawSpecific.slice(rawSmall.length).replace(/^[\s\-—>·/|，,、。:：]+/u, '').trim();
-        if (stripped) normalizedSpecific = stripped;
+    // 标准层级顺序：寰宇 › 大地点 › 中地点 › 小地点 › 区地点 › 子地点。
+    // 严格按 token 原始顺序推进层级（env 四字段本身已是大→小顺序），地图命中的层级只用于校验/纠正，
+    // 不能让后面的 token 抢先占位导致「黑风岭(中地点)」排到「东离州陆(大地点)」前面。
+    const 标准层级: 地点层级类型[] = ['寰宇', '大地点', '中地点', '小地点', '区地点', '子地点'];
+    const result: 标准地点面包屑项[] = [];
+    let layerCursor = 0;
+    for (const token of tokens) {
+        const key = 归一化地图文本(token);
+        const mapLayer = 地图名称层级.get(key);
+        let layer: 地点层级类型;
+        if (mapLayer && 标准层级.indexOf(mapLayer) >= layerCursor) {
+            layer = mapLayer;
+            layerCursor = 标准层级.indexOf(mapLayer);
+        } else {
+            layer = 标准层级[Math.min(layerCursor, 标准层级.length - 1)];
+        }
+        result.push({ name: token, layer });
+        layerCursor += 1;
     }
-    const segments = [env?.大地点, env?.中地点, rawSmall, normalizedSpecific]
-        .map((part) => (typeof part === 'string' ? part.trim() : ''))
-        .filter(Boolean);
-    const dedupedSegments = segments.filter((part, idx) => idx === 0 || part !== segments[idx - 1]);
-    return (dedupedSegments.length > 0 ? dedupedSegments : ['未知地点']).map((name) => ({ name }));
+    return result.length > 0 ? result : [{ name: '未知地点' }];
 };
