@@ -73,6 +73,27 @@ export const 提取NPC精确地图位置片段 = (npc: any): string[] =>
 export const NPC有显式地图位置 = (npc: any): boolean => 提取NPC地图位置片段(npc).length > 0;
 
 export interface 地图人物标记 { name: string; player: boolean }
+export type 地图绘制标记 = 地图人物标记 & { aggregate?: boolean };
+
+/**
+ * 一个房间里的人物超过单行能放下的数量时，把多余的人收成一个「+N」聚合标记。
+ * 主角标记恒占一个名额：容量只有 1 时旧写法是 `markers.slice(0, 0)`，只剩一个 player:false 的「+2」，
+ * 主角圆点于是从地图上消失（圆形房间比原来的方框窄，20px 格子变成直径 14.4px 的圆后容量恰好从 2 掉到 1）。
+ */
+export const 收拢房间人物标记 = (markers: 地图人物标记[], 单行容量: number): 地图绘制标记[] => {
+    const 容量 = Math.max(1, Math.floor(单行容量));
+    if (markers.length <= 容量) return markers.map(marker => ({ ...marker }));
+    const 主角 = markers.find(marker => marker.player);
+    const 其余 = markers.filter(marker => marker !== 主角);
+    const 其余可保留 = Math.max(0, 容量 - (主角 ? 1 : 0));
+    return [
+        ...(主角 ? [{ ...主角 }] : []),
+        ...其余.slice(0, 其余可保留).map(marker => ({ ...marker })),
+        ...(其余.length > 其余可保留
+            ? [{ name: `+${其余.length - 其余可保留}`, player: false, aggregate: true }]
+            : []),
+    ];
+};
 
 /** 地图画布、地点索引共用人物落点。已知同一场所的在场人物可跟随玩家细化到房间。 */
 export const 构建地图人物标记 = (

@@ -114,15 +114,30 @@ describe('补全门派商品实体字段', () => {
 
         const 玉佩 = 补全门派商品实体字段({ id: 'g10', 物品名称: '暖玉佩', 类型: '饰品', 品质: '良品', 兑换价格: 60 });
         expect(玉佩.词条列表.length).toBeGreaterThanOrEqual(1);
-        // 名称词根命中「玉」→ 聚灵
-        expect(玉佩.词条列表.some((entry: any) => entry.名称 === '聚灵')).toBe(true);
+        // 固有增益只生成「装备后真的会生效」的属性：计算装备攻防贡献 只读 词条列表 里的
+        // 攻击 / 防御 / 身法 三类。「内力上限」「悟性」没有接入属性派生，生成出来只会是
+        // 「明细区显示有、装备后属性不变」的假属性，所以固有增益里绝不能出现它们。
+        const 固有增益 = 玉佩.词条列表.filter((entry: any) => entry.名称 === '锋锐' || entry.名称 === '护体');
+        expect(固有增益.length).toBeGreaterThanOrEqual(1);
+        expect(固有增益.every((entry: any) => ['物理攻击', '防御'].includes(entry.属性))).toBe(true);
+        // 随机词条池（既有内容）仍可能带「聚灵」，但它不能再是固有增益；属性口径保持「内力上限」
+        const 聚灵 = 玉佩.词条列表.filter((entry: any) => entry.名称 === '聚灵');
+        expect(聚灵.length).toBeLessThanOrEqual(1);
+        expect(聚灵.every((entry: any) => entry.属性 === '内力上限')).toBe(true);
     });
 
     it('上品饰品的随机词条与固有增益并存，固有增益不重复', () => {
+        const 固有增益名称 = ['锋锐', '护体'];
         let 带随机词条 = 0;
         for (let price = 10; price < 60; price += 3) {
             const good = 补全门派商品实体字段({ id: 'g', 物品名称: '灵玉戒指', 类型: '饰品', 品质: '上品', 兑换价格: price });
-            expect(good.词条列表.filter((entry: any) => entry.名称 === '聚灵')).toHaveLength(1);
+            const 固有 = good.词条列表.filter((entry: any) => 固有增益名称.includes(entry.名称));
+            // 固有增益按名称恰好 1 条，不重复
+            expect(固有.length).toBeGreaterThanOrEqual(1);
+            const 名称计数: Record<string, number> = {};
+            固有.forEach((entry: any) => { 名称计数[entry.名称] = (名称计数[entry.名称] || 0) + 1; });
+            expect(Object.values(名称计数).every((count) => count === 1)).toBe(true);
+            expect(固有.every((entry: any) => ['物理攻击', '防御'].includes(entry.属性))).toBe(true);
             if (good.词条列表.length >= 2) 带随机词条++;
         }
         // 17 个样本里至少有一些拿到了额外随机词条（上品随机词条概率 35%）

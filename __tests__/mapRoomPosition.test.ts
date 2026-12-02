@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { 构建地点树, 补录环境所在房间, 细化环境所在房间 } from '../utils/locationTree';
-import { 构建地图人物标记 } from '../utils/mapNpcLocation';
+import { 构建地图人物标记, 收拢房间人物标记 } from '../utils/mapNpcLocation';
 import { 同步在场NPC当前位置 } from '../hooks/useGame/responseCommandProcessor';
 import { 合并世界基底到开场状态 } from '../hooks/useGame/storyState';
 import { 构建地图地点树文本 } from '../utils/mapPromptText';
@@ -173,5 +173,77 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const synced = 同步当前视角在场状态(response, [{ ...周明 }] as any[], '杨培强');
         expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('异地说话只凭「说道」不算现场证据：周明在东厢低声说道，仍不翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢低声说道：夜深了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('正文写明跟着主角走 + 对白：同行证据算现场，翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '师兄慢些，我跟上。' }],
+            正文: '周明跟着你向山门走去。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '我就送到这了。' }],
+            正文: '周明短暂跟着你走了一段路，便停下了脚步。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('「站在你面前 … 说道」同时含位置词与说话词：位置词仍算现场证据', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '师弟，执事在找你。' }],
+            正文: '周明站在你面前，低声说道：师弟，执事在找你。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+});
+
+describe('房间里人物超出单行容量时的聚合标记', () => {
+    const 主角 = { name: '杨培强', player: true };
+    const 周明 = { name: '周明', player: false };
+    const 赵顺 = { name: '赵顺', player: false };
+
+    it('容量 1 且房内有主角：主角标记保留，另一个 NPC 收进 +1（旧实现主角点会消失）', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明], 1);
+        expect(结果.some(marker => marker.player)).toBe(true);
+        expect(结果.filter(marker => marker.aggregate).map(marker => marker.name)).toEqual(['+1']);
+        expect(结果).toHaveLength(2);
+    });
+
+    it('容量 1、房内没有主角：保留第一个 NPC，其余收进 +N', () => {
+        const 结果 = 收拢房间人物标记([周明, 赵顺], 1);
+        expect(结果.some(marker => marker.player)).toBe(false);
+        expect(结果[0]).toMatchObject({ name: '周明' });
+        expect(结果[1]).toMatchObject({ name: '+1', aggregate: true });
+    });
+
+    it('容量 2、主角 + 2 个 NPC：主角与一个 NPC 保留，另一个收进 +1', () => {
+        const 结果 = 收拢房间人物标记([周明, 主角, 赵顺], 2);
+        expect(结果[0]).toMatchObject({ name: '杨培强', player: true });
+        expect(结果.map(marker => marker.name)).toEqual(['杨培强', '周明', '+1']);
+    });
+
+    it('未超出容量时原样返回，不产生聚合标记', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明], 3);
+        expect(结果.map(marker => marker.name)).toEqual(['杨培强', '周明']);
+        expect(结果.some(marker => marker.aggregate)).toBe(false);
     });
 });
