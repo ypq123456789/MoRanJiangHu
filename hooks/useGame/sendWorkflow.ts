@@ -2259,11 +2259,17 @@ export const 执行主剧情发送工作流 = async (
                     };
 
                     // 终态保留最后一次收到的原始回复，完成后仍可展开查看/复制。
+                    const heroinePlanNote = postRes.heroinePlanUpdated
+                        ? '，女主规划已同步更新'
+                        : '';
+                    const worldEventNote = postRes.directorWorldEventCount > 0
+                        ? `，新签发 ${postRes.directorWorldEventCount} 条世界事件`
+                        : '';
                     options?.onDirectorProgress?.({
                         phase: 'done',
                         text: postRes.replanned
-                            ? `2.0 导演已完成动态重规划${postRes.replanReason ? `：${postRes.replanReason}` : ''}`
-                            : '2.0 导演推演与伏笔台账更新完成。',
+                            ? `2.0 导演已完成动态重规划${postRes.replanReason ? `：${postRes.replanReason}` : ''}${heroinePlanNote}${worldEventNote}`
+                            : `2.0 导演推演与伏笔台账更新完成${heroinePlanNote}${worldEventNote}。`,
                         rawText: directorRawText || undefined
                     });
                     options?.onWorldEvolutionProgress?.({

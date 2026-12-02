@@ -41,13 +41,15 @@ describe('场所中的房间与已探明通路', () => {
         expect(fog().length).toBeGreaterThan(0);
     });
 
-    it('只画剧情记载的通路，忽略重复、自连和异地目标', () => {
+    it('只画剧情记载的通路，忽略重复、自连和异地目标；零通路孤岛由渲染侧兜底串链 (#22)', () => {
         const ui = render(view([venue, ...rooms]));
         const passages = ui.container.querySelectorAll('[data-room-passage]');
-        expect(passages).toHaveLength(1);
+        // 显式登记：前厅↔药房；兜底：孤岛「后院」挂上通路图（渲染层派生，不回写存档）
+        expect(passages).toHaveLength(2);
         expect(passages[0].textContent).toContain('前厅');
         expect(passages[0].textContent).toContain('药房');
-        expect(passages[0].textContent).not.toContain('后院');
+        const allText = Array.from(passages).map((p) => p.textContent).join(' ');
+        expect(allText).not.toContain('隔壁客栈');
         const context = 构建地图地点树文本({ 地图层级: [venue, ...rooms] } as any);
         expect(context.split('\n').find(line => line.includes('] 前厅'))).toContain('通往:药房');
         expect(context).not.toContain('隔壁客栈');

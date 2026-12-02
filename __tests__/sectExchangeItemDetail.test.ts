@@ -1,0 +1,90 @@
+/**
+ * 聚宝阁商品实体补全回归：
+ * - 商品卡与物品界面明细对齐（武器攻击区间/防具防御/消耗品效果/耐久/词条）
+ * - 同名商品确定性：哈希驱动，读档/重渲染不抖动
+ * - 只补缺失字段，AI 或默认列表已给出的字段一律保留
+ */
+import { describe, expect, it } from 'vitest';
+import { 补全门派商品实体字段 } from '../utils/rulebook';
+import { 获取物品明细分组 } from '../utils/rulebook';
+
+describe('补全门派商品实体字段', () => {
+    it('武器商品补齐攻击区间/攻速/格挡率并渲染出装备属性组', () => {
+        const good = 补全门派商品实体字段({ id: 'g1', 物品名称: '精钢长剑', 类型: '武器', 兑换价格: 120, 库存: 2, 要求职位: '外门弟子' });
+        expect(good.类型).toBe('武器');
+        expect(good.最小攻击).toBeGreaterThan(0);
+        expect(good.最大攻击).toBeGreaterThanOrEqual(good.最小攻击);
+        expect(good.攻速修正).toBeGreaterThan(0);
+        expect(good.格挡率).toBeGreaterThanOrEqual(0);
+        expect(good.当前耐久).toBeGreaterThan(0);
+        expect(good.最大耐久).toBeGreaterThan(0);
+
+        const groups = 获取物品明细分组(good, { 价值单位: '贡献' });
+        const titles = groups.map((g) => g.标题);
+        expect(titles).toContain('装备属性');
+        const equip = groups.find((g) => g.标题 === '装备属性')!;
+        expect(equip.条目.map((e) => e.标签)).toContain('攻击区间');
+    });
+
+    it('防具商品按名称推断装备位置并补物理防御', () => {
+        const good = 补全门派商品实体字段({ id: 'g2', 物品名称: '软皮护腕', 类型: '防具', 兑换价格: 80, 库存: 3, 要求职位: '杂役弟子' });
+        expect(good.装备位置).toBe('手部');
+        expect(good.物理防御).toBeGreaterThan(0);
+        const groups = 获取物品明细分组(good, { 价值单位: '贡献' });
+        const equip = groups.find((g) => g.标题 === '装备属性')!;
+        const labels = equip.条目.map((e) => e.标签);
+        expect(labels).toContain('装备位置');
+        expect(labels).toContain('物理防御');
+    });
+
+    it('丹药类题材化类型映射为消耗品并补使用效果', () => {
+        const good = 补全门派商品实体字段({ id: 'g3', 物品名称: '回气丹', 类型: '丹药', 兑换价格: 45, 库存: 5, 要求职位: '杂役弟子' });
+        expect(good.类型).toBe('消耗品');
+        const groups = 获取物品明细分组(good, { 价值单位: '贡献' });
+        // 回气丹命中内力词根 → 使用增益含 当前内力
+        const gain = groups.find((g) => g.标题 === '使用增益');
+        expect(gain).toBeTruthy();
+        expect(JSON.stringify(gain!.条目)).toMatch(/内力/);
+    });
+
+    it('同名商品确定性：两次补全结果完全一致', () => {
+        const base = { id: 'g4', 物品名称: '玄铁重刀', 类型: '武器', 兑换价格: 260, 库存: 1, 要求职位: '内门弟子' };
+        const a = 补全门派商品实体字段({ ...base });
+        const b = 补全门派商品实体字段({ ...base });
+        expect(a.最小攻击).toBe(b.最小攻击);
+        expect(a.最大攻击).toBe(b.最大攻击);
+        expect(a.攻速修正).toBe(b.攻速修正);
+        expect(a.格挡率).toBe(b.格挡率);
+        expect(a.品质).toBe(b.品质);
+        expect(JSON.stringify(a.词条列表)).toBe(JSON.stringify(b.词条列表));
+    });
+
+    it('已给出的字段原样保留，不被补全覆盖', () => {
+        const good = 补全门派商品实体字段({
+            id: 'g5',
+            物品名称: '寒铁匕首',
+            类型: '武器',
+            描述: 'AI 手写的描述。',
+            品质: '极品',
+            最小攻击: 33,
+            最大攻击: 58,
+            攻速修正: 1.2,
+            格挡率: 20,
+            兑换价格: 300,
+            库存: 1,
+            要求职位: '长老'
+        });
+        expect(good.描述).toBe('AI 手写的描述。');
+        expect(good.品质).toBe('极品');
+        expect(good.最小攻击).toBe(33);
+        expect(good.最大攻击).toBe(58);
+        expect(good.攻速修正).toBe(1.2);
+        expect(good.格挡率).toBe(20);
+    });
+
+    it('空对象与缺名称条目原样返回不崩溃', () => {
+        expect(补全门派商品实体字段(null)).toBeNull();
+        expect(补全门派商品实体字段(undefined)).toBeUndefined();
+        expect(补全门派商品实体字段({ id: 'x' })).toEqual({ id: 'x' });
+    });
+});

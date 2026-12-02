@@ -6,7 +6,7 @@ import type { 环境信息结构 } from '../../../models/environment';
 import { 读取同门名录, 是主角成员, type 同门资料来源 } from '../../../utils/sectRoster';
 import { 提取人物头像地址 } from '../../../utils/personAvatar';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
-import { 获取物品明细分组 } from '../../../utils/rulebook';
+import { 补全门派商品实体字段, 获取物品明细分组 } from '../../../utils/rulebook';
 import { 计算功法数值明细 } from '../../../utils/cultivationSystem';
 import { 从藏经阁条目创建功法 } from '../../../hooks/useGame/storyState';
 import type { OpeningConfig } from '../../../models/system';
@@ -213,11 +213,14 @@ const 获取组织显示文案 = (sectData: 详细门派结构) => {
 // #6 聚宝阁复用物品栏展示：品质着色标签 + 描述 + 与物品栏同一口径的属性明细（价值/重量/装备属性/词条）
 // 兑换条目通常没有 价值/堆叠/耐久 字段（价格是贡献点），无数据支撑的基础条目不渲染，避免「0 铜 / 1\/1 / 0\/0」噪声
 const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
-    const 品质文本 = String(good?.品质 || '').trim();
-    const 描述文本 = String(good?.描述 || '').trim();
-    const 重量数值 = Number(good?.重量);
+    const fullGood = useMemo(() => 补全门派商品实体字段(good), [good]);
+    const 品质文本 = String(fullGood?.品质 || '').trim();
+    const 描述文本 = String(fullGood?.描述 || '').trim();
+    const 重量数值 = Number(fullGood?.重量);
     const 明细分组 = useMemo(() => {
-        const groups = 获取物品明细分组({ ...good, 名称: good?.物品名称, 品质: 品质文本 || '良品' });
+        const groups = 获取物品明细分组({ ...fullGood, 名称: fullGood?.物品名称 || good?.物品名称, 品质: 品质文本 || '良品' });
+        // 基础字段噪声过滤按「原始条目」判定：补全函数会给所有条目补 价值/堆叠/耐久，
+        // 用补全值判定会让无数据支撑的老条目渲染出「158 铜 / 1/1 / 0/0」假数据噪声。
         const 有价值 = Number(good?.价值) > 0;
         const 有堆叠 = Number(good?.最大堆叠) > 0 || Number(good?.堆叠数量) > 0;
         const 有耐久 = Number(good?.最大耐久) > 0;
@@ -234,7 +237,7 @@ const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
                 })
             }))
             .filter((group) => group.条目.length > 0);
-    }, [good, 品质文本]);
+    }, [fullGood, good, 品质文本]);
     if (!描述文本 && 明细分组.length === 0 && !品质文本) return null;
     return (
         <div className="space-y-2">

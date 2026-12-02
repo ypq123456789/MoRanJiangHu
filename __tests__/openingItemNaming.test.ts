@@ -133,4 +133,102 @@ describe('开局物品与装备引用', () => {
         expect(items).toHaveLength(1);
         expect(items[0]).toMatchObject({ ID: role.装备.内衬, 描述: '左袖缝有主人手绣的记号。' });
     });
+    it('背景初始物品与 AI 重复写入的同名词物会合并成一条（不再出现 2 残卷/2 储物袋）', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            出身背景: {
+                名称: '散修遗孤',
+                初始物品: [
+                    { 名称: '残卷', 描述: '父辈留下的半部功法残篇', 数量: 1 },
+                    { 名称: '旧储物袋', 描述: '破损的粗布储物袋', 数量: 1 },
+                    { 名称: '温热干粮', 描述: '行路口粮', 数量: 1 }
+                ]
+            },
+            物品列表: [
+                // 模拟 AI 开局又写入一份同名物品（不同 ID）
+                { ID: 'Item010', 名称: '残卷', 类型: '杂物', 描述: '父辈留下的半部功法残篇，纸页泛黄。', 堆叠数量: 1 },
+                { ID: 'Item011', 名称: '旧储物袋', 类型: '杂物', 描述: '破损的粗布储物袋，仅剩巴掌大的空间。', 堆叠数量: 1 },
+                { ID: 'Item012', 名称: '温热干粮', 类型: '消耗品', 描述: '还带着一点余温的干粮。', 堆叠数量: 1 }
+            ]
+        } as any);
+
+        const names = role.物品列表.map((item: any) => String(item?.名称 || ''));
+        // 同名合并后只剩一条
+        expect(names.filter((name) => name === '残卷').length).toBe(1);
+        expect(names.filter((name) => name === '旧储物袋').length).toBe(1);
+        // 武器/防具等不可堆叠类型不受影响，仍是独立条目
+    });
+
+    it('bg 归并承接 AI 条目的武器战斗属性（不吃掉最小/最大攻击与耐久）', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            出身背景: {
+                名称: '散修遗孤',
+                初始物品: [
+                    { 名称: '旧储物袋', 描述: '破损的粗布储物袋', 数量: 1 }
+                ]
+            },
+            物品列表: [
+                // AI 补写的同名词目带完整武器数值（虽然名字是储物袋，模拟 AI 乱填数值的场景）
+                { ID: 'Item030', 名称: '旧储物袋', 类型: '杂物', 品质: '良品', 描述: '更详细的描述文本。',
+                  最小攻击: 5, 最大攻击: 12, 当前耐久: 30, 最大耐久: 45, 词条列表: [{ 名称: '扩容', 属性: '储物格', 数值: 3, 类型: '固定值' }] }
+            ]
+        } as any);
+
+        const bags = role.物品列表.filter((item: any) => item.名称 === '旧储物袋');
+        expect(bags).toHaveLength(1);
+        const bag = bags[0] as any;
+        // bg 归并必须承接 AI 侧独有的战斗字段，而不是丢弃
+        expect(bag.最小攻击).toBe(5);
+        expect(bag.最大攻击).toBe(12);
+        expect(bag.当前耐久).toBe(30);
+        expect(bag.最大耐久).toBe(45);
+        expect(Array.isArray(bag.词条列表) && bag.词条列表.length).toBeGreaterThanOrEqual(1);
+        // AI 侧的词条必须被承接（后处理链可能再按语义补词条，如储物袋自动补负重）
+        expect(bag.词条列表.some((entry: any) => entry?.名称 === '扩容' && entry?.数值 === 3)).toBe(true);
+        expect(bag.描述).toBe('更详细的描述文本。');
+        // 堆叠数量累加
+        expect(bag.堆叠数量).toBe(2);
+    });
+
+    it('装备链保护对象（itm_equip_ 前缀）不会被并入同名 bg 条目', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            出身背景: {
+                名称: '散修遗孤',
+                初始物品: [
+                    { 名称: '青锋剑', 描述: '父亲留下的旧剑', 数量: 1 }
+                ]
+            },
+            物品列表: [
+                { ID: 'itm_equip_1', 名称: '青锋剑', 类型: '武器', 描述: 'AI 补写的装备实体', 最小攻击: 8, 最大攻击: 15, 当前装备部位: '主武器' }
+            ],
+            装备: { 主武器: 'itm_equip_1' }
+        } as any);
+
+        const swords = role.物品列表.filter((item: any) => item.名称 === '青锋剑');
+        // 装备实体保持独立，不并入 bg 条目（否则装备引用悬空）
+        expect(swords.length).toBeGreaterThanOrEqual(1);
+        const equipEntity = swords.find((item: any) => item.ID === 'itm_equip_1') as any;
+        expect(equipEntity).toBeTruthy();
+        expect(equipEntity.最小攻击).toBe(8);
+    });
+
+    it('同名词物合并不会吃掉不同品质或武器类物品', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            物品列表: [
+                { ID: 'Item020', 名称: '凡铁短剑', 类型: '武器', 品质: '凡品', 堆叠数量: 1 },
+                { ID: 'Item021', 名称: '凡铁短剑', 类型: '武器', 品质: '凡品', 堆叠数量: 1 },
+                { ID: 'Item022', 名称: '布包', 类型: '杂物', 品质: '凡品', 堆叠数量: 1 },
+                { ID: 'Item023', 名称: '布包', 类型: '杂物', 品质: '上品', 堆叠数量: 1 }
+            ]
+        } as any);
+
+        const names = role.物品列表.map((item: any) => String(item?.名称 || ''));
+        // 武器不合并
+        expect(names.filter((name) => name === '凡铁短剑').length).toBe(2);
+        // 不同品质不合并（buildKey 含品质）
+        expect(names.filter((name) => name === '布包').length).toBe(2);
+    });
 });
