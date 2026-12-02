@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { 地点树节点 } from '../../../utils/locationTree';
 import { 构建地图人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
-import { getRoomSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint, roomLineHitsBox } from '../../../utils/roomFloorplan';
+import { alignPassageSlots, getRoomSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint, roomLineHitsBox } from '../../../utils/roomFloorplan';
 import { getRoomPassages, 补齐孤立房间通路 } from '../../../utils/roomConnections';
 
 interface Props {
@@ -101,9 +101,14 @@ function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人
             // 让新通路尽量不斜穿未知地块（显式格序 = 存档已落盘的稳定位置，不可动）。
             const explicit = new Set(kids.filter(child => Number.isSafeInteger(child.房间格序)).map(child => child.ID));
             const movable = new Set(kids.filter(child => !explicit.has(child.ID)).map(child => child.ID));
-            const refined = passages.length > 0
+            const withNewRooms = passages.length > 0
                 ? refineRoomSlotsWithPassages(slots, passages, plan.rooms, movable)
                 : slots;
+            // 已有格序的房间也要服从通路：新登记的通路两端若相隔很远，这里在视图层对齐到相邻格。
+            // 只改派生布局，不回写房间格序，因此同一场所的房间位置仍可随通路变化，不写死在存档里。
+            const refined = passages.length > 0
+                ? alignPassageSlots(withNewRooms, passages, plan.rooms)
+                : withNewRooms;
             const refinedUsed = new Set(refined.values());
             item.fog = [...plan.fog, ...plan.rooms.filter((_, index) => !refinedUsed.has(index))];
             item.passages = passages;

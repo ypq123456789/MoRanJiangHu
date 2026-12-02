@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import RegionMap from '../components/features/Map/RegionMap';
 import { 构建地点树 } from '../utils/locationTree';
 import { getRoomPassages } from '../utils/roomConnections';
-import { layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint } from '../utils/roomFloorplan';
+import { alignPassageSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint } from '../utils/roomFloorplan';
 
 afterEach(cleanup);
 
@@ -55,6 +55,42 @@ describe('房间邻接格分配（refineRoomSlotsWithPassages）', () => {
     });
 });
 
+describe('alignPassageSlots（通路两端必须相邻）', () => {
+    const boxes = [
+        { x: 0, y: 0, w: 10, h: 10 },
+        { x: 10, y: 0, w: 10, h: 10 },
+        { x: 20, y: 0, w: 10, h: 10 },
+        { x: 0, y: 10, w: 10, h: 10 },
+        { x: 30, y: 30, w: 10, h: 10 }
+    ];
+    const 前厅 = room('a', '前厅', ['药房'], 0);
+    const 药房 = room('b', '药房', ['前厅'], 4);
+
+    it('已落盘格序但有通路的房间被挪到相邻格', () => {
+        const slots = new Map<string, number>([['a', 0], ['b', 4]]);
+        expect(roomBoxesAdjacent(boxes[0], boxes[4])).toBe(false);
+        const aligned = alignPassageSlots(slots, [[前厅, 药房] as any], boxes);
+        expect(roomBoxesAdjacent(boxes[aligned.get('a')!], boxes[aligned.get('b')!])).toBe(true);
+        // 只改派生布局，存档格序不被改写
+        expect(slots.get('b')).toBe(4);
+    });
+
+    it('格子全占用时通过交换让通路两端相邻，不丢房间', () => {
+        const occupied = new Map<string, number>([['a', 0], ['b', 4], ['c', 1], ['d', 2], ['e', 3]]);
+        const aligned = alignPassageSlots(occupied, [[前厅, 药房] as any], boxes);
+        expect(new Set(aligned.values()).size).toBe(5);
+        expect(roomBoxesAdjacent(boxes[aligned.get('a')!], boxes[aligned.get('b')!])).toBe(true);
+    });
+
+    it('同一输入得到同一布局，焦点切换不会让房间乱跳', () => {
+        const slots = new Map<string, number>([['a', 0], ['b', 4], ['c', 1], ['d', 2], ['e', 3]]);
+        const passages = [[前厅, 药房] as any, [药房, room('c', '后院', ['药房'], 1)] as any];
+        const first = alignPassageSlots(slots, passages, boxes);
+        const second = alignPassageSlots(slots, passages, boxes);
+        expect([...first.entries()].sort()).toEqual([...second.entries()].sort());
+    });
+});
+
 describe('roomBoxesAdjacent', () => {
     it('共享边的盒子判定为相邻', () => {
         expect(roomBoxesAdjacent({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(true);
@@ -64,17 +100,16 @@ describe('roomBoxesAdjacent', () => {
     });
 });
 
-describe('地图通路 L 形折线', () => {
-    it('不相邻房间的通路不画斜穿直线：折线段为 2 段且中间拐点不与直线共线', () => {
+describe('地图通路绘制', () => {
+    it('远隔格序但有通路的房间会被对齐到相邻格，通路走直线而非斜穿折线', () => {
         const layers = [venue, room('a', '前厅', ['药房'], 0), room('b', '药房', ['前厅'], 15)];
         const tree = 构建地点树({ 地图层级: layers } as any);
         const ui = render(<RegionMap nodes={[tree.根节点!]} currentNodeId="inn" currentLocationName="槐花客栈"
             onSelect={vi.fn()} onLocateCurrent={vi.fn()} />);
         const passage = ui.container.querySelector('[data-room-passage]');
         expect(passage).toBeTruthy();
-        // 该通路应为 2 条线段（L 形），而非 1 条直线
-        const lines = passage!.querySelectorAll('line');
-        expect(lines.length).toBeGreaterThanOrEqual(2);
+        // 对齐后两端共享边，通路不再需要 L 形绕行
+        expect(passage!.querySelectorAll('line')).toHaveLength(1);
     });
 
     it('相邻房间的通路仍是 1 条直线', () => {
