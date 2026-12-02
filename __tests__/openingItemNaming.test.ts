@@ -154,9 +154,64 @@ describe('开局物品与装备引用', () => {
 
         const names = role.物品列表.map((item: any) => String(item?.名称 || ''));
         // 同名合并后只剩一条
-        expect(names.filter((name) => name === '残卷').length).toBeLessThanOrEqual(1);
-        expect(names.filter((name) => name === '旧储物袋').length).toBeLessThanOrEqual(1);
+        expect(names.filter((name) => name === '残卷').length).toBe(1);
+        expect(names.filter((name) => name === '旧储物袋').length).toBe(1);
         // 武器/防具等不可堆叠类型不受影响，仍是独立条目
+    });
+
+    it('bg 归并承接 AI 条目的武器战斗属性（不吃掉最小/最大攻击与耐久）', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            出身背景: {
+                名称: '散修遗孤',
+                初始物品: [
+                    { 名称: '旧储物袋', 描述: '破损的粗布储物袋', 数量: 1 }
+                ]
+            },
+            物品列表: [
+                // AI 补写的同名词目带完整武器数值（虽然名字是储物袋，模拟 AI 乱填数值的场景）
+                { ID: 'Item030', 名称: '旧储物袋', 类型: '杂物', 品质: '良品', 描述: '更详细的描述文本。',
+                  最小攻击: 5, 最大攻击: 12, 当前耐久: 30, 最大耐久: 45, 词条列表: [{ 名称: '扩容', 属性: '储物格', 数值: 3, 类型: '固定值' }] }
+            ]
+        } as any);
+
+        const bags = role.物品列表.filter((item: any) => item.名称 === '旧储物袋');
+        expect(bags).toHaveLength(1);
+        const bag = bags[0] as any;
+        // bg 归并必须承接 AI 侧独有的战斗字段，而不是丢弃
+        expect(bag.最小攻击).toBe(5);
+        expect(bag.最大攻击).toBe(12);
+        expect(bag.当前耐久).toBe(30);
+        expect(bag.最大耐久).toBe(45);
+        expect(Array.isArray(bag.词条列表) && bag.词条列表.length).toBeGreaterThanOrEqual(1);
+        // AI 侧的词条必须被承接（后处理链可能再按语义补词条，如储物袋自动补负重）
+        expect(bag.词条列表.some((entry: any) => entry?.名称 === '扩容' && entry?.数值 === 3)).toBe(true);
+        expect(bag.描述).toBe('更详细的描述文本。');
+        // 堆叠数量累加
+        expect(bag.堆叠数量).toBe(2);
+    });
+
+    it('装备链保护对象（itm_equip_ 前缀）不会被并入同名 bg 条目', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            出身背景: {
+                名称: '散修遗孤',
+                初始物品: [
+                    { 名称: '青锋剑', 描述: '父亲留下的旧剑', 数量: 1 }
+                ]
+            },
+            物品列表: [
+                { ID: 'itm_equip_1', 名称: '青锋剑', 类型: '武器', 描述: 'AI 补写的装备实体', 最小攻击: 8, 最大攻击: 15, 当前装备部位: '主武器' }
+            ],
+            装备: { 主武器: 'itm_equip_1' }
+        } as any);
+
+        const swords = role.物品列表.filter((item: any) => item.名称 === '青锋剑');
+        // 装备实体保持独立，不并入 bg 条目（否则装备引用悬空）
+        expect(swords.length).toBeGreaterThanOrEqual(1);
+        const equipEntity = swords.find((item: any) => item.ID === 'itm_equip_1') as any;
+        expect(equipEntity).toBeTruthy();
+        expect(equipEntity.最小攻击).toBe(8);
     });
 
     it('同名词物合并不会吃掉不同品质或武器类物品', () => {

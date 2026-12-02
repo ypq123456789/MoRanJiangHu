@@ -939,30 +939,39 @@ const 构建室内结构名称列表 = (layer: 地图层级结构): Array<{ name
 const 计算室内布局索引映射 = (
     layer: 地图层级结构,
     layerBuildings: 地图建筑结构[]
-): { total: number; 索引映射: Map<string, number> } => {
+): { total: number; 索引映射: Map<地图建筑结构, number> } => {
     const 是骨架结构 = (building: 地图建筑结构) => building.分类 === '外墙' || building.分类 === '门';
     const rooms = layerBuildings.filter((building) => !是骨架结构(building));
     const virtualTotal = Math.max(rooms.length + 2, 1);
     const ordered = [...rooms];
     if (ordered.length > 1) {
         const centerSlot = Math.floor((ordered.length - 1) / 2);
-        const mainRoom = ordered.find((building) => 层级名称命中(building.名称, layer.名称));
+        // 主体房间命中：先归一化全名精确相等；不行再做无歧义简称（只允许唯一一个房间名以层级名为后缀/前缀包含关系），
+        // 避免「大堂」同时命中「客栈大堂」与「客栈大堂侧厢」。
+        const normalizedLayerName = 归一化地图文本(layer.名称);
+        let mainRoom = ordered.find((building) => 归一化地图文本(building.名称) === normalizedLayerName);
+        if (!mainRoom) {
+            const looseHits = ordered.filter((building) => 层级名称命中(building.名称, layer.名称));
+            if (looseHits.length === 1) mainRoom = looseHits[0];
+        }
         if (mainRoom) {
             ordered.splice(ordered.indexOf(mainRoom), 1);
             ordered.splice(Math.min(centerSlot, ordered.length), 0, mainRoom);
         }
     }
-    const 索引映射 = new Map<string, number>();
+    // 按对象引用作键：同一层级可能出现重复 ID 的建筑条目（AI 补写/合并导致），
+    // 用 ID 作键会让它们共享同一槽位、渲染重叠。
+    const 索引映射 = new Map<地图建筑结构, number>();
     layerBuildings.forEach((building) => {
         if (building.分类 === '外墙') {
-            索引映射.set(building.ID, 0);
+            索引映射.set(building, 0);
             return;
         }
         if (building.分类 === '门') {
-            索引映射.set(building.ID, virtualTotal - 1);
+            索引映射.set(building, virtualTotal - 1);
             return;
         }
-        索引映射.set(building.ID, 1 + ordered.indexOf(building));
+        索引映射.set(building, 1 + ordered.indexOf(building));
     });
     return { total: virtualTotal, 索引映射 };
 };
@@ -1721,7 +1730,7 @@ const 从旧版字段派生地图空间 = (
         const siblings = buildings.filter((item) => item.所在层级ID === building.所在层级ID);
         if (是否室内层级(layer)) {
             const { total, 索引映射 } = 计算室内布局索引映射(layer, siblings);
-            building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building.ID) ?? index, total, building.分类);
+            building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类);
         } else if (!building.四角坐标 || building.四角坐标.length < 4) {
             building.四角坐标 = 计算矩形布局(layer, index, Math.max(siblings.length, 1));
         }
@@ -1736,7 +1745,7 @@ const 从旧版字段派生地图空间 = (
         if (是否细节卡片层级(layer)) {
             const { total, 索引映射 } = 计算室内布局索引映射(layer, layerBuildings);
             layerBuildings.forEach((building, index) => {
-                building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building.ID) ?? index, total, building.分类);
+                building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类);
             });
             return;
         }

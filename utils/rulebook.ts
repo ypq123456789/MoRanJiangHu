@@ -119,7 +119,9 @@ const 词条转条目 = (词条列表: unknown, context: string): 属性明细�
 const 商品合法品质: readonly string[] = ['凡品', '良品', '上品', '极品', '绝世', '传说'];
 const 商品合法类型: readonly string[] = ['武器', '防具', '饰品', '任务道具', '消耗品', '材料', '秘籍', '法宝', '杂物', '杂项'];
 
-const 商品品质权重表: Record<string, number> = { 武器: 22, 防具: 16, 饰品: 14, 消耗品: 30, 材料: 35, 秘籍: 24, 法宝: 18, 任务道具: 30, 杂物: 40, 杂项: 40 };
+const 商品品质权重表: Record<string, number> = { 凡品: 1, 良品: 2, 上品: 3, 极品: 4, 绝世: 5, 传说: 5 };
+// 类型基础权重：决定攻击/耐久等数值的档位基准（与品质权重相乘得出最终档位）。
+const 商品类型权重表: Record<string, number> = { 武器: 22, 防具: 16, 饰品: 14, 消耗品: 30, 材料: 35, 秘籍: 24, 法宝: 18, 任务道具: 30, 杂物: 40, 杂项: 40 };
 const 商品防御权重表: Record<string, number> = { 头部: 5, 胸部: 14, 腿部: 8, 手部: 5, 足部: 6 };
 
 const 规范化商品品质 = (value: unknown, fallback: 物品品质): 物品品质 => (
@@ -216,6 +218,7 @@ export const 补全门派商品实体字段 = (good: any): Record<string, any> =
     const 原类型 = 规范化商品类型(good.类型, '杂物');
     const 品质 = 规范化商品品质(good.品质, 商品合法品质[seed % 商品合法品质.length] as 物品品质);
     const qualityWeight = 商品品质权重表[品质] || 1;
+    const typeWeight = 商品类型权重表[原类型] || 20;
     const price = Math.max(1, 读数(good.兑换价格, 30));
     const next: Record<string, any> = { ...good };
 
@@ -237,14 +240,20 @@ export const 补全门派商品实体字段 = (good: any): Record<string, any> =
     if (typeof next.是否可堆叠 !== 'boolean') next.是否可堆叠 = 原类型 === '消耗品' || 原类型 === '材料';
 
     // 类型专属数值
-    if (原类型 === '武器' && !(读数(next.最大攻击) > 0)) {
-        const 攻击权重 = 商品品质权重表.武器 * qualityWeight;
-        const minAttack = Math.max(2, Math.round(攻击权重 * 0.7 + (seed % 5)));
-        next.武器子类 = 读文本(next.武器子类) || (/剑/.test(名称) ? '剑' : /刀/.test(名称) ? '刀' : /枪|矛/.test(名称) ? '枪' : /棍|杖/.test(名称) ? '棍' : /暗器|飞刀|袖箭|匕首|镖/.test(名称) ? '暗器' : '剑');
-        next.最小攻击 = minAttack;
-        next.最大攻击 = minAttack + Math.max(2, Math.round(攻击权重 * 0.6));
-        next.攻速修正 = Number((0.9 + ((seed >> 5) % 5) * 0.05).toFixed(2));
-        next.格挡率 = 5 + ((seed >> 7) % 16);
+    if (原类型 === '武器') {
+        // 攻击区间按最小/最大分别检查：AI 给了最小攻击但漏最大攻击时仍需补齐上限。
+        if (!(读数(next.最小攻击) > 0) || !(读数(next.最大攻击) > 0)) {
+            const 攻击权重 = typeWeight * Math.max(1, qualityWeight);
+            const hasMin = 读数(next.最小攻击) > 0;
+            const hasMax = 读数(next.最大攻击) > 0;
+            const minAttack = hasMin ? 读数(next.最小攻击) : Math.max(2, Math.round(攻击权重 * 0.7 + (seed % 5)));
+            const maxAttack = hasMax ? 读数(next.最大攻击) : minAttack + Math.max(2, Math.round(攻击权重 * 0.6));
+            next.武器子类 = 读文本(next.武器子类) || (/剑/.test(名称) ? '剑' : /刀/.test(名称) ? '刀' : /枪|矛/.test(名称) ? '枪' : /棍|杖/.test(名称) ? '棍' : /暗器|飞刀|袖箭|匕首|镖/.test(名称) ? '暗器' : '剑');
+            next.最小攻击 = Math.min(minAttack, maxAttack);
+            next.最大攻击 = Math.max(minAttack, maxAttack);
+            if (!(读数(next.攻速修正) > 0)) next.攻速修正 = Number((0.9 + ((seed >> 5) % 5) * 0.05).toFixed(2));
+            if (!(读数(next.格挡率) > 0)) next.格挡率 = 5 + ((seed >> 7) % 16);
+        }
     }
     if (原类型 === '防具') {
         if (!读文本(next.装备位置)) next.装备位置 = 推断防具装备位置(名称, 品质);
@@ -255,7 +264,8 @@ export const 补全门派商品实体字段 = (good: any): Record<string, any> =
     if (原类型 === '消耗品') {
         // 使用效果交给 规范化消耗品使用效果 的名称/描述推断（它已按词根补全 气血/内力/饱腹 等），
         // 这里只在最终为空时兜一条基础效果，保证明细区「使用增益」至少一行。
-        const existing = 规范化消耗品使用效果({ ...next, 类型: '消耗品' });
+        // 注意：该函数按 名称 字段做词根推断，聚宝阁商品只有 物品名称，需同步传入。
+        const existing = 规范化消耗品使用效果({ ...next, 名称, 类型: '消耗品' });
         if (existing.length === 0) {
             next.使用效果 = [{ 目标属性: '当前精力', 数值: Math.max(10, Math.round(20 + qualityWeight * 10)), 依据: '商品缺少效果描述，按体力补给兜底。' }];
         }
