@@ -2007,7 +2007,21 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         seenIds.add(id);
         deduped.push(item);
     }
-    deduped = 合并同名可堆叠物品(deduped);
+    // 首次合并同样要保护装备栏引用：此时装备引用尚未解析、也没有保护集合传入，
+    // 若 装备.坐骑 引用 horse2 而同名 horse1/horse2 都未带 当前装备部位，
+    // 堆叠合并会把 horse2 并进 horse1，随后装备解析找不到 horse2、独立属性丢失。
+    // 按装备栏当前引用（ID 与名称）预先建保护集合传入。
+    const 首次合并装备引用集合 = new Set<any>();
+    for (const refValue of Object.values((role as any).装备 || {})) {
+        const ref = 规范化文本(refValue as any);
+        if (!ref || ref === '无') continue;
+        for (const item of deduped) {
+            if (规范化文本(item?.ID) === ref || 规范化文本(item?.名称) === ref) {
+                首次合并装备引用集合.add(item);
+            }
+        }
+    }
+    deduped = 合并同名可堆叠物品(deduped, 首次合并装备引用集合);
 
     const uniqueByName = new Map<string, any>();
     deduped = deduped.filter((item) => {
@@ -2250,12 +2264,33 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
             const bgNameSet = new Set(
                 即将发放背景物品.map((entry: any) => 规范化文本(entry?.名称)).filter(Boolean)
             );
-            const 吸收候选 = 被装备引用物品.filter((item: any) => (
-                bgNameSet.has(规范化文本(item?.名称))
-                && typeof item?.ID === 'string'
-                && !item.ID.startsWith('itm_equip_')
-                && !item.待补装备引用
-            ));
+            // 「唯一对应」守卫：同名已装备候选只有与 bg 条目一一对应时才允许吸收。
+            // 若两件同名已装备物品（如主/副武器都叫青锋剑）同时命中一个 bg 条目，
+            // 吸收会把两个槽位重定向到同一 ID 并把两件属性并进一条——绕过
+            // 「同一物品不能占两个槽位」保护且丢失第二件的独立数值。
+            // 此时保持现状（两件独立、槽位各自指向），归并函数的保护集合会挡住它们。
+            const 同名装备候选计数 = new Map<string, number>();
+            for (const item of 被装备引用物品) {
+                const nameKey = 规范化文本(item?.名称);
+                if (!nameKey || !bgNameSet.has(nameKey)) continue;
+                if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) continue;
+                if (item?.待补装备引用) continue;
+                同名装备候选计数.set(nameKey, (同名装备候选计数.get(nameKey) || 0) + 1);
+            }
+            const bg同名计数 = new Map<string, number>();
+            for (const entry of 即将发放背景物品) {
+                const nameKey = 规范化文本(entry?.名称);
+                if (!nameKey) continue;
+                bg同名计数.set(nameKey, (bg同名计数.get(nameKey) || 0) + 1);
+            }
+            const 吸收候选 = 被装备引用物品.filter((item: any) => {
+                const nameKey = 规范化文本(item?.名称);
+                if (!nameKey || !bgNameSet.has(nameKey)) return false;
+                if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) return false;
+                if (item?.待补装备引用) return false;
+                // 唯一对应：同名候选恰好 1 件、同名 bg 条目恰好 1 条。
+                return 同名装备候选计数.get(nameKey) === 1 && bg同名计数.get(nameKey) === 1;
+            });
             for (const absorbItem of 吸收候选) {
                 for (const slot of 装备槽位列表) {
                     if (规范化文本((role as any).装备?.[slot]) === 规范化文本(absorbItem.ID)
