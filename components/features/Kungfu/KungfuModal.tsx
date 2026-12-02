@@ -12,6 +12,7 @@ import {
     判定功法适用槽位,
     装配功法到槽位,
     卸下功法槽位,
+    一键最优装配功法,
     计算功法数值明细,
     计算角色战斗面板属性,
     获取功法数值悬浮说明,
@@ -103,8 +104,10 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
     const [actionFeedback, setActionFeedback] = useState<string>('');
     const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);
     const slots = useMemo(
-        () => 规范化功法装配(safeSkills, character?.功法装配),
-        [safeSkills, character?.功法装配]
+        () => 规范化功法装配(safeSkills, character?.功法装配, {
+            禁止自动补装: character?.功法装配手动管理 === true
+        }),
+        [safeSkills, character?.功法装配, character?.功法装配手动管理]
     );
     const totalPanel = useMemo(
         () => (character ? 计算角色战斗面板属性({ ...character, 功法列表: safeSkills, 功法装配: slots }) : null),
@@ -517,7 +520,7 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                                             const nextSlots = 卸下功法槽位(slots, currentSkill);
                                                                             const msg = `已从「${equippedSlot}」卸下「${currentSkill.名称}」。`;
                                                                             setActionFeedback(msg);
-                                                                            onUpdateCharacter({ ...character, 功法装配: nextSlots }, msg);
+                                                                            onUpdateCharacter({ ...character, 功法装配: nextSlots, 功法装配手动管理: true }, msg);
                                                                         }}
                                                                         className="rounded border border-amber-500/40 bg-amber-950/40 px-3 py-1 text-xs font-serif text-amber-200 hover:bg-amber-900/50"
                                                                     >
@@ -529,9 +532,9 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                                             key={slotName}
                                                                             type="button"
                                                                             onClick={() => {
-                                                                                const res = 装配功法到槽位(safeSkills, slots, currentSkill, slotName);
+                                                                                const res = 装配功法到槽位(safeSkills, slots, currentSkill, slotName, { 禁止自动补装: true });
                                                                                 setActionFeedback(res.message);
-                                                                                onUpdateCharacter({ ...character, 功法装配: res.slots }, res.message);
+                                                                                onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
                                                                             }}
                                                                             className="rounded border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-serif text-emerald-200 hover:bg-emerald-900/50"
                                                                         >
@@ -539,6 +542,17 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                                         </button>
                                                                     ))
                                                                 )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const res = 一键最优装配功法(safeSkills, slots);
+                                                                        setActionFeedback(res.message);
+                                                                        onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
+                                                                    }}
+                                                                    className="rounded border border-sky-500/40 bg-sky-950/40 px-3 py-1 text-xs font-serif text-sky-200 hover:bg-sky-900/50"
+                                                                >
+                                                                    一键最优装配
+                                                                </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {

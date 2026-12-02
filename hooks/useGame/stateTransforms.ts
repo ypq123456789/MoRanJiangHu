@@ -1056,7 +1056,7 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
     return item;
 };
 
-const 合并同名可堆叠物品 = (items: any[]): any[] => {
+const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<any>): any[] => {
     const merged: any[] = [];
     const stackableIndex = new Map<string, number>();
     const isSoftStackableSupply = (item: any): boolean => {
@@ -1069,21 +1069,102 @@ const 合并同名可堆叠物品 = (items: any[]): any[] => {
         ].map((value) => 规范化文本(value)).join(' ');
         return /净水片|净水|水片|饮水|水袋|水壶|瓶装水|绷带|纱布|敷料|止血|粗糙绷带|子弹|弹药|毫米|口径|弹匣|药片|药剂|抗生素|止痛|罐头|压缩饼干|电池|燃油|火柴|打火机|滤芯/.test(text);
     };
+    // 背景初始物品（残卷/储物袋/干粮等）物化时类型多为「杂物/杂项」且不带是否可堆叠，
+    // AI 开局又会照建档再写一份同名物品 → 背包出现两条同名词目（玩家反馈：2 残卷/2 储物袋/2 温热干粮）。
+    // 这类生活杂物同名合并是安全兜底：武器/防具/饰品/秘籍仍不合并，唯一剧情道具仍被排除。
+    const isMergeableMiscItem = (item: any): boolean => {
+        const type = 规范化文本(item?.类型);
+        return type === '杂物' || type === '杂项';
+    };
     const buildKey = (item: any): string => [
         规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase(),
         规范化文本(item?.类型),
         规范化文本(item?.品质),
         规范化文本(item?.旧寄售原物ID)
     ].join('|');
+    // 生成侧去重（根因修复）：出身背景的初始物品在物化链里已落成 bg_item_* 条目，
+    // AI 开局照建档再写一份同名条目时类型/品质经常不同（如 bg=杂物 vs AI=秘籍/储物袋），
+    // 走常规堆叠合并的 key 对不上 → 两条并存。这类「建档重复物化」在进入堆叠合并前先归并：
+    // 同名 + 其中一条带 bg_item_ 前缀 → 视为同一件，保留 bg 条目（ID 稳定、装备引用不悬空），
+    // 承接 AI 条目更丰富的类型/品质/描述，并累加堆叠数量。两条都带 bg 前缀或都不带时不受影响；
+    // 唯一剧情道具不参与（背景也会发任务道具，交由既有唯一道具去重链处理）。
+    const 取物品名键 = (item: any): string => 规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase();
+    const 是背景物化条目 = (item: any): boolean => typeof item?.ID === 'string' && item.ID.startsWith('bg_item_');
+    // 装备链条目（装备补建/承接/背景同件装备）由背景物化与装备引用修复链专门管理：
+    // 它们可能是装备栏引用的**唯一实体**（ID 被装备.主武器等槽位指向），归并会让引用悬空，
+    // 读档修复链随后会把堆叠数量塌回 1（openingEquipmentReferenceFallback 回归点）。
+    const 是装备链保护对象 = (item: any): boolean => (
+        (装备链保护集合?.has(item) === true)
+        || Boolean(item?.待补装备引用)
+        || Boolean(item?.当前装备部位)
+        || typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')
+    );
+    // bg 条目按名键登记一次（首个同名 bg 为准），后续同名 AI 条目在主循环里并入。
+    const bg同名索引 = new Map<string, number>();
+    items.forEach((item, index) => {
+        if (!item || !是背景物化条目(item)) return;
+        if (是装备链保护对象(item)) return;
+        const key = 取物品名键(item);
+        if (!key || 是否唯一剧情道具(item)) return;
+        if (!bg同名索引.has(key)) bg同名索引.set(key, index);
+    });
     items.forEach((item) => {
         if (!item) return;
-        const shouldTreatAsStackable = item.是否可堆叠 === true || isSoftStackableSupply(item) || 无限流支线剧情资源正则.test(规范化文本(item?.名称));
+        const nameKey = 取物品名键(item);
+        const isBgEntry = 是背景物化条目(item);
+        const bgOwnerIndex = !isBgEntry && nameKey ? bg同名索引.get(nameKey) : undefined;
+        if (typeof bgOwnerIndex === 'number' && !是装备链保护对象(item)) {
+            const bgItem = items[bgOwnerIndex];
+            if (是否唯一剧情道具(item)) {
+                merged.push(item);
+                return;
+            }
+            // AI 条目并入既有 bg 条目：类型/品质/描述取信息更全的一侧，数量累加。
+            if (规范化文本(item?.类型) && (!规范化文本(bgItem.类型) || bgItem.类型 === '杂物' || bgItem.类型 === '杂项')) {
+                bgItem.类型 = item.类型;
+            }
+            if (规范化文本(item?.品质) && (!规范化文本(bgItem.品质) || bgItem.品质 === '凡品')) {
+                bgItem.品质 = item.品质;
+            }
+            if (规范化文本(item?.描述) && (!规范化文本(bgItem.描述) || 规范化文本(item.描述).length > 规范化文本(bgItem.描述).length)) {
+                bgItem.描述 = item.描述;
+            }
+            // 装备战斗属性与使用效果同样择优承接：bg 归并不应把 AI 给出的武器数值/词条/使用效果吃掉。
+            const 保留更完整战斗字段 = (keys: string[]) => {
+                for (const key of keys) {
+                    const incoming = item?.[key];
+                    const current = bgItem?.[key];
+                    const incomingValid = Array.isArray(incoming) ? incoming.length > 0 : Number(incoming) > 0 || (typeof incoming === 'string' && 规范化文本(incoming).length > 0);
+                    const currentValid = Array.isArray(current) ? current.length > 0 : Number(current) > 0 || (typeof current === 'string' && 规范化文本(current).length > 0);
+                    if (incomingValid && !currentValid) bgItem[key] = incoming;
+                }
+            };
+            保留更完整战斗字段([
+                '最小攻击', '最大攻击', '攻速修正', '格挡率',
+                '物理防御', '内功防御', '当前耐久', '最大耐久',
+                '武器子类', '装备位置', '使用效果', '词条列表'
+            ]);
+            // 耐久特判：bg 物化硬编码 当前/最大耐久 1/1 是占位值而非「已有更完整数据」，
+            // 通用守卫会因此拒绝承接；AI 显式给出的更高耐久按最大值承接，
+            // 否则归并后的新储物袋永远 1/1 耐久。
+            if (Number(item?.当前耐久) > Number(bgItem?.当前耐久 || 0)) bgItem.当前耐久 = item.当前耐久;
+            if (Number(item?.最大耐久) > Number(bgItem?.最大耐久 || 0)) bgItem.最大耐久 = item.最大耐久;
+            bgItem.堆叠数量 = Math.max(1, 规范化整数(bgItem?.堆叠数量, 1)) + Math.max(1, 规范化整数(item?.堆叠数量, 1));
+            bgItem.是否可堆叠 = true;
+            bgItem.最大堆叠 = Math.max(规范化整数(bgItem?.最大堆叠, 0), 规范化整数(item?.最大堆叠, 0), bgItem.堆叠数量, 99);
+            return;
+        }
+        const shouldTreatAsStackable = item.是否可堆叠 === true
+            || isSoftStackableSupply(item)
+            || 无限流支线剧情资源正则.test(规范化文本(item?.名称))
+            || isMergeableMiscItem(item);
         if (shouldTreatAsStackable) {
             item.是否可堆叠 = true;
             item.最大堆叠 = Math.max(规范化整数(item?.最大堆叠, 0), 规范化整数(item?.堆叠数量, 1), 99);
         }
         const canStack = shouldTreatAsStackable
             && !是否唯一剧情道具(item)
+            && !是装备链保护对象(item)
             && !['武器', '防具', '饰品', '秘籍'].includes(规范化文本(item?.类型));
         if (!canStack) {
             merged.push(item);
@@ -1852,7 +1933,9 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         .filter(Boolean)
         .map((item: any, idx: number) => ({ ...item, 索引: idx }));
     (role as any).功法列表 = 标准化功法列表((role as any).功法列表);
-    (role as any).功法装配 = 规范化功法装配((role as any).功法列表, (role as any).功法装配);
+    (role as any).功法装配 = 规范化功法装配((role as any).功法列表, (role as any).功法装配, {
+        禁止自动补装: (role as any).功法装配手动管理 === true
+    });
     (role as any).技艺 = 标准化角色技艺((role as any).技艺);
 
     // 兜底：如果技艺全为"未入门/熟练度0"，根据角色信息自动给基础值
@@ -1924,7 +2007,25 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         seenIds.add(id);
         deduped.push(item);
     }
-    deduped = 合并同名可堆叠物品(deduped);
+    // 首次合并同样要保护装备栏引用：此时装备引用尚未解析、也没有保护集合传入，
+    // 若 装备.坐骑 引用 horse2 而同名 horse1/horse2 都未带 当前装备部位，
+    // 堆叠合并会把 horse2 并进 horse1，随后装备解析找不到 horse2、独立属性丢失。
+    // 按装备栏当前引用（ID 与名称）预先建保护集合传入。
+    const 首次合并装备引用集合 = new Set<any>();
+    for (const refValue of Object.values((role as any).装备 || {})) {
+        const ref = 规范化文本(refValue as any);
+        if (!ref || ref === '无') continue;
+        // 临时 ID 可能已通过 待补装备引用 迁移到正式物品（映射见上），先解析再匹配，
+        // 否则正式物品不在保护集合内，同名堆叠会把它并走导致迁移后引用悬空。
+        const 解析ID = 旧名称到物品ID.get(ref);
+        const 引用键 = new Set([ref, ...(解析ID ? [解析ID] : [])]);
+        for (const item of deduped) {
+            if (引用键.has(规范化文本(item?.ID)) || 规范化文本(item?.名称) === ref) {
+                首次合并装备引用集合.add(item);
+            }
+        }
+    }
+    deduped = 合并同名可堆叠物品(deduped, 首次合并装备引用集合);
 
     const uniqueByName = new Map<string, any>();
     deduped = deduped.filter((item) => {
@@ -2156,7 +2257,68 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
             const 剩余 = entry.堆叠数量 - 1;
             return 剩余 > 0 ? [{ ...entry, 数量: 剩余, 堆叠数量: 剩余 }] : [];
         });
-        role.物品列表 = 合并同名可堆叠物品([...待发背景物品, ...背景货币物品, ...被装备引用物品]);
+        const 装备链保护集合 = new Set(被装备引用物品);
+        // 自动装备最佳装备（上方 2108 附近）会把 AI 同名条目自动穿到腰部/坐骑等槽位，
+        // 使其进入被装备引用物品并被装备链保护集合挡住 bg 归并 → 背包出现 bg+AI 两条同名词目。
+        // 处理：AI 自带 ID 的同名词目（排除 itm_equip_ 前缀的装备补建/承接实体）若与即将发放的
+        // bg 条目同名，先把装备槽位重定向到 bg 条目 ID、解除其保护标记，再由下方归并吸收——
+        // 引用不悬空，背包只剩一条。
+        const 即将发放背景物品 = 待发背景物品 as any[];
+        if (Array.isArray(即将发放背景物品) && 即将发放背景物品.length > 0) {
+            const bgNameSet = new Set(
+                即将发放背景物品.map((entry: any) => 规范化文本(entry?.名称)).filter(Boolean)
+            );
+            // 「唯一对应」守卫：同名已装备候选只有与 bg 条目一一对应时才允许吸收。
+            // 若两件同名已装备物品（如主/副武器都叫青锋剑）同时命中一个 bg 条目，
+            // 吸收会把两个槽位重定向到同一 ID 并把两件属性并进一条——绕过
+            // 「同一物品不能占两个槽位」保护且丢失第二件的独立数值。
+            // 此时保持现状（两件独立、槽位各自指向），归并函数的保护集合会挡住它们。
+            // 判定键必须与归并函数一致（去空白 + 小写）：否则「青锋剑」与「青 锋 剑」
+            // 这种仅空白差异的同名对不会被计为冲突，两件都会被吸收进同一 bg 条目。
+            const 装备同名判定键 = (item: any): string => 规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase();
+            const 同名装备候选计数 = new Map<string, number>();
+            for (const item of 被装备引用物品) {
+                const nameKey = 规范化文本(item?.名称);
+                if (!nameKey || !bgNameSet.has(nameKey)) continue;
+                if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) continue;
+                if (item?.待补装备引用) continue;
+                const 判定键 = 装备同名判定键(item);
+                同名装备候选计数.set(判定键, (同名装备候选计数.get(判定键) || 0) + 1);
+            }
+            const bg同名计数 = new Map<string, number>();
+            for (const entry of 即将发放背景物品) {
+                const 判定键 = 装备同名判定键(entry);
+                if (!判定键) continue;
+                bg同名计数.set(判定键, (bg同名计数.get(判定键) || 0) + 1);
+            }
+            const 吸收候选 = 被装备引用物品.filter((item: any) => {
+                const nameKey = 规范化文本(item?.名称);
+                if (!nameKey || !bgNameSet.has(nameKey)) return false;
+                if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) return false;
+                if (item?.待补装备引用) return false;
+                // 唯一对应：同名候选恰好 1 件、同名 bg 条目恰好 1 条。
+                const 判定键 = 装备同名判定键(item);
+                return 同名装备候选计数.get(判定键) === 1 && bg同名计数.get(判定键) === 1;
+            });
+            for (const absorbItem of 吸收候选) {
+                for (const slot of 装备槽位列表) {
+                    if (规范化文本((role as any).装备?.[slot]) === 规范化文本(absorbItem.ID)
+                        || 规范化文本((role as any).装备?.[slot]) === 规范化文本(absorbItem.名称)) {
+                        const bgEntry = 即将发放背景物品.find((entry: any) => 规范化文本(entry?.名称) === 规范化文本(absorbItem.名称));
+                        if (bgEntry?.ID) (role as any).装备[slot] = bgEntry.ID;
+                    }
+                }
+                delete absorbItem.当前装备部位;
+                const refIndex = 被装备引用物品.indexOf(absorbItem);
+                if (refIndex >= 0) 被装备引用物品.splice(refIndex, 1);
+                装备链保护集合.delete(absorbItem);
+                // 吸收后清单里仍会带上它（deduped 引用），靠归并函数的 bg 索引吸收；
+                // 但 2238 的输入只含 待发背景物品/背景货币物品/被装备引用物品，
+                // 被 splice 掉的 AI 条目不会进入输入——改为直接并入待发背景物品，让归并承接其字段。
+                即将发放背景物品.push(absorbItem);
+            }
+        }
+        role.物品列表 = 合并同名可堆叠物品([...待发背景物品, ...背景货币物品, ...被装备引用物品], 装备链保护集合);
         (role as any).已补齐系统丹药预设 = true;
         本轮背景资产已落地 = true;
     } else {

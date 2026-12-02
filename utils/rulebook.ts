@@ -1,5 +1,5 @@
 import type { 战斗状态结构, 角色数据结构 } from '../types';
-import type { 游戏物品, 物品词条 } from '../models/item';
+import type { 游戏物品, 物品品质, 物品类型, 物品词条 } from '../models/item';
 import { 规范化消耗品使用效果 } from './itemEffects';
 import { 计算角色战斗面板属性, 计算装备攻防贡献 } from './cultivationSystem';
 
@@ -115,6 +115,171 @@ const 词条转条目 = (词条列表: unknown, context: string): 属性明细�
         })
         .filter(Boolean) as 属性明细条目[];
 };
+
+const 商品合法品质: readonly string[] = ['凡品', '良品', '上品', '极品', '绝世', '传说'];
+const 商品合法类型: readonly string[] = ['武器', '防具', '饰品', '任务道具', '消耗品', '材料', '秘籍', '法宝', '杂物', '杂项'];
+
+const 商品品质权重表: Record<string, number> = { 凡品: 1, 良品: 2, 上品: 3, 极品: 4, 绝世: 5, 传说: 5 };
+// 类型基础权重：决定攻击/耐久等数值的档位基准（与品质权重相乘得出最终档位）。
+const 商品类型权重表: Record<string, number> = { 武器: 22, 防具: 16, 饰品: 14, 消耗品: 30, 材料: 35, 秘籍: 24, 法宝: 18, 任务道具: 30, 杂物: 40, 杂项: 40 };
+const 商品防御权重表: Record<string, number> = { 头部: 5, 胸部: 14, 腿部: 8, 手部: 5, 足部: 6 };
+
+const 规范化商品品质 = (value: unknown, fallback: 物品品质): 物品品质 => (
+    typeof value === 'string' && 商品合法品质.includes(value.trim()) ? (value.trim() as 物品品质) : fallback
+);
+
+const 规范化商品类型 = (value: unknown, fallback: 物品类型): 物品类型 => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text && 商品合法类型.includes(text)) return text as 物品类型;
+    if (!text) return fallback;
+    // 聚宝阁商品常用「丹药/武学/医疗补给/工具」等题材化类型，按词根映射回标准物品类型。
+    if (/丹|丸|散|膏|药剂|喷雾|稳定剂|药|急救|疗伤|绷带/.test(text)) return '消耗品';
+    if (/武学|功法|心法|剑法|刀法|拳谱|手札|秘术|残卷/.test(text)) return '秘籍';
+    if (/武器|剑|刀|枪|棍|弓|弩|暗器|匕首/.test(text)) return '武器';
+    if (/防具|护甲|护腕|护腿|头盔|背心|软甲|护具/.test(text)) return '防具';
+    if (/饰品|玉佩|戒指|手镯|项链|护符|挂坠/.test(text)) return '饰品';
+    return fallback;
+};
+
+const 商品哈希 = (text: string): number => {
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+};
+
+const 推断防具装备位置 = (name: string, fallback: 物品品质): string => {
+    void fallback;
+    if (/盔|冠|帽|巾|簪|发/.test(name)) return '头部';
+    if (/腕|手|手套|护臂|爪|指虎/.test(name)) return '手部';
+    if (/腿|裤|护膝|胫/.test(name)) return '腿部';
+    if (/靴|鞋|足|履/.test(name)) return '足部';
+    return '胸部';
+};
+
+const 构建商品词条 = (itemType: 物品类型, seed: number, qualityWeight: number): 物品词条[] => {
+    // 词条概率：凡品/良品不出词条，上品起按品质递增加大出现率，最多 2 条。
+    if (qualityWeight < 3) return [];
+    const roll = seed % 100;
+    const chance = qualityWeight >= 5 ? 90 : qualityWeight === 4 ? 65 : 35;
+    if (roll >= chance) return [];
+    const pools: Record<string, Array<{ 名称: string; 属性: string; 基准: number }>> = {
+        武器: [
+            { 名称: '锋锐', 属性: '物理攻击', 基准: 6 },
+            { 名称: '破甲', 属性: '破甲', 基准: 5 },
+            { 名称: '迅捷', 属性: '身法', 基准: 4 },
+        ],
+        防具: [
+            { 名称: '坚固', 属性: '防御', 基准: 5 },
+            { 名称: '御气', 属性: '内功防御', 基准: 4 },
+            { 名称: '轻身', 属性: '身法', 基准: 3 },
+        ],
+        饰品: [
+            { 名称: '聚灵', 属性: '内力上限', 基准: 15 },
+            { 名称: '醒神', 属性: '悟性', 基准: 3 },
+            { 名称: '护心', 属性: '防御', 基准: 3 },
+        ],
+    };
+    const pool = pools[itemType] || [];
+    if (pool.length === 0) return [];
+    const first = pool[seed % pool.length];
+    const entries: 物品词条[] = [{
+        名称: first.名称,
+        属性: first.属性,
+        数值: Math.max(1, Math.round(first.基准 * (1 + qualityWeight * 0.25))),
+        类型: '固定值',
+    }];
+    if (qualityWeight >= 4 && seed % 100 < 30) {
+        const second = pool[(seed >> 3) % pool.length];
+        if (second && second.属性 !== first.属性) {
+            entries.push({
+                名称: second.名称,
+                属性: second.属性,
+                数值: Math.max(1, Math.round(second.基准 * (1 + qualityWeight * 0.2))),
+                类型: '固定值',
+            });
+        }
+    }
+    return entries;
+};
+
+/**
+ * 把聚宝阁商品条目补全成接近完整物品实体的形态，供属性明细区渲染与兑换落袋透传。
+ * 确定性：同名商品 + 同品质 + 同价格每次得到同一组数值（哈希驱动），读档不抖动。
+ * 只补缺失字段；AI 或默认列表已给出的字段原样保留。
+ */
+export const 补全门派商品实体字段 = (good: any): Record<string, any> => {
+    if (!good || typeof good !== 'object') return good;
+    const 名称 = typeof good.物品名称 === 'string' ? good.物品名称.trim() : '';
+    if (!名称) return good;
+    const seed = 商品哈希(`${名称}|${读文本(good.品质)}|${读数(good.兑换价格)}`);
+    const 原类型 = 规范化商品类型(good.类型, '杂物');
+    const 品质 = 规范化商品品质(good.品质, 商品合法品质[seed % 商品合法品质.length] as 物品品质);
+    const qualityWeight = 商品品质权重表[品质] || 1;
+    const typeWeight = 商品类型权重表[原类型] || 20;
+    const price = Math.max(1, 读数(good.兑换价格, 30));
+    const next: Record<string, any> = { ...good };
+
+    // 基础字段：类型/品质/描述/重量/价值/耐久/堆叠
+    next.类型 = 原类型;
+    next.品质 = 品质;
+    if (!读文本(next.描述)) {
+        next.描述 = `${名称}，${品质}成色的${原类型 === '消耗品' ? '消耗品，可在关键时刻派上用场' : 原类型 === '武器' ? '武器，出手时颇有分量' : 原类型 === '防具' ? '防具，护身有所依仗' : '实用物件'}。`;
+    }
+    const defaultWeight: Record<string, number> = { 武器: 2.5, 防具: 4, 饰品: 0.3, 秘籍: 0.8, 消耗品: 0.1, 材料: 1.5, 法宝: 3, 任务道具: 0.5, 杂物: 1, 杂项: 1 };
+    if (!(读数(next.重量) > 0)) next.重量 = defaultWeight[原类型] ?? 1;
+    if (!(读数(next.价值) > 0)) next.价值 = Math.max(10, Math.round(price * 3.5));
+    if (!(读数(next.最大耐久) > 0)) {
+        const durability = Math.round(60 + qualityWeight * 15 + (seed % 20));
+        next.最大耐久 = 原类型 === '消耗品' || 原类型 === '材料' ? 0 : durability;
+        next.当前耐久 = next.最大耐久;
+    }
+    if (!(读数(next.当前耐久) > 0) && 读数(next.最大耐久) > 0) next.当前耐久 = next.最大耐久;
+    if (typeof next.是否可堆叠 !== 'boolean') next.是否可堆叠 = 原类型 === '消耗品' || 原类型 === '材料';
+
+    // 类型专属数值
+    if (原类型 === '武器') {
+        // 攻击区间按最小/最大分别检查：AI 给了最小攻击但漏最大攻击时仍需补齐上限。
+        if (!(读数(next.最小攻击) > 0) || !(读数(next.最大攻击) > 0)) {
+            const 攻击权重 = typeWeight * Math.max(1, qualityWeight);
+            const hasMin = 读数(next.最小攻击) > 0;
+            const hasMax = 读数(next.最大攻击) > 0;
+            const minAttack = hasMin ? 读数(next.最小攻击) : Math.max(2, Math.round(攻击权重 * 0.7 + (seed % 5)));
+            const maxAttack = hasMax ? 读数(next.最大攻击) : minAttack + Math.max(2, Math.round(攻击权重 * 0.6));
+            next.武器子类 = 读文本(next.武器子类) || (/剑/.test(名称) ? '剑' : /刀/.test(名称) ? '刀' : /枪|矛/.test(名称) ? '枪' : /棍|杖/.test(名称) ? '棍' : /暗器|飞刀|袖箭|匕首|镖/.test(名称) ? '暗器' : '剑');
+            next.最小攻击 = Math.min(minAttack, maxAttack);
+            next.最大攻击 = Math.max(minAttack, maxAttack);
+            if (!(读数(next.攻速修正) > 0)) next.攻速修正 = Number((0.9 + ((seed >> 5) % 5) * 0.05).toFixed(2));
+            if (!(读数(next.格挡率) > 0)) next.格挡率 = 5 + ((seed >> 7) % 16);
+        }
+    }
+    if (原类型 === '防具') {
+        if (!读文本(next.装备位置)) next.装备位置 = 推断防具装备位置(名称, 品质);
+        const 防御权重 = 商品防御权重表[next.装备位置] || 8;
+        if (!(读数(next.物理防御) > 0)) next.物理防御 = Math.max(1, Math.round(防御权重 * (0.6 + qualityWeight * 0.22) + (seed % 4)));
+        if (!(读数(next.内功防御) > 0)) next.内功防御 = Math.max(0, Math.round(next.物理防御 * (0.3 + ((seed >> 4) % 4) * 0.1)));
+    }
+    if (原类型 === '消耗品') {
+        // 使用效果交给 规范化消耗品使用效果 的名称/描述推断（它已按词根补全 气血/内力/饱腹 等），
+        // 这里只在最终为空时兜一条基础效果，保证明细区「使用增益」至少一行。
+        // 注意：该函数按 名称 字段做词根推断，聚宝阁商品只有 物品名称，需同步传入。
+        const existing = 规范化消耗品使用效果({ ...next, 名称, 类型: '消耗品' });
+        if (existing.length === 0) {
+            next.使用效果 = [{ 目标属性: '当前精力', 数值: Math.max(10, Math.round(20 + qualityWeight * 10)), 依据: '商品缺少效果描述，按体力补给兜底。' }];
+        }
+        if (!(读数(next.毒性) > 0)) next.毒性 = 0;
+    }
+
+    // 词条（上品起概率出现）
+    if (!Array.isArray(next.词条列表) || next.词条列表.length === 0) {
+        next.词条列表 = 构建商品词条(原类型, seed, qualityWeight);
+    }
+    return next;
+};
+
+
 
 const 是否对敌效果 = (effect: any): boolean => {
     const target = 读文本(effect?.目标属性);

@@ -8,11 +8,12 @@ import {
 } from '../../models/directorBible';
 import { 构建即时记忆条目, 构建短期记忆条目, 写入四段记忆, 规范化记忆配置 } from '../../hooks/useGame/memoryUtils';
 import { 推断物品默认类型与描述, 规范化环境信息, 规范化社交列表 } from '../../hooks/useGame/stateTransforms';
+import { 规范化女主剧情规划状态, 创建空女主剧情规划 } from '../../hooks/useGame/storyState';
 import { 构建环境位置路径, 同步在场NPC当前位置, 判断NPC本回合是否在场 } from '../../hooks/useGame/responseCommandProcessor';
-import { 标准时间串转结构化, 环境时间转标准串, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
+import { normalizeCanonicalGameTime, 标准时间串转结构化, 环境时间转标准串, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
 import { 规范化文本补全消息链, 请求模型文本, type 通用消息 } from '../../services/ai/chatCompletionClient';
 import { 提取首个标签内容 } from '../../services/ai/storyResponseParser';
-import type { GameResponse, OpeningConfig, 世界进行中事件结构 } from '../../types';
+import type { GameResponse, OpeningConfig, 世界进行中事件结构, 世界待执行事件结构 } from '../../types';
 import type { 当前可用接口结构 } from '../../utils/apiConfig';
 import { 变更角色货币BaseAmount } from '../../utils/currencyDisplay';
 import { 推断单位仙侠 } from '../../utils/realmDisplay';
@@ -30,6 +31,10 @@ export interface DirectorPostTurnResult {
     fermentedForeshadows: string[];
     paidOffForeshadows: string[];
     offscreenSpillovers: string[];
+    /** 导演本回合一手签发的新世界事件数（进行中+待执行），供 UI 汇报。 */
+    directorWorldEventCount: number;
+    /** 导演本回合是否刷新了女主剧情规划。 */
+    heroinePlanUpdated: boolean;
     replanned: boolean;
     replanReason?: string;
     directorMs: number;
@@ -76,6 +81,26 @@ const 构建导演后处理提示词 = (params: {
     const bible = state.directorBible;
     const activeAct = bible.宏观分幕大纲.find((a) => a.幕次 === bible.当前幕次) || bible.宏观分幕大纲[0];
 
+    // 女主规划快照：导演必须看到已有条目才能维护全量状态，
+    // 否则全量替换语义会把未提及的旧条目（如甲女主的有效邀约）静默丢掉。
+    const heroinePlanSnapshot = state.女主剧情规划;
+    const heroinePlanLines: string[] = [];
+    if (heroinePlanSnapshot && (
+        (Array.isArray(heroinePlanSnapshot.阶段推进) && heroinePlanSnapshot.阶段推进.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主条目) && heroinePlanSnapshot.女主条目.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主互动事件) && heroinePlanSnapshot.女主互动事件.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主镜头规划) && heroinePlanSnapshot.女主镜头规划.length > 0)
+    )) {
+        heroinePlanLines.push(`- 女主剧情规划快照（女主规划更新必须在此基础之上维护，未变化的部分原样保留）：${JSON.stringify({
+            阶段推进: heroinePlanSnapshot.阶段推进 || [],
+            女主条目: heroinePlanSnapshot.女主条目 || [],
+            女主互动事件: heroinePlanSnapshot.女主互动事件 || [],
+            女主镜头规划: heroinePlanSnapshot.女主镜头规划 || []
+        })}`);
+    } else {
+        heroinePlanLines.push('- 女主剧情规划快照：当前为空（未开启女主规划或尚无剧情线时，女主规划更新返回空对象）');
+    }
+
     const compactCast = bible.核心卡司
         .filter((c) => c.姓名 !== state.角色?.姓名)
         .map((c) => ({
@@ -115,7 +140,8 @@ const 构建导演后处理提示词 = (params: {
         `- 势力暗账摘要：${JSON.stringify(bible.势力暗账.map((f) => ({ id: f.id, 名称: f.名称, 领袖: f.领袖, 裂痕: f.内部裂痕, 暗中图谋: f.真实诉求与暗中图谋 })))}`,
         `- 核心卡司与幕后日程：${JSON.stringify(compactCast)}`,
         `- 伏笔台账：${JSON.stringify(compactForeshadows)}`,
-        `- 近期因果轨迹：${JSON.stringify(bible.动态轨迹记录.slice(-5))}`,
+        '- 近期因果轨迹：' + JSON.stringify(bible.动态轨迹记录.slice(-5)),
+        ...heroinePlanLines,
         '',
         '【本回合实际发生内容】',
         `- 玩家输入：${playerInput || '(开局初始化)'}`,
@@ -129,6 +155,7 @@ const 构建导演后处理提示词 = (params: {
         '3. **核心卡司幕后日程推演（尤其第 2~4 层远端棋手！）**：每回合至少推进 2~3 名**尚未到场**的核心卡司（尤其是 L3~L4 远端掌权派/幕后棋手，确保全盘皆活），将他们的 `行动倒计时回合` 推进 `-1` 并填写 `新目标`/`新推进步骤`。**凡倒计时降为 0 的日程，必须产出 1 条具体可感知的【外溢波及】（追查收网/火并余波/密使抵近/坊市动荡）**；若角色已经到场，请在 `新目标`/`新推进步骤` 中把其日程改写为符合当前场面的新诉求，不要一直卡在过时旧日程上！',
         '4. **积极触发动态重规划（Dynamic Re-planning）**：只要玩家本回合采取了改变预设战术或局面前提的行动（例如：原本定调“潜入救人”，玩家却反客为主持信当面喝退/敲诈强敌、或提前识破埋伏、或抢先改换阵营、或当前据点围困已打破需要转场进入黑市/下一区域），**必须将 `动态重规划.需要重规划` 设为 `true`**，写清 `重规划原因` 并立刻更新 `修订当前幕核心矛盾` 与 `修订当前幕破局路径`；若第 1 幕的初始局部危局已解决或转折到位，请将 `推进到幕次` 推进到 `2`！',
         '5. **签发下回合导演简报 (`下回合导演简报`)**：为主剧情渲染层指定下一回合精准的舞台焦点、必守悬念、下一枚应顺手埋设或发酵的 `伏笔ID` 及其**只演表象不剧透真相的演出方式**，以及在场人物此时真实的心思与绝不能说漏嘴的保密底线。',
+        '6. **维护天下大势与女主规划**：当本回合正文或幕后日程推演出**新的远方局势变动**（势力博弈外溢、恩怨发酵、传闻扩散等），写入 `新世界事件`（已爆发的填「进行中」、尚未爆发的填「待执行」+预计时间；无新事件则返回空数组，严禁编造）。同时检查 `女主规划更新`：对照上方的「女主剧情规划快照」，把四个数组（阶段推进/女主条目/女主互动事件/女主镜头规划）的**全量最新状态**整体输出——快照里仍然有效的条目必须原样保留在输出中（可按正文更新其状态），只有确实结束/失效的条目才允许去掉；要清空某个数组就输出空数组 []。没有女主剧情线或未开启女主规划时返回空对象，严禁虚构与正文无关的女主事件。',
         '',
         '可选「交易资产初见」：仅当正文明确盘点该人物自己的全部现款或展示真实随身物品，才提供 { "依据": "逐字引用正文", "余额Base": 整数, "背包": [{"名称":"正文中的物品","数量":1}] }。余额以' + params.tradeUnit + '计。未提及余额就省略，不能把某件商品的价格、要价、预算或付掉的一笔钱当余额；不能按身份或境界编造资产。已经在情境交易面板成交的货币、物件和好感不可再次结算。',
         '请只输出 `<thinking>`（可选）与一个合法 `<导演更新JSON>...</导演更新JSON>`（严禁输出额外闲聊）：',
@@ -149,6 +176,15 @@ const 构建导演后处理提示词 = (params: {
         '  "幕后人物推进": [',
         '    { "id": "CAST-002", "行动倒计时变化": -1, "新目标": "可选：若角色已转换阶段或到场则更新其新目标，否则留空", "新推进步骤": "...", "触发外溢波及": "仅当倒计时归零或触发阈值时填一条真实可感知的波及结果，否则留空字符串" }',
         '  ],',
+        '  "新世界事件": [',
+        '    { "事件名": "...", "类型": "势力博弈|恩怨纠葛|资源争夺|秘闻传闻|天象异变", "事件说明": "...", "发生时机": "进行中（已经开始影响局势）或 待执行（尚未爆发，含预计执行时间如 3:01:02:18:30）", "当前进展或执行后影响": "...", "关联人物": ["..."], "关联势力": ["..."], "关联地点": ["..."], "主角参与度": 0.3 }',
+        '  ],',
+        '  "女主规划更新": {',
+        '    "阶段推进": [{ "阶段名": "...", "阶段目标": ["..."], "主推女主": ["..."], "次推女主": ["..."], "禁止越级对象": ["..."], "关联剧情任务": ["..."], "阶段完成判定": ["..."], "切换条件": ["..."] }],',
+        '    "女主条目": [{ "女主姓名": "...", "类型": "青梅|红颜|知己|敌意|未知", "当前关系状态": "...", "当前阶段": "...", "已成立事实": ["..."], "阶段目标": ["..."], "推进方式": ["..."], "阻断因素": ["..."], "允许突破条件": ["..."], "失败后回退": ["..."] }],',
+        '    "女主互动事件": [{ "女主姓名": "...", "事件名": "...", "事件说明": "...", "计划触发时间": "如 3:01:02:18:30", "最早触发时间": "", "最晚触发时间": "", "前置条件": ["..."], "触发条件": ["..."], "阻断条件": ["..."], "成功结果": ["..."], "失败结果": ["..."], "关联剧情任务": ["..."], "当前状态": "待触发|进行中|已完成|已过期" }],',
+        '    "女主镜头规划": [{ "女主姓名": "...", "镜头标题": "...", "镜头内容": "...", "触发时间": "...", "触发条件": ["..."], "关联事件": ["..."], "关联剧情任务": ["..."], "沉淀内容": ["..."], "当前状态": "..." }]',
+        '  },',
         '  "动态重规划": {',
         '    "需要重规划": false,',
         '    "重规划原因": "",',
@@ -540,6 +576,216 @@ export const 执行导演后处理V2 = async (params: {
     nextWorld.进行中事件 = newOngoingEvents.slice(-8);
     nextWorld.拍卖行待投放物品 = [];
 
+    // 5.5 Director-authored world events & heroine plan (2.0 取代旧队列 world/planning 阶段的产出职责)
+    // 待执行事件到期规则（确定性迁移，不依赖模型自觉）：
+    // 计划/最早执行时间已到达的旧待执行事件，在导演回合直接升级为「进行中」（正在发酵），
+    // 并挂到 `分析世界到期触发` 可见的预计结束时间上——它后续要么被正文结算，
+    // 要么按进行中事件的到期规则进入【到期触发摘要】交给导演/世界演变处理，
+    // 不再无限期停留在待执行队列里、也不会被 slice(-10) 裁剪前悄然丢弃。
+    const pendingEventPool: 世界待执行事件结构[] = [];
+    let directorAddedEventCount = 0;
+    {
+        // 与 worldEvolutionUtils 的 任意时间转排序值 同口径：规范化后折算成可比较分钟数
+        const 时间排序值 = (raw: unknown): number | null => {
+            const canonical = typeof raw === 'string' ? normalizeCanonicalGameTime(raw.trim()) : null;
+            if (!canonical) return null;
+            const m = canonical.match(/^(\d{1,6}):(\d{2}):(\d{2}):(\d{2}):(\d{2})$/);
+            if (!m) return null;
+            return ((((Number(m[1]) * 12) + Number(m[2])) * 31 + Number(m[3])) * 24 + Number(m[4])) * 60 + Number(m[5]);
+        };
+        const nowSort = 时间排序值(nextCanon);
+        const 迁移到期事件 = (evt: any): 'keep' | 'promote' | 'expire' => {
+            if (!evt || typeof evt !== 'object') return 'keep';
+            const candidates = [evt?.计划执行时间, evt?.最早执行时间].map((t) => 时间排序值(t)).filter((v) => v !== null);
+            if (candidates.length === 0) return 'keep';
+            const dueSort = Math.min(...candidates);
+            if (nowSort === null || dueSort === null) return 'keep';
+            // 未到期 → 留在待执行队列；已到期 → 升级为进行中；超过最晚执行时间太久（>2 天）→ 直接过期结算
+            const lateSort = 时间排序值(evt?.最晚执行时间);
+            if (lateSort !== null && nowSort > lateSort + 2880) return 'expire';
+            return nowSort >= dueSort ? 'promote' : 'keep';
+        };
+        const oldPending = Array.isArray(nextWorld.待执行事件) ? [...nextWorld.待执行事件] : [];
+        for (const evt of oldPending) {
+            const verdict = 迁移到期事件(evt);
+            if (verdict === 'keep') {
+                pendingEventPool.push(evt);
+                continue;
+            }
+            directorAddedEventCount += 1;
+            if (verdict === 'expire') {
+                nextWorldEvents.push(`[${nextCanon}] 待执行事件「${typeof evt?.事件名 === 'string' ? evt.事件名 : '未知'}」超过最晚执行时间，已失效。`);
+                continue;
+            }
+            // promote：确定性升级为进行中事件，预计结束时间从到期时间再推 12h，保证到期摘要能看到它
+            const desc = typeof evt?.事件说明 === 'string' && evt.事件说明.trim() ? evt.事件说明.trim() : '事件开始执行';
+            const dueCanon = (typeof evt?.计划执行时间 === 'string' && normalizeCanonicalGameTime(evt.计划执行时间)) || nextCanon;
+            newOngoingEvents.push({
+                事件名: typeof evt?.事件名 === 'string' ? evt.事件名 : '未命名事件',
+                类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
+                事件说明: desc,
+                开始时间: dueCanon,
+                预计结束时间: 推进标准时间分钟(dueCanon, 720),
+                当前进展: desc,
+                已产生影响: Array.isArray(evt?.执行后影响) ? evt.执行后影响.slice(0, 1) : [],
+                关联人物: Array.isArray(evt?.关联人物) ? evt.关联人物 : [],
+                关联势力: Array.isArray(evt?.关联势力) ? evt.关联势力 : [],
+                关联地点: Array.isArray(evt?.关联地点) ? evt.关联地点 : [],
+                关联分解组: [],
+                关联分歧线: [],
+                主角参与度: Number.isFinite(Number(evt?.主角参与度)) ? Math.max(0, Math.min(1, Number(evt?.主角参与度))) : 0.3,
+                当前状态: '正在发酵'
+            } as 世界进行中事件结构);
+        }
+    }
+    if (Array.isArray(parsed.新世界事件)) {
+        for (const evt of parsed.新世界事件.slice(0, 3)) {
+            const name = typeof evt?.事件名 === 'string' ? evt.事件名.trim() : '';
+            const desc = typeof evt?.事件说明 === 'string' ? evt.事件说明.trim() : '';
+            if (!name || !desc) continue;
+            const isOngoing = String(evt?.发生时机 || '').includes('进行中');
+            const toArr = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()) : [];
+            const participation = Number(evt?.主角参与度);
+            const safeParticipation = Number.isFinite(participation) ? Math.max(0, Math.min(1, participation)) : 0.3;
+            if (isOngoing) {
+                newOngoingEvents.push({
+                    事件名: name,
+                    类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
+                    事件说明: desc,
+                    开始时间: nextCanon,
+                    预计结束时间: 推进标准时间分钟(nextCanon, 720),
+                    当前进展: typeof evt?.当前进展或执行后影响 === 'string' && evt.当前进展或执行后影响.trim()
+                        ? evt.当前进展或执行后影响.trim()
+                        : desc,
+                    已产生影响: toArr(evt?.当前进展或执行后影响).slice(0, 1),
+                    关联人物: toArr(evt?.关联人物),
+                    关联势力: toArr(evt?.关联势力),
+                    关联地点: toArr(evt?.关联地点),
+                    关联分解组: [],
+                    关联分歧线: [],
+                    主角参与度: safeParticipation,
+                    当前状态: '正在发酵'
+                } as 世界进行中事件结构);
+            } else {
+                const rawPlanned = typeof evt?.当前进展或执行后影响 === 'string' ? evt.当前进展或执行后影响.trim() : '';
+                // 导演可能在「发生时机」里给出预计执行时间（如 "待执行（3:01:02:18:30）"），
+                // 必须提取并采纳为计划/最早执行时间，而不是一律回落到当前时间。
+                const rawTiming = typeof evt?.发生时机 === 'string' ? evt.发生时机 : '';
+                const plannedTimeMatch = rawTiming.match(/(\d{1,6}:\d{1,2}:\d{1,2}:\d{1,2}:\d{1,2})/);
+                const plannedCanon = plannedTimeMatch ? normalizeCanonicalGameTime(plannedTimeMatch[1]) : null;
+                const plannedStructured = plannedCanon ? 标准时间串转结构化(plannedCanon) : null;
+                // 按年/月/日/时/分逐字段比较，不用字符串比较——年份不补零时
+                // "10:01..." < "9:12..." 会被误判成过去时间（跨年位数变化时双向都可能误判）。
+                const nextStructured = 标准时间串转结构化(nextCanon);
+                const 判断预计时间在未来 = (plannedStructured && nextStructured)
+                    ? (
+                        plannedStructured.年 !== nextStructured.年 ? plannedStructured.年 > nextStructured.年
+                            : plannedStructured.月 !== nextStructured.月 ? plannedStructured.月 > nextStructured.月
+                                : plannedStructured.日 !== nextStructured.日 ? plannedStructured.日 > nextStructured.日
+                                    : plannedStructured.时 !== nextStructured.时 ? plannedStructured.时 > nextStructured.时
+                                        : plannedStructured.分 > nextStructured.分
+                    )
+                    : false;
+                const basePendingTime = 判断预计时间在未来 ? plannedCanon! : nextCanon;
+                pendingEventPool.push({
+                    事件名: name,
+                    类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
+                    事件说明: desc,
+                    计划执行时间: basePendingTime,
+                    最早执行时间: basePendingTime,
+                    最晚执行时间: 推进标准时间分钟(basePendingTime, 1440),
+                    前置条件: [],
+                    触发条件: rawPlanned ? [rawPlanned] : [],
+                    阻断条件: [],
+                    执行后影响: rawPlanned ? [rawPlanned] : [],
+                    错过后影响: [],
+                    关联人物: toArr(evt?.关联人物),
+                    关联势力: toArr(evt?.关联势力),
+                    关联地点: toArr(evt?.关联地点),
+                    关联分解组: [],
+                    关联分歧线: [],
+                    当前状态: '待执行',
+                    主角参与度: safeParticipation
+                } as 世界待执行事件结构);
+            }
+            directorAddedEventCount += 1;
+        }
+    }
+    // 旧待执行事件的到期迁移/过期也可能改写两个队列（即使导演本回合没产出新事件），
+    // 因此 slice 收口必须无条件执行，不能只在 directorAddedEventCount > 0 时写回。
+    nextWorld.进行中事件 = newOngoingEvents.slice(-8);
+    nextWorld.待执行事件 = pendingEventPool.slice(-10);
+
+    // 5.6 Heroine plan full-state refresh (导演统一产出，替代旧队列规划分析的女主命令)
+    // 合并语义（与提示词第 6 职责对齐）：键存在即全量采纳——显式空数组 [] 表示导演确认清空；
+    // 键缺失（undefined）才保留快照旧值，防止模型偷懒漏写导致旧条目静默丢失。
+    // 非空数组按身份键做条目级合并：导演输出的条目覆盖快照同名条目（后写覆盖先写），
+    // 快照中导演本回合未提及的条目原样补回，兜底「模型漏写」造成的静默丢失。
+    let nextHeroinePlan = state.女主剧情规划;
+    let heroinePlanApplied = false;
+    const heroinePatch = parsed.女主规划更新;
+    if (heroinePatch && typeof heroinePatch === 'object' && !Array.isArray(heroinePatch)) {
+        const base = nextHeroinePlan || 创建空女主剧情规划();
+        const 取数组或空 = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
+        const 取条目文本 = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+        const 身份键 = (v: unknown): string => 取条目文本(v).toLowerCase();
+        // 条目级合并：导演条目优先（后写覆盖先写），快照未被导演提及的条目按身份键补回
+        const 条目级合并 = (dirArr: unknown[], baseArr: unknown[], keyOf: (item: any) => string): unknown[] => {
+            const 导演键集合 = new Set(
+                dirArr.map((item: any) => keyOf(item)).filter((k) => k)
+            );
+            const baseRest = baseArr.filter((item: any) => {
+                const k = keyOf(item);
+                return k && !导演键集合.has(k);
+            });
+            return [...baseRest, ...dirArr];
+        };
+        const 阶段推进数组 = 取数组或空(heroinePatch.阶段推进);
+        const 女主条目数组 = 取数组或空(heroinePatch.女主条目);
+        const 女主互动事件数组 = 取数组或空(heroinePatch.女主互动事件);
+        const 女主镜头规划数组 = 取数组或空(heroinePatch.女主镜头规划);
+        const 阶段推进合并 = 阶段推进数组 === undefined
+            ? base.阶段推进
+            : (阶段推进数组.length > 0
+                ? 条目级合并(阶段推进数组, base.阶段推进, (item: any) => 身份键(item?.阶段名))
+                : []);
+        const 女主条目合并 = 女主条目数组 === undefined
+            ? base.女主条目
+            : (女主条目数组.length > 0
+                ? 条目级合并(女主条目数组, base.女主条目, (item: any) => 身份键(item?.女主姓名))
+                : []);
+        const 互动事件合并 = 女主互动事件数组 === undefined
+            ? base.女主互动事件
+            : (女主互动事件数组.length > 0
+                ? 条目级合并(
+                    女主互动事件数组,
+                    base.女主互动事件,
+                    (item: any) => `${身份键(item?.女主姓名)}|${身份键(item?.事件名)}`
+                )
+                : []);
+        const 镜头规划合并 = 女主镜头规划数组 === undefined
+            ? base.女主镜头规划
+            : (女主镜头规划数组.length > 0
+                ? 条目级合并(
+                    女主镜头规划数组,
+                    base.女主镜头规划,
+                    (item: any) => `${身份键(item?.女主姓名)}|${身份键(item?.镜头标题)}`
+                )
+                : []);
+        const merged = {
+            阶段推进: 阶段推进合并,
+            女主条目: 女主条目合并,
+            女主互动事件: 互动事件合并,
+            女主镜头规划: 镜头规划合并
+        };
+        const normalized = 规范化女主剧情规划状态(merged);
+        if (normalized && (normalized.阶段推进.length > 0 || normalized.女主条目.length > 0
+            || normalized.女主互动事件.length > 0 || normalized.女主镜头规划.length > 0)) {
+            nextHeroinePlan = normalized;
+            heroinePlanApplied = true;
+        }
+    }
+
     // 6. Dynamic Re-planning & Trajectory
     const replanPatch = parsed.动态重规划 || {};
     const replanned = replanPatch.需要重规划 === true;
@@ -603,7 +849,7 @@ export const 执行导演后处理V2 = async (params: {
         nextBible,
         state.剧情,
         state.剧情规划,
-        state.女主剧情规划,
+        nextHeroinePlan,
         nextWorld.进行中事件,
         [],
         nextCanon
@@ -659,6 +905,8 @@ export const 执行导演后处理V2 = async (params: {
         fermentedForeshadows,
         paidOffForeshadows,
         offscreenSpillovers,
+        directorWorldEventCount: directorAddedEventCount,
+        heroinePlanUpdated: heroinePlanApplied,
         replanned,
         replanReason: replanReason || undefined,
         directorMs: Date.now() - t0,
