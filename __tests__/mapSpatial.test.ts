@@ -419,6 +419,58 @@ describe('本批 bugfix 回归 - 地图 NPC 社交一致、建筑内部无道路
         expect(categories.has('门')).toBe(true);
     });
 
+    it('室内主体房间居中时其余房间避让，不与中心主体重叠', () => {
+        // 「客栈大堂」层 + 同名主体房间「大堂」+ 普通房间「侧厢」：
+        // 主体房间置于几何中心，侧厢的网格槽位落在中心区，必须被推开避让。
+        const world = 补齐世界地图空间字段({
+            地图层级: [{
+                ID: 'layer_hall',
+                名称: '客栈大堂',
+                层级: '子地点',
+                网格宽度: 24,
+                网格高度: 24,
+                锚点坐标: { x: 0, y: 0 }
+            }],
+            地图建筑: [{
+                ID: 'hall_main',
+                名称: '客栈大堂',
+                分类: '房间',
+                所在层级ID: 'layer_hall'
+            }, {
+                ID: 'hall_side',
+                名称: '客栈大堂侧厢',
+                分类: '房间',
+                所在层级ID: 'layer_hall'
+            }],
+            地图道路: [],
+            地图人物: []
+        } as any);
+
+        const main = world.地图建筑.find((item: any) => item.ID === 'hall_main');
+        const side = world.地图建筑.find((item: any) => item.ID === 'hall_side');
+        expect(main?.四角坐标?.length).toBe(4);
+        expect(side?.四角坐标?.length).toBe(4);
+        const rectBounds = (rect: Array<{ x: number; y: number }>) => ({
+            minX: Math.min(...rect.map((p) => p.x)),
+            maxX: Math.max(...rect.map((p) => p.x)),
+            minY: Math.min(...rect.map((p) => p.y)),
+            maxY: Math.max(...rect.map((p) => p.y))
+        });
+        const mainBounds = rectBounds(main!.四角坐标);
+        const sideBounds = rectBounds(side!.四角坐标);
+        // 主体房间应位于层级几何中心附近（中心点接近 12,12）
+        const mainCenterX = (mainBounds.minX + mainBounds.maxX) / 2;
+        const mainCenterY = (mainBounds.minY + mainBounds.maxY) / 2;
+        expect(Math.abs(mainCenterX - 12)).toBeLessThan(1.5);
+        expect(Math.abs(mainCenterY - 12)).toBeLessThan(1.5);
+        // 侧厢不得与主体房间重叠（允许贴边但不允许面积相交）
+        const overlaps = sideBounds.minX < mainBounds.maxX - 0.05
+            && sideBounds.maxX > mainBounds.minX + 0.05
+            && sideBounds.minY < mainBounds.maxY - 0.05
+            && sideBounds.maxY > mainBounds.minY + 0.05;
+        expect(overlaps).toBe(false);
+    });
+
     it('野外层级（郊外荒庙）只保留 1 条主路，聚落网格的"主街/横巷/纵巷"会被清掉', () => {
         const world = 补齐世界地图空间字段({
             地图层级: [{

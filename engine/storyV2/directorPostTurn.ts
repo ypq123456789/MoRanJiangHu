@@ -577,8 +577,67 @@ export const 执行导演后处理V2 = async (params: {
     nextWorld.拍卖行待投放物品 = [];
 
     // 5.5 Director-authored world events & heroine plan (2.0 取代旧队列 world/planning 阶段的产出职责)
-    const pendingEventPool: 世界待执行事件结构[] = Array.isArray(nextWorld.待执行事件) ? [...nextWorld.待执行事件] : [];
+    // 待执行事件到期规则（确定性迁移，不依赖模型自觉）：
+    // 计划/最早执行时间已到达的旧待执行事件，在导演回合直接升级为「进行中」（正在发酵），
+    // 并挂到 `分析世界到期触发` 可见的预计结束时间上——它后续要么被正文结算，
+    // 要么按进行中事件的到期规则进入【到期触发摘要】交给导演/世界演变处理，
+    // 不再无限期停留在待执行队列里、也不会被 slice(-10) 裁剪前悄然丢弃。
+    const pendingEventPool: 世界待执行事件结构[] = [];
     let directorAddedEventCount = 0;
+    {
+        // 与 worldEvolutionUtils 的 任意时间转排序值 同口径：规范化后折算成可比较分钟数
+        const 时间排序值 = (raw: unknown): number | null => {
+            const canonical = typeof raw === 'string' ? normalizeCanonicalGameTime(raw.trim()) : null;
+            if (!canonical) return null;
+            const m = canonical.match(/^(\d{1,6}):(\d{2}):(\d{2}):(\d{2}):(\d{2})$/);
+            if (!m) return null;
+            return ((((Number(m[1]) * 12) + Number(m[2])) * 31 + Number(m[3])) * 24 + Number(m[4])) * 60 + Number(m[5]);
+        };
+        const nowSort = 时间排序值(nextCanon);
+        const 迁移到期事件 = (evt: any): 'keep' | 'promote' | 'expire' => {
+            if (!evt || typeof evt !== 'object') return 'keep';
+            const candidates = [evt?.计划执行时间, evt?.最早执行时间].map((t) => 时间排序值(t)).filter((v) => v !== null);
+            if (candidates.length === 0) return 'keep';
+            const dueSort = Math.min(...candidates);
+            if (nowSort === null || dueSort === null) return 'keep';
+            // 未到期 → 留在待执行队列；已到期 → 升级为进行中；超过最晚执行时间太久（>2 天）→ 直接过期结算
+            const lateSort = 时间排序值(evt?.最晚执行时间);
+            if (lateSort !== null && nowSort > lateSort + 2880) return 'expire';
+            return nowSort >= dueSort ? 'promote' : 'keep';
+        };
+        const oldPending = Array.isArray(nextWorld.待执行事件) ? [...nextWorld.待执行事件] : [];
+        for (const evt of oldPending) {
+            const verdict = 迁移到期事件(evt);
+            if (verdict === 'keep') {
+                pendingEventPool.push(evt);
+                continue;
+            }
+            directorAddedEventCount += 1;
+            if (verdict === 'expire') {
+                nextWorldEvents.push(`[${nextCanon}] 待执行事件「${typeof evt?.事件名 === 'string' ? evt.事件名 : '未知'}」超过最晚执行时间，已失效。`);
+                continue;
+            }
+            // promote：确定性升级为进行中事件，预计结束时间从到期时间再推 12h，保证到期摘要能看到它
+            const desc = typeof evt?.事件说明 === 'string' && evt.事件说明.trim() ? evt.事件说明.trim() : '事件开始执行';
+            const dueCanon = (typeof evt?.计划执行时间 === 'string' && normalizeCanonicalGameTime(evt.计划执行时间)) || nextCanon;
+            newOngoingEvents.push({
+                事件名: typeof evt?.事件名 === 'string' ? evt.事件名 : '未命名事件',
+                类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
+                事件说明: desc,
+                开始时间: dueCanon,
+                预计结束时间: 推进标准时间分钟(dueCanon, 720),
+                当前进展: desc,
+                已产生影响: Array.isArray(evt?.执行后影响) ? evt.执行后影响.slice(0, 1) : [],
+                关联人物: Array.isArray(evt?.关联人物) ? evt.关联人物 : [],
+                关联势力: Array.isArray(evt?.关联势力) ? evt.关联势力 : [],
+                关联地点: Array.isArray(evt?.关联地点) ? evt.关联地点 : [],
+                关联分解组: [],
+                关联分歧线: [],
+                主角参与度: Number.isFinite(Number(evt?.主角参与度)) ? Math.max(0, Math.min(1, Number(evt?.主角参与度))) : 0.3,
+                当前状态: '正在发酵'
+            } as 世界进行中事件结构);
+        }
+    }
     if (Array.isArray(parsed.新世界事件)) {
         for (const evt of parsed.新世界事件.slice(0, 3)) {
             const name = typeof evt?.事件名 === 'string' ? evt.事件名.trim() : '';
@@ -615,9 +674,19 @@ export const 执行导演后处理V2 = async (params: {
                 const plannedTimeMatch = rawTiming.match(/(\d{1,6}:\d{1,2}:\d{1,2}:\d{1,2}:\d{1,2})/);
                 const plannedCanon = plannedTimeMatch ? normalizeCanonicalGameTime(plannedTimeMatch[1]) : null;
                 const plannedStructured = plannedCanon ? 标准时间串转结构化(plannedCanon) : null;
-                const basePendingTime = (plannedCanon && plannedStructured && plannedCanon >= nextCanon)
-                    ? plannedCanon
-                    : nextCanon;
+                // 按年/月/日/时/分逐字段比较，不用字符串比较——年份不补零时
+                // "10:01..." < "9:12..." 会被误判成过去时间（跨年位数变化时双向都可能误判）。
+                const nextStructured = 标准时间串转结构化(nextCanon);
+                const 判断预计时间在未来 = (plannedStructured && nextStructured)
+                    ? (
+                        plannedStructured.年 !== nextStructured.年 ? plannedStructured.年 > nextStructured.年
+                            : plannedStructured.月 !== nextStructured.月 ? plannedStructured.月 > nextStructured.月
+                                : plannedStructured.日 !== nextStructured.日 ? plannedStructured.日 > nextStructured.日
+                                    : plannedStructured.时 !== nextStructured.时 ? plannedStructured.时 > nextStructured.时
+                                        : plannedStructured.分 > nextStructured.分
+                    )
+                    : false;
+                const basePendingTime = 判断预计时间在未来 ? plannedCanon! : nextCanon;
                 pendingEventPool.push({
                     事件名: name,
                     类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
@@ -642,10 +711,10 @@ export const 执行导演后处理V2 = async (params: {
             directorAddedEventCount += 1;
         }
     }
-    if (directorAddedEventCount > 0) {
-        nextWorld.进行中事件 = newOngoingEvents.slice(-8);
-        nextWorld.待执行事件 = pendingEventPool.slice(-10);
-    }
+    // 旧待执行事件的到期迁移/过期也可能改写两个队列（即使导演本回合没产出新事件），
+    // 因此 slice 收口必须无条件执行，不能只在 directorAddedEventCount > 0 时写回。
+    nextWorld.进行中事件 = newOngoingEvents.slice(-8);
+    nextWorld.待执行事件 = pendingEventPool.slice(-10);
 
     // 5.6 Heroine plan full-state refresh (导演统一产出，替代旧队列规划分析的女主命令)
     // 合并语义（与提示词第 6 职责对齐）：键存在即全量采纳——显式空数组 [] 表示导演确认清空；

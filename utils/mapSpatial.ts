@@ -879,7 +879,8 @@ const 计算室内结构布局 = (
     index: number,
     total: number,
     category?: string,
-    isMainRoom = false
+    isMainRoom = false,
+    mainRoomRect?: 地图四角坐标结构
 ): 地图四角坐标结构 => {
     const type = 取文本(category);
     if (type === '外墙') {
@@ -891,7 +892,10 @@ const 计算室内结构布局 = (
     }
     // 与层级同名的主体房间（如 客栈大堂 层里的「大堂」）直接置于层级几何中心，
     // 仅仅调换槽位序号做不到：两列网格里任何单元中心都不在层级中央。
-    if (isMainRoom) {
+    // 与层级同名的主体房间（如 客栈大堂 层里的「大堂」）直接置于层级几何中心，
+    // 仅仅调换槽位序号做不到：两列网格里任何单元中心都不在层级中央。
+    // 同时把主体矩形回传给调用方，其余房间据此避让，防止中心区重叠。
+    const 建主体矩形 = (): 地图四角坐标结构 => {
         const width = Math.min(Math.max(4.6, layer.网格宽度 * 0.3), layer.网格宽度 - 5.6);
         const height = Math.min(Math.max(3.6, layer.网格高度 * 0.28), layer.网格高度 - 5.0);
         return 创建矩形四角(
@@ -900,6 +904,9 @@ const 计算室内结构布局 = (
             width,
             height
         );
+    };
+    if (isMainRoom) {
+        return 建主体矩形();
     }
     const roomIndex = Math.max(0, index - 1);
     const roomTotal = Math.max(1, total - 2);
@@ -917,12 +924,73 @@ const 计算室内结构布局 = (
     const row = Math.floor(roomIndex / Math.max(1, columns));
     const x = paddingX + column * cellWidth + (cellWidth - width) / 2;
     const y = paddingY + row * cellHeight + (cellHeight - height) / 2;
-    return 创建矩形四角(
+    const rect = 创建矩形四角(
         限制数值(x, 1.4, Math.max(1.4, layer.网格宽度 - width - 1.4)),
         限制数值(y, 1.4, Math.max(1.4, layer.网格高度 - height - 1.4)),
         Math.min(width, layer.网格宽度 - 2.8),
         Math.min(height, layer.网格高度 - 2.8)
     );
+    // 主体房间占据中心区时，网格槽位可能落在主体矩形内——横向/纵向推开，
+    // 让普通房间贴在主体房间旁边，而不是压在它上面。
+    const mainRect = mainRoomRect && mainRoomRect.length === 4 ? mainRoomRect : null;
+    if (mainRect) {
+        const xs = mainRect.map((point) => point.x);
+        const ys = mainRect.map((point) => point.y);
+        const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+        const rectXs = rect.map((point) => point.x);
+        const rectYs = rect.map((point) => point.y);
+        const rectBounds = { minX: Math.min(...rectXs), maxX: Math.max(...rectXs), minY: Math.min(...rectYs), maxY: Math.max(...rectYs) };
+        const overlaps = rectBounds.minX < bounds.maxX && rectBounds.maxX > bounds.minX
+            && rectBounds.minY < bounds.maxY && rectBounds.maxY > bounds.minY;
+        if (overlaps) {
+            const gap = 0.8;
+            const 槽位宽 = rectBounds.maxX - rectBounds.minX;
+            const 槽位高 = rectBounds.maxY - rectBounds.minY;
+            // 左右两侧各预留可放下的空间（至少 2.6 宽）才横推
+            const 左侧可放 = bounds.minX - gap - 1.4 >= 2.6;
+            const 右侧可放 = Math.max(1.4, layer.网格宽度 - 1.4) - (bounds.maxX + gap) >= 2.6;
+            if (左侧可放 || 右侧可放) {
+                // 距离哪侧近就贴哪侧；两侧都行时选空间更大的一侧
+                const 左侧空间 = bounds.minX - gap - 1.4;
+                const 右侧空间 = Math.max(1.4, layer.网格宽度 - 1.4) - (bounds.maxX + gap);
+                const 贴左侧 = 左侧可放 && (!右侧可放 || 左侧空间 >= 右侧空间);
+                if (贴左侧) {
+                    const 新宽 = Math.min(槽位宽, 左侧空间);
+                    const 新x = 限制数值(bounds.minX - gap - 新宽, 1.4, Math.max(1.4, layer.网格宽度 - 新宽 - 1.4));
+                    return 创建矩形四角(新x, rectBounds.minY, 新宽, 槽位高);
+                }
+                const 新宽 = Math.min(槽位宽, 右侧空间);
+                const 新x = 限制数值(bounds.maxX + gap, 1.4, Math.max(1.4, layer.网格宽度 - 新宽 - 1.4));
+                return 创建矩形四角(新x, rectBounds.minY, 新宽, 槽位高);
+            }
+            // 左右都放不下：上移/下移出主体矩形（保留原宽度）
+            const 上方可放 = bounds.minY - gap - 1.4 >= 2.2;
+            const 下方可放 = Math.max(1.4, layer.网格高度 - 1.4) - (bounds.maxY + gap) >= 2.2;
+            if (上方可放 || 下方可放) {
+                const 上方空间 = bounds.minY - gap - 1.4;
+                const 下方空间 = Math.max(1.4, layer.网格高度 - 1.4) - (bounds.maxY + gap);
+                const 贴上方 = 上方可放 && (!下方可放 || 上方空间 >= 下方空间);
+                if (贴上方) {
+                    const 新高 = Math.min(槽位高, 上方空间);
+                    const 新y = 限制数值(bounds.minY - gap - 新高, 1.4, Math.max(1.4, layer.网格高度 - 新高 - 1.4));
+                    return 创建矩形四角(rectBounds.minX, 新y, 槽位宽, 新高);
+                }
+                const 新高 = Math.min(槽位高, 下方空间);
+                const 新y = 限制数值(bounds.maxY + gap, 1.4, Math.max(1.4, layer.网格高度 - 新高 - 1.4));
+                return 创建矩形四角(rectBounds.minX, 新y, 槽位宽, 新高);
+            }
+            // 四周都放不下（层级过小）：缩窄房间塞进主体房间与外墙之间的缝隙
+            const 缝隙左 = Math.max(0, bounds.minX - 1.4 - gap);
+            const 缝隙右 = Math.max(0, Math.max(1.4, layer.网格宽度 - 1.4) - bounds.maxX - gap);
+            const 贴左侧窄缝 = 缝隙左 >= 缝隙右;
+            const 新宽 = Math.min(槽位宽, Math.max(2.2, 贴左侧窄缝 ? 缝隙左 : 缝隙右));
+            const 新x = 贴左侧窄缝
+                ? 限制数值(bounds.minX - gap - 新宽, 1.4, Math.max(1.4, layer.网格宽度 - 新宽 - 1.4))
+                : 限制数值(bounds.maxX + gap, 1.4, Math.max(1.4, layer.网格宽度 - 新宽 - 1.4));
+            return 创建矩形四角(新x, rectBounds.minY, 新宽, 槽位高);
+        }
+    }
+    return rect;
 };
 
 const 构建室内结构名称列表 = (layer: 地图层级结构): Array<{ name: string; category: string; desc: string }> => {
@@ -1744,7 +1812,11 @@ const 从旧版字段派生地图空间 = (
         const siblings = buildings.filter((item) => item.所在层级ID === building.所在层级ID);
         if (是否室内层级(layer)) {
             const { total, 索引映射, mainRoom } = 计算室内布局索引映射(layer, siblings);
-            building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类, mainRoom === building);
+            // 先算出主体房间矩形，让其余房间据此避让，防止中心重叠
+            const mainRect = mainRoom && mainRoom !== building && mainRoom.分类 !== '外墙' && mainRoom.分类 !== '门'
+                ? 计算室内结构布局(layer, 索引映射.get(mainRoom) ?? 0, total, mainRoom.分类, true)
+                : undefined;
+            building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类, mainRoom === building, mainRect);
         } else if (!building.四角坐标 || building.四角坐标.length < 4) {
             building.四角坐标 = 计算矩形布局(layer, index, Math.max(siblings.length, 1));
         }
@@ -1758,8 +1830,12 @@ const 从旧版字段派生地图空间 = (
         const layerBuildings = buildings.filter((building) => building.所在层级ID === layer.ID);
         if (是否细节卡片层级(layer)) {
             const { total, 索引映射, mainRoom } = 计算室内布局索引映射(layer, layerBuildings);
+            // 先算出主体房间矩形，让其余房间据此避让（细节层提前返回也生效）
+            const mainRect = mainRoom
+                ? 计算室内结构布局(layer, 索引映射.get(mainRoom) ?? 0, total, mainRoom.分类, true)
+                : undefined;
             layerBuildings.forEach((building, index) => {
-                building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类, mainRoom === building);
+                building.四角坐标 = 计算室内结构布局(layer, 索引映射.get(building) ?? index, total, building.分类, mainRoom === building, building === mainRoom ? undefined : mainRect);
             });
             return;
         }

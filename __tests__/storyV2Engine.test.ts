@@ -808,10 +808,12 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
             playerInput: '休息'
         });
 
-        // 缺失字段时不破坏既有事件与规划
-        expect(res.directorWorldEventCount).toBe(0);
-        expect(res.nextState.世界.进行中事件).toHaveLength(1);
-        expect(res.nextState.世界.待执行事件).toHaveLength(1);
+        // 缺失字段时不破坏既有事件与规划（旧待执行事件「旧待执行」的最早时间 1:01:01:08:00
+        // 在推进 15 分钟后已到期 → 被确定性升级为进行中，这正是 Minor 修复的行为）
+        expect(res.directorWorldEventCount).toBe(1);
+        expect(res.nextState.世界.进行中事件.map((e: any) => e.事件名)).toContain('旧事件');
+        expect(res.nextState.世界.进行中事件.map((e: any) => e.事件名)).toContain('旧待执行');
+        expect(res.nextState.世界.待执行事件).toHaveLength(0);
         expect(res.heroinePlanUpdated).toBe(false);
         expect(res.nextState.女主剧情规划?.阶段推进[0]?.阶段名).toBe('旧阶段');
     });
@@ -985,6 +987,99 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(pending?.[0]?.最早执行时间).toBe('3:01:02:18:30');
         // 最晚执行时间按预计时间 +1440 分钟推进，早于之前的「当前时间+1440」
         expect(pending?.[0]?.最晚执行时间).toBe('3:01:03:18:30');
+    });
+
+    it('执行导演后处理V2 跨年预计时间按结构化字段比较（Minor 修复）', async () => {
+        const bible = 创建空白导演圣经();
+        bible.核心卡司 = [];
+
+        vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<导演更新JSON>' + JSON.stringify({
+                环境变更: { 推进分钟数: 10 },
+                新世界事件: [
+                    // 年份 9 与 10 字符串比较 "10:..." < "9:..."，结构化比较才能识别为未来
+                    { 事件名: '十年之约', 类型: '秘闻传闻', 事件说明: '十年之约到期。', 发生时机: '待执行（10:01:01:08:00）' }
+                ],
+                动态重规划: { 需要重规划: false },
+                下回合导演简报: { 本回合舞台焦点: '约定之地' }
+            }) + '</导演更新JSON>'
+        );
+
+        const res = await 执行导演后处理V2({
+            state: {
+                turnIndex: 1,
+                gameInitialTime: '9:12:30:23:40',
+                worldPrompt: '江南武林',
+                directorBible: bible,
+                角色: { 姓名: '沈砚', 当前血量: 100, 最大血量: 100 } as any,
+                环境: { 时间: '9:12:30:23:40', 年份: 9, 月份: 12, 日期: 30, 小时: 23, 分钟: 40, 季节: '冬', 天气: '晴', 大地点: '临安', 中地点: '西市', 小地点: '客栈', 区地点: '', 子地点: '', 具体地点: '临安西市客栈' } as any,
+                社交: [],
+                世界: { 地图层级: [], 势力列表: [], 江湖史册: [], 进行中事件: [], 待执行事件: [] } as any,
+                剧情: { 当前章节: { 标题: '第一章', 原文内容: '', 当前分解组: 1 }, 历史卷宗: [] } as any,
+                剧情规划: { 近期剧情规划: [], 中期剧情规划: [], 长期剧情规划: [], 跨章延续事项: [] } as any,
+                记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+                历史记录: [],
+                任务列表: [],
+                世界大事: []
+            },
+            apiConfig: { id: 'dir', 名称: '测试', 供应商: 'openai_compatible', baseUrl: 'https://example.test/v1', apiKey: 'k', model: 'm' } as any,
+            storyResponse: { logs: [{ sender: '旁白', text: '十年之约的传闻再起。' }], shortTerm: '听闻十年之约。', tavern_commands: [] },
+            stream: false,
+            playerInput: '回忆往事'
+        });
+
+        const pending = res.nextState.世界.待执行事件;
+        // 跨年未来时间（9 年末 -> 10 年初）必须被采纳，而不是回落为当前时间
+        expect(pending?.[0]?.计划执行时间).toBe('10:01:01:08:00');
+        expect(pending?.[0]?.最早执行时间).toBe('10:01:01:08:00');
+    });
+
+    it('执行导演后处理V2 已到期旧待执行事件确定性升级为进行中（Minor 修复）', async () => {
+        const bible = 创建空白导演圣经();
+        bible.核心卡司 = [];
+
+        vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<导演更新JSON>' + JSON.stringify({
+                环境变更: { 推进分钟数: 10 },
+                动态重规划: { 需要重规划: false },
+                下回合导演简报: { 本回合舞台焦点: '渡口' }
+            }) + '</导演更新JSON>'
+        );
+
+        const res = await 执行导演后处理V2({
+            state: {
+                turnIndex: 5,
+                gameInitialTime: '1:01:01:08:00',
+                worldPrompt: '江南武林',
+                directorBible: bible,
+                角色: { 姓名: '沈砚', 当前血量: 100, 最大血量: 100 } as any,
+                环境: { 时间: '1:01:03:12:00', 年份: 1, 月份: 1, 日期: 3, 小时: 12, 分钟: 0, 季节: '春', 天气: '小雨', 大地点: '临安', 中地点: '西市', 小地点: '渡口', 区地点: '', 子地点: '', 具体地点: '临安西市渡口' } as any,
+                社交: [],
+                世界: {
+                    地图层级: [], 势力列表: [], 江湖史册: [],
+                    进行中事件: [],
+                    待执行事件: [
+                        { 事件名: '旧约夜袭', 类型: '秘闻传闻', 事件说明: '红莲教水鬼夜袭渡口。', 计划执行时间: '1:01:02:20:00', 最早执行时间: '1:01:02:20:00', 最晚执行时间: '1:01:03:20:00', 前置条件: [], 触发条件: [], 阻断条件: [], 执行后影响: [], 错过后影响: [], 关联人物: [], 关联势力: [], 关联地点: [], 关联分解组: [], 关联分歧线: [], 当前状态: '待执行', 主角参与度: 0.3 }
+                    ]
+                } as any,
+                剧情: { 当前章节: { 标题: '第一章', 原文内容: '', 当前分解组: 1 }, 历史卷宗: [] } as any,
+                剧情规划: { 近期剧情规划: [], 中期剧情规划: [], 长期剧情规划: [], 跨章延续事项: [] } as any,
+                记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+                历史记录: [],
+                任务列表: [],
+                世界大事: []
+            },
+            apiConfig: { id: 'dir', 名称: '测试', 供应商: 'openai_compatible', baseUrl: 'https://example.test/v1', apiKey: 'k', model: 'm' } as any,
+            storyResponse: { logs: [{ sender: '旁白', text: '渡口气氛骤然紧张。' }], shortTerm: '渡口紧张。', tavern_commands: [] },
+            stream: false,
+            playerInput: '巡视渡口'
+        });
+
+        // 已到期的旧待执行事件被确定性升级为进行中（不依赖模型输出命令）
+        const ongoing = res.nextState.世界.进行中事件;
+        expect(ongoing?.some((e: any) => e.事件名 === '旧约夜袭' && e.当前状态 === '正在发酵')).toBe(true);
+        // 不再留在待执行队列
+        expect(res.nextState.世界.待执行事件?.some((e: any) => e.事件名 === '旧约夜袭')).toBe(false);
     });
 
     it('从状态构建2_0导演圣经 upgrades legacy 1.x saves without duplicating protagonist into cast', () => {

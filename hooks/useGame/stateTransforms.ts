@@ -2015,8 +2015,12 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     for (const refValue of Object.values((role as any).装备 || {})) {
         const ref = 规范化文本(refValue as any);
         if (!ref || ref === '无') continue;
+        // 临时 ID 可能已通过 待补装备引用 迁移到正式物品（映射见上），先解析再匹配，
+        // 否则正式物品不在保护集合内，同名堆叠会把它并走导致迁移后引用悬空。
+        const 解析ID = 旧名称到物品ID.get(ref);
+        const 引用键 = new Set([ref, ...(解析ID ? [解析ID] : [])]);
         for (const item of deduped) {
-            if (规范化文本(item?.ID) === ref || 规范化文本(item?.名称) === ref) {
+            if (引用键.has(规范化文本(item?.ID)) || 规范化文本(item?.名称) === ref) {
                 首次合并装备引用集合.add(item);
             }
         }
@@ -2269,19 +2273,23 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
             // 吸收会把两个槽位重定向到同一 ID 并把两件属性并进一条——绕过
             // 「同一物品不能占两个槽位」保护且丢失第二件的独立数值。
             // 此时保持现状（两件独立、槽位各自指向），归并函数的保护集合会挡住它们。
+            // 判定键必须与归并函数一致（去空白 + 小写）：否则「青锋剑」与「青 锋 剑」
+            // 这种仅空白差异的同名对不会被计为冲突，两件都会被吸收进同一 bg 条目。
+            const 装备同名判定键 = (item: any): string => 规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase();
             const 同名装备候选计数 = new Map<string, number>();
             for (const item of 被装备引用物品) {
                 const nameKey = 规范化文本(item?.名称);
                 if (!nameKey || !bgNameSet.has(nameKey)) continue;
                 if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) continue;
                 if (item?.待补装备引用) continue;
-                同名装备候选计数.set(nameKey, (同名装备候选计数.get(nameKey) || 0) + 1);
+                const 判定键 = 装备同名判定键(item);
+                同名装备候选计数.set(判定键, (同名装备候选计数.get(判定键) || 0) + 1);
             }
             const bg同名计数 = new Map<string, number>();
             for (const entry of 即将发放背景物品) {
-                const nameKey = 规范化文本(entry?.名称);
-                if (!nameKey) continue;
-                bg同名计数.set(nameKey, (bg同名计数.get(nameKey) || 0) + 1);
+                const 判定键 = 装备同名判定键(entry);
+                if (!判定键) continue;
+                bg同名计数.set(判定键, (bg同名计数.get(判定键) || 0) + 1);
             }
             const 吸收候选 = 被装备引用物品.filter((item: any) => {
                 const nameKey = 规范化文本(item?.名称);
@@ -2289,7 +2297,8 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
                 if (typeof item?.ID === 'string' && item.ID.startsWith('itm_equip_')) return false;
                 if (item?.待补装备引用) return false;
                 // 唯一对应：同名候选恰好 1 件、同名 bg 条目恰好 1 条。
-                return 同名装备候选计数.get(nameKey) === 1 && bg同名计数.get(nameKey) === 1;
+                const 判定键 = 装备同名判定键(item);
+                return 同名装备候选计数.get(判定键) === 1 && bg同名计数.get(判定键) === 1;
             });
             for (const absorbItem of 吸收候选) {
                 for (const slot of 装备槽位列表) {
