@@ -120,4 +120,17 @@ describe('公开局外人物建档', () => {
         expect(npc).toMatchObject({ id: 'new', 身份: '掌柜', 是否在场: false, 简介: expect.stringContaining('俞月荷提到') });
         for (const field of ['年龄', '境界', '记忆', '当前位置']) expect(npc).not.toHaveProperty(field);
     });
+
+    it('不在场人物简介只取提及该人的分句，不把整段正文照抄过来（diag_20261202120232）', () => {
+        const rows = [
+            { sender: '旁白', text: '黑暗中，俞月荷冰凉的手指紧扣在你的手腕上，那股压抑的焦虑感如同夜雾般在两人之间蔓延开来，街口的木栅栏处传来一阵沉重的撞击声，那是萧铁鹰的人在强行破开进镇的路障。' }
+        ];
+        const written = 补录公开局外人物({ social: [], logs: rows, updates: [{ 姓名: '萧铁鹰', 依据: rows[0].text }] });
+        const npc = written.find(item => item.姓名 === '萧铁鹰');
+        expect(npc).toBeTruthy();
+        expect(npc?.简介).toContain('萧铁鹰');
+        expect(npc?.简介).not.toContain('俞月荷冰凉的手指');
+        expect(npc?.简介?.length).toBeLessThan(50);
+    });
+
 });

@@ -61,6 +61,23 @@ const 是具名施动者 = (name: string): boolean => {
 const 人物称呼 = (npc: any): string[] => [npc?.姓名, npc?.叙事名称, ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])]
     .map(normalizeNpcNameKey).filter(Boolean);
 
+// 局外人物简介必须指向「这个人是谁/做了什么」，不能把整段正文照抄进社交档案。
+// 证据行是旁白时，只取真正提到该 NPC 的分句（按逗号/顿号切），并剔除纯场景铺垫
+// （如「黑暗中，俞月荷冰凉的手指紧扣在你的手腕上」）与主角动作分句；
+// 若整句只有一处提到该人物，仍保留该分句本身，避免简介变成无信息量的「已知人物」。
+const 场景铺垫分句 = /^(?:黑暗中|夜色中|昏暗中|此时|此刻|紧接着|与此同时|随后|忽然|突然|屋内|门外|窗外|走廊里|街口|远处|身旁|周围|四周)/u;
+const 主角动作分句 = /(?:紧扣在(?:你|主角)|攥住(?:你|主角)|拉住(?:你|主角)|推向(?:你|主角)|看向(?:你|主角))/u;
+const 生成局外人物简介 = (name: string, line: string, sender: string): string => {
+    const 原文 = sender === '旁白' ? line : `${sender}提到：${line.replace(/^[“「『]+|[”」』]+$/gu, '')}`;
+    if (sender !== '旁白') return 原文;
+    const 分句 = line.split(/[，,、]/u).map(part => part.trim()).filter(Boolean);
+    if (分句.length <= 1) return 原文;
+    const 命中 = 分句.filter(part => textMentionsNpcName(part, name) && !场景铺垫分句.test(part) && !主角动作分句.test(part));
+    if (!命中.length) return 原文;
+    const 摘要 = 命中.join('，').trim();
+    return 摘要.length >= 4 && 摘要.length <= 原文.length ? 摘要 : 原文;
+};
+
 export function 补录公开局外人物(params: {
     social: any[]; logs: PublicLog[]; playerName?: string; directorBible?: DirectorWorldBible;
     tasks?: Array<{ 类型?: string; 描述?: string; 标题?: string; 发布人?: string; 目标列表?: { 描述?: string }[] }>;
@@ -130,7 +147,7 @@ export function 补录公开局外人物(params: {
         const profile = {
             id: 生成NPC稳定ID(name, result, (newIndex === undefined ? undefined : social[newIndex]?.id) || cast.get(name)), 姓名: name, 来源: '正文提及', 是否在场: false, 是否队友: false,
             身份: identity || '已知人物', 关系: '已闻其名', 关系状态: '已闻其名', 好感度: 0, 性别: '未知',
-            简介: proof.sender === '旁白' ? proof.line : proof.sender + '提到：' + proof.line.replace(/^[“「『]+|[”」』]+$/gu, '')
+            简介: 生成局外人物简介(name, proof.line, proof.sender)
         };
         if (result === social) result = [...social];
         if (newIndex === undefined) result.push(profile);

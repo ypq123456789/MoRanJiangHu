@@ -1151,4 +1151,41 @@ describe('storyResponseParser', () => {
         expect(parsed.logs[parsed.logs.length - 1]).toEqual({ sender: '宋青书', text: '“来两屉包子。”' });
         expect(parsed.logs.some((log) => log.text.includes('【宋青书】'))).toBe(false);
     });
+
+    it('【短期记忆】标题式区块的内容不得混进正文末尾（diag_20261202120232）', () => {
+        const raw = [
+            '<thinking>思考</thinking>',
+            '',
+            '### 正文',
+            '【旁白】屋内燃着油灯。',
+            '【杨培强】“这是何处？”',
+            '【旁白】窗外有人走动。',
+            '',
+            '【短期记忆】',
+            '杨培强在房内追问残符来历，俞月荷承认残符与顾家有关。',
+            '<行动选项>',
+            '- 继续追问',
+            '- 暂且退开'
+        ].join('\n');
+        const parsed = parseStoryRawText(raw);
+        const body = parsed.logs.map(log => log.text).join('\n');
+        expect(body).toContain('屋内燃着油灯');
+        expect(body).toContain('窗外有人走动');
+        expect(body).not.toContain('追问残符来历');
+        expect(parsed.shortTerm).toContain('追问残符来历');
+    });
+
+    it('【命令】标题式区块的内容同样不得混进正文', () => {
+        const raw = [
+            '### 正文',
+            '【旁白】院门紧闭。',
+            '【命令】',
+            'set 角色.内力 = 50',
+            '【短期记忆】',
+            '无'
+        ].join('\n');
+        const parsed = parseStoryRawText(raw);
+        expect(parsed.logs.map(log => log.text).join('\n')).not.toContain('set 角色.内力');
+    });
+
 });
