@@ -78,6 +78,37 @@ const 生成局外人物简介 = (name: string, line: string, sender: string): s
     return 摘要.length >= 4 && 摘要.length <= 原文.length ? 摘要 : 原文;
 };
 
+/** 世界演变/后台行动里已经明确建档的活跃 NPC，正文提到时也要能悬浮、点开档案。 */
+export function 补录活跃NPC档案(params: {
+    social: any[];
+    活跃NPC列表?: any[];
+    playerName?: string;
+}): any[] {
+    const { social, 活跃NPC列表, playerName } = params;
+    if (!Array.isArray(活跃NPC列表) || !活跃NPC列表.length) return social;
+    const existing = new Set(social.flatMap(人物称呼));
+    const playerKey = normalizeNpcNameKey(playerName || '');
+    let result = social;
+    for (const npc of 活跃NPC列表) {
+        if (!npc || typeof npc !== 'object') continue;
+        const name = typeof npc.姓名 === 'string' ? npc.姓名.trim() : '';
+        const key = normalizeNpcNameKey(name);
+        if (!key || (playerKey && key === playerKey) || existing.has(key)) continue;
+        if (!isNpcNameFormatValid(name) || 是否含姓名叙事污染(name) || 是代称式NPC称呼(name) || 匿名群体.test(name)) continue;
+        existing.add(key);
+        const 行动 = typeof npc.当前行动 === 'string' ? npc.当前行动.trim() : '';
+        const 状态 = typeof npc.当前状态 === 'string' ? npc.当前状态.trim() : '';
+        const 势力 = typeof npc.所属势力 === 'string' ? npc.所属势力.trim() : '';
+        if (result === social) result = [...social];
+        result.push({
+            id: 生成NPC稳定ID(name, result), 姓名: name, 来源: '正文提及', 是否在场: false, 是否队友: false,
+            身份: 势力 || '已知人物', 关系: '已闻其名', 关系状态: '已闻其名', 好感度: 0, 性别: '未知',
+            简介: [行动, 状态].filter(Boolean).join('；') || '世界后台行动中已登记的人物。'
+        });
+    }
+    return result;
+}
+
 export function 补录公开局外人物(params: {
     social: any[]; logs: PublicLog[]; playerName?: string; directorBible?: DirectorWorldBible;
     tasks?: Array<{ 类型?: string; 描述?: string; 标题?: string; 发布人?: string; 目标列表?: { 描述?: string }[] }>;

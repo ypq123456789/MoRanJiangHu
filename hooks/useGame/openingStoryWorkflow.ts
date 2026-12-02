@@ -1103,15 +1103,17 @@ export const 执行开场剧情生成工作流 = async (
                 }
             }
 
+            // 2.0 把「动态世界 / 规划分析」并进开局导演推演：不再标记为「已跳过」，
+            // 而是跟随导演阶段一起执行，并在导演返回后按实际产出回报结果。
             deps.设置开局规划进度({
-                phase: 'skipped',
-                text: '2.0 开局的剧情规划由开局导演推演统一处理。',
-                modelName: '不调用 AI'
+                phase: 'start',
+                text: '由开局导演推演同步生成剧情规划与动态重规划。',
+                modelName: '开局导演推演'
             });
-            deps.设置开局世界演变进度({
-                phase: 'skipped',
-                text: '2.0 开局的离屏人物与世界事件由开局导演推演统一处理。',
-                modelName: '不调用 AI'
+            设置开局世界演变进度({
+                phase: 'start',
+                text: '由开局导演推演同步生成离屏人物动向与世界事件。',
+                modelName: '开局导演推演'
             });
             let postState = v2State;
             let directorRawText = '';
@@ -1141,14 +1143,42 @@ export const 执行开场剧情生成工作流 = async (
                     rawText: result.rawText || directorRawText,
                     elapsedMs: result.directorMs
                 });
+                // 把「动态世界 / 规划分析」的真实产出回报到对应阶段，而不是停在「跳过」
+                const 世界事件数 = Array.isArray((postState as any)?.世界大事) ? (postState as any).世界大事.length : 0;
+                设置开局世界演变进度({
+                    phase: 'done',
+                    text: 世界事件数 > 0
+                        ? `导演推演已产出/更新 ${世界事件数} 条世界事件，并推进离屏人物动向。`
+                        : '导演推演已巡检离屏人物与世界事件，本回合没有新的远方变动。',
+                    modelName: '开局导演推演',
+                    elapsedMs: result.directorMs
+                });
+                const 规划目标数 = Array.isArray((postState as any)?.剧情规划?.当前章目标)
+                    ? (postState as any).剧情规划.当前章目标.length
+                    : 0;
+                const 规划任务数 = Array.isArray((postState as any)?.剧情规划?.当前章任务)
+                    ? (postState as any).剧情规划.当前章任务.length
+                    : 0;
+                设置开局规划进度({
+                    phase: 'done',
+                    text: result.replanned
+                        ? `导演推演已动态重规划：当前章 ${规划目标数} 条目标 / ${规划任务数} 项任务。`
+                        : `导演推演已复核剧情规划：当前章 ${规划目标数} 条目标 / ${规划任务数} 项任务。`,
+                    modelName: '开局导演推演',
+                    elapsedMs: result.directorMs
+                });
             } catch (error) {
                 if (!开局请求有效() || (error as Error)?.name === 'AbortError') {
                     设置开局导演进度({ phase: 'cancelled', text: '开局导演推演已取消。', rawText: directorRawText });
+                    设置开局规划进度({ phase: 'cancelled', text: '开局导演推演已取消，剧情规划未更新。' });
+                    设置开局世界演变进度({ phase: 'cancelled', text: '开局导演推演已取消，离屏人物与世界事件未更新。' });
                     throw error;
                 }
                 const text = `开局正文已保留，导演推演失败：${error instanceof Error ? error.message : String(error)}`;
                 const rawText = (error as { rawText?: string } | null)?.rawText || directorRawText;
                 设置开局导演进度({ phase: 'error', text, rawText });
+                设置开局规划进度({ phase: 'error', text: `导演推演失败，剧情规划沿用推演前状态。${error instanceof Error ? error.message : ''}` });
+                设置开局世界演变进度({ phase: 'error', text: `导演推演失败，离屏人物与世界事件沿用推演前状态。${error instanceof Error ? error.message : ''}` });
                 const config = 规范化记忆配置(deps.memoryConfig);
                 postState = { ...v2State, 记忆系统: 写入四段记忆(v2State.记忆系统,
                     构建即时记忆条目(initialGameTime, '', displayAiData, { 省略玩家输入: true }),

@@ -257,6 +257,38 @@ describe('开局物品与装备引用', () => {
         expect(role.装备.腰部).toBe(bags[0].ID);
         expect(bags[0].当前耐久).toBe(35);
     });
+    it('背景占位条目被 AI 具体化后只剩一条，且储物袋归装备、占位耐久/价值按品质补足', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            已补齐系统丹药预设: true,
+            出身背景: { 名称: '散修遗孤', 初始物品: [] },
+            物品列表: [
+                // 背景物化占位：类型只有杂物、耐久 1/1、价值 0
+                { ID: 'bg_item_残卷', 名称: '残卷', 类型: '杂物', 描述: '父辈留下的半部功法残篇', 堆叠数量: 1, 是否可堆叠: true, 最大堆叠: 99, 当前耐久: 1, 最大耐久: 1 },
+                { ID: 'bg_item_旧储物袋', 名称: '旧储物袋', 类型: '杂物', 描述: '破损的粗布储物袋，仅剩巴掌大的空间可用', 堆叠数量: 1, 是否可堆叠: true, 最大堆叠: 99, 当前耐久: 1, 最大耐久: 1 },
+                // AI 按剧情把「残卷」具体化成「散修吐纳残卷」
+                { ID: 'Item001', 名称: '散修吐纳残卷', 类型: '秘籍', 品质: '凡品', 描述: '记载散修吐纳法门的残卷，纸页泛黄，字迹尚可辨认。', 堆叠数量: 1 }
+            ],
+            装备: { 腰部: 'bg_item_旧储物袋' }
+        } as any, { 补建缺失装备引用: true });
+
+        // 1. 残卷只剩一条，且用 AI 的具体名称；占位条目被吸收，不出现「残卷 + 散修吐纳残卷」两条
+        const scrolls = role.物品列表.filter((item: any) => /残卷/.test(item.名称));
+        expect(scrolls).toHaveLength(1);
+        expect(scrolls[0].名称).toBe('散修吐纳残卷');
+        expect(scrolls[0].类型).toBe('秘籍');
+        // 非装备不留耐久占位，且不能再是 0 价值
+        expect(scrolls[0].最大耐久).toBe(0);
+        expect(scrolls[0].价值).toBeGreaterThan(0);
+
+        // 2. 储物袋归装备（防具），不再是杂物；耐久/价值不能停在 1/1、0
+        const bags = role.物品列表.filter((item: any) => /储物袋/.test(item.名称));
+        expect(bags).toHaveLength(1);
+        expect(bags[0].类型).toBe('防具');
+        expect(bags[0].最大耐久).toBeGreaterThan(1);
+        expect(bags[0].当前耐久).toBe(bags[0].最大耐久);
+        expect(bags[0].价值).toBeGreaterThan(0);
+    });
 
 
 });

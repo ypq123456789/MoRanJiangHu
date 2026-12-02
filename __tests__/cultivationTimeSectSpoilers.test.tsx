@@ -795,4 +795,64 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(hallChain.map((c) => c.id)).not.toContain('h_a');
         expect(hallChain.map((c) => c.id)).not.toContain('h_b');
     });
+
+    it('具体地点没有分隔符时，用地图节点名把粘连串拆成六层并带节点 ID', () => {
+        // 诊断单实际数据：具体地点='破瓦巷青石小院东厢旧室'，中间没有 '/' 或 '>'。
+        // 旧实现只把它当一整段，顶栏只能显示 4 层且末段对不上任何地图节点。
+        const world = {
+            地图层级: [
+                { ID: 'r1', 名称: '沧溟南域', 层级: '大地点', 父级ID: '' },
+                { ID: 'm1', 名称: '苍梧山脉', 层级: '中地点', 父级ID: 'r1' },
+                { ID: 't1', 名称: '青溪镇', 层级: '小地点', 父级ID: 'm1' },
+                { ID: 'l1', 名称: '破瓦巷', 层级: '区地点', 父级ID: 't1' },
+                { ID: 'y1', 名称: '青石小院', 层级: '子地点', 父级ID: 'l1' },
+                { ID: 'room1', 名称: '东厢旧室', 层级: '子地点', 父级ID: 'y1' }
+            ]
+        } as any;
+        const env = {
+            大地点: '沧溟南域', 中地点: '苍梧山脉', 小地点: '青溪镇', 具体地点: '破瓦巷青石小院东厢旧室'
+        } as any;
+
+        const chain = 解析标准地点层级链(world, env);
+        expect(chain.map((c) => c.name)).toEqual(['沧溟南域', '苍梧山脉', '青溪镇', '破瓦巷', '青石小院', '东厢旧室']);
+        expect(chain.map((c) => c.layer)).toEqual(['大地点', '中地点', '小地点', '区地点', '子地点', '子地点']);
+        expect(chain.map((c) => c.id)).toEqual(['r1', 'm1', 't1', 'l1', 'y1', 'room1']);
+
+        // 地图树本身也要定位到房间：否则舆图高亮仍停在小地点，顶栏与地图不同步
+        const tree = 构建地点树(world, env);
+        expect(tree.当前位置已在地图定位).toBe(true);
+        expect(tree.当前节点?.名称).toBe('东厢旧室');
+        expect(tree.面包屑.map((n) => n.ID)).toEqual(['r1', 'm1', 't1', 'l1', 'y1', 'room1']);
+
+        // 顶栏按同一份层级链渲染六层，且每一层点击都跳到对应地图节点
+        const onOpenMapLocation = vi.fn();
+        render(
+            <TopBar
+                环境={env}
+                world={world}
+                timeFormat="传统"
+                onOpenMapLocation={onOpenMapLocation}
+            />
+        );
+        const 逐层跳转: Array<[string, string]> = [
+            ['沧溟南域', 'r1'],
+            ['苍梧山脉', 'm1'],
+            ['青溪镇', 't1'],
+            ['破瓦巷', 'l1'],
+            ['青石小院', 'y1'],
+            ['东厢旧室', 'room1']
+        ];
+        for (const [name, id] of 逐层跳转) {
+            onOpenMapLocation.mockClear();
+            fireEvent.click(screen.getByText(name));
+            expect(onOpenMapLocation).toHaveBeenCalledWith(id);
+        }
+        // 不能再出现「一个层级用 / 或多个层级拼在一起」的整串
+        expect(screen.queryByText('破瓦巷青石小院东厢旧室')).toBeNull();
+
+        // 地图不收录的残余串不做硬切，保持原样
+        const partial = { ...world, 地图层级: world.地图层级.slice(0, 4) } as any;
+        const partialChain = 解析标准地点层级链(partial, env).map((c) => c.name);
+        expect(partialChain.at(-1)).toBe('破瓦巷青石小院东厢旧室');
+    });
 });

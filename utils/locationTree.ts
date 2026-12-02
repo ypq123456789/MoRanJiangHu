@@ -74,6 +74,42 @@ export const 地点路径匹配分支 = (raw: string, branchNames: string[]): bo
     });
 };
 
+/**
+ * AI 常把多级地点粘成一个串（具体地点=「破瓦巷青石小院东厢旧室」），中间没有任何分隔符。
+ * 用地图里真实存在的节点名做最长前缀贪心切分，否则地图定位与顶栏都会把它当成一层。
+ * 只在能拆出至少两段地图节点时才采用，避免把无关注释硬切成半截地名。
+ * @param 名称索引 归一化名称 → 节点原名
+ */
+const 切分粘连地图地名 = (token: string, 名称索引: ReadonlyMap<string, string>): string[] => {
+    const whole = 归一化地图文本(token);
+    if (!whole || whole.length < 4 || 名称索引.has(whole)) return [token];
+    const parts: string[] = [];
+    let rest = whole;
+    while (rest.length >= 2) {
+        if (名称索引.has(rest)) {
+            parts.push(名称索引.get(rest)!);
+            rest = '';
+            break;
+        }
+        let best = '';
+        for (const name of 名称索引.keys()) {
+            if (name.length >= 2 && name.length < rest.length && rest.startsWith(name) && name.length > best.length) {
+                best = name;
+            }
+        }
+        if (!best) break;
+        parts.push(名称索引.get(best)!);
+        rest = rest.slice(best.length);
+    }
+    // 末段未收录：已拆出两段以上时把剩余部分原样保留，仍能推进到场所/房间层
+    if (rest.length >= 2 && parts.length >= 2) {
+        parts.push(rest);
+        rest = '';
+    }
+    if (rest || parts.length < 2) return [token];
+    return parts;
+};
+
 const 层级映射: Record<string, 地点层级类型> = {
     '寰宇': '寰宇', '大地点': '大地点', '中地点': '中地点', '小地点': '小地点',
     '子地点': '子地点', '具体地点': '区地点', '室内': '子地点', '房间': '子地点',
@@ -184,6 +220,12 @@ export const 构建地点树 = (
         named.push(node);
         同名节点.set(name, named);
     }
+    // 归一化名称 → 原名：给粘连地名切分用（地图里真实存在的节点名才认）
+    const 地图名称索引 = new Map<string, string>();
+    for (const [key, list] of 同名节点) {
+        const 原名 = list[0]?.名称;
+        if (key && 原名) 地图名称索引.set(key, 原名);
+    }
     const nodes = [...节点映射.values()];
     for (const node of nodes) {
         node.父级ID = 合并ID.get(node.父级ID) || node.父级ID;
@@ -263,7 +305,8 @@ export const 构建地点树 = (
         for (const field of envFieldNames) {
             const raw = 取文本(env[field]);
             if (!raw) continue;
-            const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean);
+            const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean)
+                .flatMap(part => 切分粘连地图地名(part, 地图名称索引));
             // 复合路径必须整段走完：只有「最后一个路径段」也成功推进，才算地图收录了当前位置。
             // 只匹配到前缀（如 具体地点「青溪镇/未收录房间」里的青溪镇）不算，否则顶栏会显示半截地图路径。
             let 末段已定位 = false;
@@ -477,17 +520,43 @@ export const 解析标准地点层级链 = (
             tokens.push(cleaned);
         }
     }
+    // 当前地点与远祖同名时（甲州 / 青溪 / 河埠街 / 青溪：河埠街街口那间「青溪」茶室）不能被祖先去重吃掉，
+    // 否则顶栏的「当前地点」会退成上一级（河埠街）。只与紧邻的上一级比较，真正的冗余重复才丢弃。
+    const 末字段 = rawFields[rawFields.length - 1] || '';
+    const 末字段分段 = 末字段.split(/[>＞／/\\|｜]+/u).map((s) => s.trim()).filter(Boolean);
+    const 末段候选 = 末字段分段[末字段分段.length - 1] || '';
+    const 末段清洗 = 末段候选 ? (剥离祖先地名前缀(末段候选, tokens) || 末段候选) : '';
+    let 末段补回 = false;
+    if (末段清洗 && 归一化地图文本(tokens[tokens.length - 1] || '') !== 归一化地图文本(末段清洗)) {
+        tokens.push(末段清洗);
+        末段补回 = true;
+    }
     if (tokens.length === 0) return [{ name: '未知地点' }];
 
     // 地图节点名称 → 层级：能命中的直接沿用地图层级，保证顶栏与舆图索引一致。
     const 地图名称层级 = new Map<string, 地点层级类型>();
+    const 地图名称原名 = new Map<string, string>();
+    const 地图名称ID = new Map<string, string>();
+    // 同名地点（两座建筑各有一间「正堂」）不能挑第一个当跳转目标，否则会跳到错误支系
+    const 地图名称计数 = new Map<string, number>();
     if (Array.isArray(world?.地图层级)) {
         for (const layer of world!.地图层级 as any[]) {
             const name = 取文本(layer?.名称);
             const level = 归一化层级(layer?.层级);
-            if (name && !地图名称层级.has(归一化地图文本(name))) 地图名称层级.set(归一化地图文本(name), level);
+            const key = 归一化地图文本(name);
+            if (!name) continue;
+            地图名称计数.set(key, (地图名称计数.get(key) || 0) + 1);
+            if (地图名称层级.has(key)) continue;
+            地图名称层级.set(key, level);
+            地图名称原名.set(key, name);
+            const id = 取文本(layer?.ID);
+            if (id) 地图名称ID.set(key, id);
         }
     }
+
+    // 粘连串（具体地点=「破瓦巷青石小院东厢旧室」，中间没有 '/'/'>'）按地图节点名拆开，
+    // 否则顶栏只能显示 4 段、末尾整串对不上任何地图节点。
+    const 展开地点标记 = tokens.flatMap((token) => 切分粘连地图地名(token, 地图名称原名));
 
     // 标准层级顺序：寰宇 › 大地点 › 中地点 › 小地点 › 区地点 › 子地点。
     // 严格按 token 原始顺序推进层级（env 四字段本身已是大→小顺序），地图命中的层级只用于校验/纠正，
@@ -495,7 +564,7 @@ export const 解析标准地点层级链 = (
     const 标准层级: 地点层级类型[] = ['寰宇', '大地点', '中地点', '小地点', '区地点', '子地点'];
     const result: 标准地点面包屑项[] = [];
     let layerCursor = 0;
-    for (const token of tokens) {
+    for (const [idx, token] of 展开地点标记.entries()) {
         const key = 归一化地图文本(token);
         const mapLayer = 地图名称层级.get(key);
         let layer: 地点层级类型;
@@ -505,7 +574,11 @@ export const 解析标准地点层级链 = (
         } else {
             layer = 标准层级[Math.min(layerCursor, 标准层级.length - 1)];
         }
-        result.push({ name: token, layer });
+        // 带上地图节点 ID：顶栏每一层点击时能精确跳到该节点；同名多节点时不带 ID，交给上层按名称做歧义处理。
+        // 补回的当前地点与某个祖先同名（地图里只有那个祖先节点），不能把祖先 ID 当作当前房间的跳转目标。
+        const 是补回末段 = 末段补回 && idx === 展开地点标记.length - 1;
+        const uniqueId = !是补回末段 && (地图名称计数.get(key) || 0) === 1 ? 地图名称ID.get(key) : undefined;
+        result.push({ id: uniqueId, name: token, layer });
         layerCursor += 1;
     }
     return result.length > 0 ? result : [{ name: '未知地点' }];

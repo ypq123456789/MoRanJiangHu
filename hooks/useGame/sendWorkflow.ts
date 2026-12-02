@@ -343,9 +343,65 @@ export const 是否正文字数不足错误 = (error: any): boolean => (
     || /正文(?:过短|略短)/.test(String(error?.parseDetail || error?.message || ''))
 );
 
+type 对白协议缺失信息 = {
+    message: string;
+    dialogueLines: number;
+    totalLines: number;
+};
+
+/**
+ * 模型偶尔把一整轮人物对白写进【旁白】，且不写【角色名】标签。
+ * 这类输出在解析后只剩旁白，玩家看到的就是"对白没有说话的人"。
+ * 只在"全篇没有任何角色对白行 + 多数旁白行像口语对白"时判定，
+ * 纯叙述回合（没有对话）不会被误伤。
+ */
+export const 获取主剧情对白协议缺失信息 = (response: GameResponse): 对白协议缺失信息 | null => {
+    const logs = Array.isArray(response?.logs) ? response.logs : [];
+    const 有角色对白 = logs.some((log: any) => {
+        const sender = String(log?.sender || '').trim();
+        return Boolean(sender) && sender !== '旁白' && !/^(?:【)?(?:判定|NSFW判定)/.test(sender);
+    });
+    if (有角色对白) return null;
+    const 旁白行 = logs
+        .filter((log: any) => {
+            const sender = String(log?.sender || '').trim();
+            return !sender || sender === '旁白';
+        })
+        .flatMap((log: any) => String(log?.text || '').split('\n'))
+        .map((line) => line.trim())
+        .filter(Boolean);
+    if (旁白行.length < 4) return null;
+    // 口语对白特征：语气词收尾、问句、"咱们/你们"等对话人称、祈使/反问。
+    const 对话特征 = /[吧呢吗啊嘛哦哟][，。！？!?]?$|[？?]|咱们|你们|我说|你说|难道|凭什么|谁[说让]|别[再急慌]|赶紧|少[抱怨说]/u;
+    const 命中 = 旁白行.filter((line) => line.length <= 80 && 对话特征.test(line)).length;
+    if (命中 < Math.ceil(旁白行.length * 0.5)) return null;
+    return {
+        message: `正文有 ${命中}/${旁白行.length} 行像人物对白，但没有任何一行使用【角色名】。请把人物说出口的话改用【角色名】开头，旁白只写动作、环境与心理。`,
+        dialogueLines: 命中,
+        totalLines: 旁白行.length
+    };
+};
+
+export const 校验主剧情对白协议 = (response: GameResponse, rawText: string) => {
+    const missing = 获取主剧情对白协议缺失信息(response);
+    if (!missing) return;
+    const error = new textAIService.StoryResponseParseError(missing.message, rawText, missing.message);
+    (error as any).reasonType = 'dialogue_protocol_missing';
+    (error as any).dialogueProtocolMissing = missing;
+    throw error;
+};
+
+export const 是否对白协议缺失错误 = (error: any): boolean => (
+    error?.reasonType === 'dialogue_protocol_missing'
+    || Boolean(error?.dialogueProtocolMissing)
+);
+
 export const 提取自动重试原因文本 = (error: any): string => {
     if (是否正文字数不足错误(error)) {
         return '正文过短，正在补足正文';
+    }
+    if (是否对白协议缺失错误(error)) {
+        return '对白缺少说话人，正在重写本回合';
     }
     if (error instanceof textAIService.StoryResponseParseError || error?.name === 'StoryResponseParseError') {
         return '解析失败，正在重新生成';
@@ -3108,6 +3164,10 @@ export const 执行主剧情发送工作流 = async (
                 phase: "start",
                 text: `${mainLengthShortage.message} 已先保留为剧情大纲，并交给文章优化扩写。`
             });
+        }
+        // 字数正常时再查对白协议：整轮对白被写进【旁白】、没有任何【角色名】行时重写一次。
+        if (!mainLengthShortage && !shortBodyOnlyWarn) {
+            校验主剧情对白协议(aiData, rawAiText);
         }
         if (mainLengthShortage && shouldRegenerateForLength && !allowShortDraftForPolish && 接口配置是否可用(activeApi)) {
             options?.onPolishProgress?.({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { 补录公开局外人物 } from '../utils/publicOffscreenNpcs';
+import { 补录公开局外人物, 补录活跃NPC档案 } from '../utils/publicOffscreenNpcs';
 import { 规范化社交列表 } from '../hooks/useGame/stateTransforms';
 
 const logs = [
@@ -133,4 +133,30 @@ describe('公开局外人物建档', () => {
         expect(npc?.简介?.length).toBeLessThan(50);
     });
 
+});
+
+describe('活跃 NPC 补录社交档案', () => {
+    it('世界后台行动里已建档的人物补成「已闻其名」档案，正文裸名才能悬浮与点击', () => {
+        const social = [{ id: 'lover', 姓名: '俞月荷', 是否在场: true }];
+        const result = 补录活跃NPC档案({
+            social,
+            活跃NPC列表: [
+                { 姓名: '俞振海', 所属势力: '俞家', 当前状态: '尚在人世', 当前行动: '翻查陈年旧账，逼俞月荷还债' },
+                { 姓名: '俞月荷', 所属势力: '俞家' },
+                { 姓名: '赵平安' }
+            ],
+            playerName: '赵平安'
+        });
+        expect(result.map(npc => npc.姓名)).toEqual(['俞月荷', '俞振海']);
+        expect(result[1]).toMatchObject({
+            姓名: '俞振海', 身份: '俞家', 来源: '正文提及', 是否在场: false, 关系状态: '已闻其名'
+        });
+        expect(result[1].简介).toContain('翻查陈年旧账');
+        expect(result[1].id).toMatch(/^npc_auto_/);
+    });
+
+    it('占位名与代称不建档，已有档案不被覆盖', () => {
+        const social = [{ id: 'keeper', 姓名: '俞振海', 身份: '俞家家主' }];
+        expect(补录活跃NPC档案({ social, 活跃NPC列表: [{ 姓名: '俞振海' }, { 姓名: '黑衣人' }, { 姓名: '角色3' }] })).toBe(social);
+    });
 });

@@ -21,8 +21,18 @@ const view = (layers: object[]) => {
     return <RegionMap nodes={[tree.根节点!]} currentNodeId="inn" currentLocationName="回春驿"
         onSelect={vi.fn()} onLocateCurrent={vi.fn()} />;
 };
-const boxes = (elements: Iterable<Element>) => Array.from(elements, el =>
-    ['x', 'y', 'width', 'height'].map(attr => el.getAttribute(attr)).join('/'));
+/** 房间现在是圆形（cx/cy/r），迷雾格是矩形；统一折算成格子中心再比对占位。 */
+const 格子中心 = (el: Element) => {
+    const cx = el.getAttribute('cx');
+    if (cx !== null) {
+        return [Number(cx), Number(el.getAttribute('cy') || 0)].map(v => v.toFixed(2)).join('/');
+    }
+    return [
+        Number(el.getAttribute('x') || 0) + Number(el.getAttribute('width') || 0) / 2,
+        Number(el.getAttribute('y') || 0) + Number(el.getAttribute('height') || 0) / 2
+    ].map(v => v.toFixed(2)).join('/');
+};
+const boxes = (elements: Iterable<Element>) => Array.from(elements, 格子中心);
 
 describe('场所中的房间与已探明通路', () => {
     it('空场所也有预分区；新房间揭开迷雾，接连扩建后已发现房间仍在原格', () => {

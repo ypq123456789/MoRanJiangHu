@@ -923,6 +923,51 @@ const 装备简述 = (名称: string, 类型: string): string => {
     return '一件随身装备。';
 };
 
+/** 装备类耐久基准：旧档/背景物化留下的 1/1 是占位值，按品质补足可用的耐久上限。 */
+const 装备耐久基准: Record<string, number> = {
+    凡品: 100, 良品: 120, 精品: 150, 上品: 180, 稀有: 220,
+    史诗: 320, 极品: 380, 传说: 500, 神话: 800
+};
+/** 非货币物品底价（下品灵石）：价值缺失时按品质给一个可寄售的估值，避免 0 灵石。 */
+const 物品价值基准: Record<string, number> = {
+    凡品: 5, 良品: 12, 精品: 20, 上品: 50, 稀有: 100,
+    史诗: 500, 极品: 800, 传说: 2000, 神话: 5000
+};
+
+/** 背景物化的占位条目：耐久 1/1、价值 0、原类型只是「杂物」，等 AI 具体化条目来承接真实数值。 */
+const 是背景占位候选 = (item: any, rawType?: string): boolean => (
+    typeof item?.ID === 'string'
+    && item.ID.startsWith('bg_item_')
+    && ['杂物', '杂项', ''].includes(规范化文本(rawType))
+    && 规范化非负数(item?.最大耐久, 0) <= 1
+    && 规范化非负数(item?.价值, 0) <= 0
+);
+
+/**
+ * 占位数值收口：装备类按品质补足耐久，非装备类清掉耐久（残卷/丹药不该显示 1/1），
+ * 非货币物品按品质给底价（避免「价值 0 下品灵石」）。
+ */
+const 补足物品占位数值 = (item: any): void => {
+    if (!item || typeof item !== 'object') return;
+    const 品质档 = 规范化文本(item.品质);
+    const 当前耐久 = 规范化非负数(item.当前耐久, 0);
+    const 最大耐久 = 规范化非负数(item.最大耐久, 0);
+    if (['武器', '防具', '饰品'].includes(规范化文本(item.类型))) {
+        if (最大耐久 <= 1) {
+            item.最大耐久 = 装备耐久基准[品质档] || 装备耐久基准.凡品;
+            item.当前耐久 = item.最大耐久;
+        } else {
+            item.当前耐久 = 当前耐久 > 0 ? Math.min(当前耐久, 最大耐久) : 最大耐久;
+        }
+    } else if (最大耐久 <= 1) {
+        item.当前耐久 = 0;
+        item.最大耐久 = 0;
+    }
+    if (规范化非负数(item.价值, 0) <= 0 && !是否货币类型物品(item.类型)) {
+        item.价值 = 物品价值基准[品质档] || 物品价值基准.凡品;
+    }
+};
+
 export const 推断物品默认类型与描述 = (
     name: string,
     rawType?: string,
@@ -943,6 +988,9 @@ export const 推断物品默认类型与描述 = (
             // 必须落到具体类别：装备详情与背包筛选都只认 武器 / 防具 / 饰品，泛化的「装备」两头都不显示数值。
             类型 = '武器';
         } else if (/(衫|衣|甲|袍|靴|鞋|冠)/u.test(cleanName)) {
+            类型 = '防具';
+        } else if (/(储物袋|储物戒|储物镯|乾坤袋|须弥袋|纳戒|纳物|百宝囊|行囊|背包|包裹|腰袋)/u.test(cleanName)) {
+            // 随身容器穿在腰部，归装备（防具），否则会在「已装备」的同时被算进杂物
             类型 = '防具';
         } else if (/(佩|戒|镯)/u.test(cleanName)) {
             类型 = '饰品';
@@ -1008,9 +1056,18 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
         item.最大堆叠 = Math.max(规范化整数(item?.最大堆叠, 0), item.堆叠数量, 99);
     }
     规范化小件轻物堆叠(item);
+    // 储物袋/乾坤袋/纳戒这类随身容器常被 AI 写成「杂物 / 法器」，可装备栏把它穿在腰部、
+    // 背包「装备」分类只认武器/防具/饰品 —— 不纠正就会出现「已装备却归在杂物」。
+    if (是否储物扩容物品(item) && !['武器', '防具', '饰品'].includes(item.类型)) {
+        item.类型 = '防具';
+    }
     item.价值 = 规范化非负数(item?.价值, 0);
     item.当前耐久 = 规范化非负数(item?.当前耐久, 0);
     item.最大耐久 = 规范化非负数(item?.最大耐久, 0);
+    // 背景物化的占位条目（耐久 1/1、价值 0、原类型只是「杂物」）先保持原样：
+    // 它们还要和 AI 具体化条目归并承接真实数值，提前补默认值会把 AI 给的 35/45 耐久顶掉。
+    // 归并结束后由 补足物品占位数值 统一收口。
+    if (!是背景占位候选(item, rawItemType)) 补足物品占位数值(item);
     item.词条列表 = Array.isArray(item?.词条列表)
         ? item.词条列表.filter((entry: any) => {
             const attr = 规范化文本(entry?.属性);
@@ -1111,10 +1168,22 @@ const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<a
     // 开局窗口：AI 会把背景物品按剧情具体化重述（如「旧储物袋」→「粗布旧储物袋」），
     // 精确同名键不命中导致两条并存（玩家反馈 2 个储物袋）。名称包含关系视为同一件：
     // 只认「bg 名是 AI 名子串」且候选唯一（多个候选时宁可并存，避免误吞不同物品）。
+    // 背景物化的占位条目：类型只有「杂物」、耐久 1/1、价值 0。这类条目只是背景资产的名字占位，
+    // AI 一旦按剧情给出具体化条目（残卷 → 散修吐纳残卷），任何回合都应视为同一件被吸收。
+    const 是背景占位条目 = (entry: any): boolean => 是背景物化条目(entry)
+        && ['杂物', '杂项', ''].includes(规范化文本(entry?.类型))
+        && Number(entry?.最大耐久 || 0) <= 1
+        && Number(entry?.价值 || 0) <= 0;
     const 找背景同件 = (item: any, nameKey: string): number | undefined => {
         const 精确 = bg同名索引.get(nameKey);
         if (typeof 精确 === 'number') return 精确;
-        if (!options?.背景重述不累加 || nameKey.length < 2) return undefined;
+        if (nameKey.length < 2) return undefined;
+        if (!options?.背景重述不累加) {
+            const 占位命中 = [...bg同名索引.entries()].filter(([key, index]) => (
+                key.length >= 2 && nameKey.includes(key) && 是背景占位条目(items[index])
+            ));
+            return 占位命中.length === 1 ? 占位命中[0][1] : undefined;
+        }
         const 命中 = [...bg同名索引.entries()].filter(([key]) => key.length >= 2 && nameKey.includes(key));
         if (命中.length !== 1) return undefined;
         // AI 名若同时包含多个背景名（如「残卷布包」同时含残卷/布包）不能判定同件。
@@ -1127,9 +1196,15 @@ const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<a
         const bgOwnerIndex = !isBgEntry && nameKey ? 找背景同件(item, nameKey) : undefined;
         if (typeof bgOwnerIndex === 'number' && !是装备链保护对象(item)) {
             const bgItem = items[bgOwnerIndex];
+            const bgWasPlaceholder = 是背景占位条目(bgItem);
             if (是否唯一剧情道具(item)) {
                 merged.push(item);
                 return;
+            }
+            // 占位条目被具体化时改用 AI 的更具体名称（残卷 → 散修吐纳残卷），否则玩家只看到泛称
+            const 具体化改名 = bgWasPlaceholder && 取物品名键(item).length > 取物品名键(bgItem).length;
+            if (具体化改名) {
+                bgItem.名称 = item.名称;
             }
             // AI 条目并入既有 bg 条目：类型/品质/描述取信息更全的一侧，数量累加。
             if (规范化文本(item?.类型) && (!规范化文本(bgItem.类型) || bgItem.类型 === '杂物' || bgItem.类型 === '杂项')) {
@@ -1165,7 +1240,10 @@ const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<a
             // 不再累加；普通回合的重复入袋仍沿用累加语义（既有测试固化）。
             const bg份数 = Math.max(1, 规范化整数(bgItem?.堆叠数量, 1));
             const ai份数 = Math.max(1, 规范化整数(item?.堆叠数量, 1));
-            bgItem.堆叠数量 = options?.背景重述不累加 ? Math.max(bg份数, ai份数) : bg份数 + ai份数;
+            // 占位条目本来就是同一件背景资产的名字，AI 具体化重述不额外累加份数；
+            // 同名同件的第二次入袋仍按累加语义（既有测试固化）。
+            const 同件重述 = options?.背景重述不累加 === true || 具体化改名;
+            bgItem.堆叠数量 = 同件重述 ? Math.max(bg份数, ai份数) : bg份数 + ai份数;
             bgItem.是否可堆叠 = true;
             bgItem.最大堆叠 = Math.max(规范化整数(bgItem?.最大堆叠, 0), 规范化整数(item?.最大堆叠, 0), bgItem.堆叠数量, 99);
             return;
@@ -2404,6 +2482,8 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     if (rawMoney.货币桶 && typeof rawMoney.货币桶 === 'object' && !Array.isArray(rawMoney.货币桶)) {
         (role as any).金钱.货币桶 = rawMoney.货币桶;
     }
+    // 占位数值收口：归并完成后统一补耐久/价值，避免把 AI 给出的真实数值顶成默认值
+    if (Array.isArray(role.物品列表)) role.物品列表.forEach((item: any) => 补足物品占位数值(item));
     role.当前负重 = 清理旧储物字段并重算负重(role.物品列表);
     同步角色储物负重上限(role);
     // 多货币汇率系统：迁移旧单位名到新 ID

@@ -89,6 +89,8 @@ describe('地图自动更新解析', () => {
             }
         }
         nodes.push({ ID: 'inn', 名称: '回春驿', 层级: '区地点', 父级ID: '东南甲' });
+        // 主角落在「回春驿」，该场所必须已有房间，主角才能细到房间层。
+        nodes.push({ ID: 'inn-room', 名称: '客房', 层级: '子地点', 父级ID: 'inn' });
         const run = (raw: string, 地图层级: object[] = []) => 生成地图更新({
             mode: 'auto_incremental', apiSettings: { 功能模型占位: {} } as any, worldbooks: [],
             环境: {} as any, 世界: {} as any,
@@ -102,6 +104,29 @@ describe('地图自动更新解析', () => {
             expect(await run(raw)).toMatchObject({ ok: false, phase: 'error', commands: [] });
         }
         expect(await run('<命令>无</命令>', nodes)).toMatchObject({ ok: true, commands: [] });
+    });
+
+    it('主角停在还没有房间的场所上时判定失败并要求补齐房间，补上房间即通过', async () => {
+        const env = { 大地点: '东', 中地点: '东南', 小地点: '东南甲', 具体地点: '回春驿' } as any;
+        const 基底 = [
+            { ID: 'w', 名称: '寰宇', 层级: '寰宇', 父级ID: '' },
+            { ID: 'a', 名称: '东', 层级: '大地点', 父级ID: 'w' },
+            { ID: 'ab', 名称: '东南', 层级: '中地点', 父级ID: 'a' },
+            { ID: 'abc', 名称: '东南甲', 层级: '小地点', 父级ID: 'ab' },
+            { ID: 'inn', 名称: '回春驿', 层级: '区地点', 父级ID: 'abc' }
+        ];
+        const run = (地图层级: any[]) => 生成地图更新({
+            mode: 'auto_incremental', apiSettings: { 功能模型占位: {} } as any, worldbooks: [],
+            环境: env, 世界: { 地图层级 } as any,
+            stateBase: { 环境: env, 世界: { 地图层级 } } as any,
+            currentResponse: { logs: [{ sender: '旁白', text: '你在回春驿落脚。' }] } as any,
+            prefetchedRawText: '<命令>无</命令>'
+        });
+        const 无房间 = await run(基底);
+        expect(无房间).toMatchObject({ ok: false, phase: 'error', commands: [] });
+        expect(无房间.statusText).toContain('还没有房间节点');
+        const 有房间 = await run([...基底, { ID: 'inn-room', 名称: '客房', 层级: '子地点', 父级ID: 'inn' }]);
+        expect(有房间).toMatchObject({ ok: true, phase: 'done' });
     });
 
     it('中间穿插 set 时，后续房间仍通过同一响应的建筑别名绑定父节点', () => {
