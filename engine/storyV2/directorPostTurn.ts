@@ -10,7 +10,7 @@ import { 构建即时记忆条目, 构建短期记忆条目, 写入四段记忆,
 import { 推断物品默认类型与描述, 规范化环境信息, 规范化社交列表 } from '../../hooks/useGame/stateTransforms';
 import { 规范化女主剧情规划状态, 创建空女主剧情规划 } from '../../hooks/useGame/storyState';
 import { 构建环境位置路径, 同步在场NPC当前位置, 判断NPC本回合是否在场 } from '../../hooks/useGame/responseCommandProcessor';
-import { 标准时间串转结构化, 环境时间转标准串, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
+import { normalizeCanonicalGameTime, 标准时间串转结构化, 环境时间转标准串, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
 import { 规范化文本补全消息链, 请求模型文本, type 通用消息 } from '../../services/ai/chatCompletionClient';
 import { 提取首个标签内容 } from '../../services/ai/storyResponseParser';
 import type { GameResponse, OpeningConfig, 世界进行中事件结构, 世界待执行事件结构 } from '../../types';
@@ -81,6 +81,26 @@ const 构建导演后处理提示词 = (params: {
     const bible = state.directorBible;
     const activeAct = bible.宏观分幕大纲.find((a) => a.幕次 === bible.当前幕次) || bible.宏观分幕大纲[0];
 
+    // 女主规划快照：导演必须看到已有条目才能维护全量状态，
+    // 否则全量替换语义会把未提及的旧条目（如甲女主的有效邀约）静默丢掉。
+    const heroinePlanSnapshot = state.女主剧情规划;
+    const heroinePlanLines: string[] = [];
+    if (heroinePlanSnapshot && (
+        (Array.isArray(heroinePlanSnapshot.阶段推进) && heroinePlanSnapshot.阶段推进.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主条目) && heroinePlanSnapshot.女主条目.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主互动事件) && heroinePlanSnapshot.女主互动事件.length > 0)
+        || (Array.isArray(heroinePlanSnapshot.女主镜头规划) && heroinePlanSnapshot.女主镜头规划.length > 0)
+    )) {
+        heroinePlanLines.push(`- 女主剧情规划快照（女主规划更新必须在此基础之上维护，未变化的部分原样保留）：${JSON.stringify({
+            阶段推进: heroinePlanSnapshot.阶段推进 || [],
+            女主条目: heroinePlanSnapshot.女主条目 || [],
+            女主互动事件: heroinePlanSnapshot.女主互动事件 || [],
+            女主镜头规划: heroinePlanSnapshot.女主镜头规划 || []
+        })}`);
+    } else {
+        heroinePlanLines.push('- 女主剧情规划快照：当前为空（未开启女主规划或尚无剧情线时，女主规划更新返回空对象）');
+    }
+
     const compactCast = bible.核心卡司
         .filter((c) => c.姓名 !== state.角色?.姓名)
         .map((c) => ({
@@ -120,7 +140,8 @@ const 构建导演后处理提示词 = (params: {
         `- 势力暗账摘要：${JSON.stringify(bible.势力暗账.map((f) => ({ id: f.id, 名称: f.名称, 领袖: f.领袖, 裂痕: f.内部裂痕, 暗中图谋: f.真实诉求与暗中图谋 })))}`,
         `- 核心卡司与幕后日程：${JSON.stringify(compactCast)}`,
         `- 伏笔台账：${JSON.stringify(compactForeshadows)}`,
-        `- 近期因果轨迹：${JSON.stringify(bible.动态轨迹记录.slice(-5))}`,
+        '- 近期因果轨迹：' + JSON.stringify(bible.动态轨迹记录.slice(-5)),
+        ...heroinePlanLines,
         '',
         '【本回合实际发生内容】',
         `- 玩家输入：${playerInput || '(开局初始化)'}`,
@@ -134,7 +155,7 @@ const 构建导演后处理提示词 = (params: {
         '3. **核心卡司幕后日程推演（尤其第 2~4 层远端棋手！）**：每回合至少推进 2~3 名**尚未到场**的核心卡司（尤其是 L3~L4 远端掌权派/幕后棋手，确保全盘皆活），将他们的 `行动倒计时回合` 推进 `-1` 并填写 `新目标`/`新推进步骤`。**凡倒计时降为 0 的日程，必须产出 1 条具体可感知的【外溢波及】（追查收网/火并余波/密使抵近/坊市动荡）**；若角色已经到场，请在 `新目标`/`新推进步骤` 中把其日程改写为符合当前场面的新诉求，不要一直卡在过时旧日程上！',
         '4. **积极触发动态重规划（Dynamic Re-planning）**：只要玩家本回合采取了改变预设战术或局面前提的行动（例如：原本定调“潜入救人”，玩家却反客为主持信当面喝退/敲诈强敌、或提前识破埋伏、或抢先改换阵营、或当前据点围困已打破需要转场进入黑市/下一区域），**必须将 `动态重规划.需要重规划` 设为 `true`**，写清 `重规划原因` 并立刻更新 `修订当前幕核心矛盾` 与 `修订当前幕破局路径`；若第 1 幕的初始局部危局已解决或转折到位，请将 `推进到幕次` 推进到 `2`！',
         '5. **签发下回合导演简报 (`下回合导演简报`)**：为主剧情渲染层指定下一回合精准的舞台焦点、必守悬念、下一枚应顺手埋设或发酵的 `伏笔ID` 及其**只演表象不剧透真相的演出方式**，以及在场人物此时真实的心思与绝不能说漏嘴的保密底线。',
-        '6. **维护天下大势与女主规划**：当本回合正文或幕后日程推演出**新的远方局势变动**（势力博弈外溢、恩怨发酵、传闻扩散等），写入 `新世界事件`（已爆发的填「进行中」、尚未爆发的填「待执行」+预计时间；无新事件则返回空数组，严禁编造）。同时检查 `女主规划更新`：结合正文与在场女主互动，保持「阶段推进/女主条目/女主互动事件/女主镜头规划」的**全量当前状态**（每次数组整体给出最新值，而非增量）；没有女主剧情线或未开启女主规划时返回空对象，严禁虚构与正文无关的女主事件。',
+        '6. **维护天下大势与女主规划**：当本回合正文或幕后日程推演出**新的远方局势变动**（势力博弈外溢、恩怨发酵、传闻扩散等），写入 `新世界事件`（已爆发的填「进行中」、尚未爆发的填「待执行」+预计时间；无新事件则返回空数组，严禁编造）。同时检查 `女主规划更新`：对照上方的「女主剧情规划快照」，把四个数组（阶段推进/女主条目/女主互动事件/女主镜头规划）的**全量最新状态**整体输出——快照里仍然有效的条目必须原样保留在输出中（可按正文更新其状态），只有确实结束/失效的条目才允许去掉；要清空某个数组就输出空数组 []。没有女主剧情线或未开启女主规划时返回空对象，严禁虚构与正文无关的女主事件。',
         '',
         '可选「交易资产初见」：仅当正文明确盘点该人物自己的全部现款或展示真实随身物品，才提供 { "依据": "逐字引用正文", "余额Base": 整数, "背包": [{"名称":"正文中的物品","数量":1}] }。余额以' + params.tradeUnit + '计。未提及余额就省略，不能把某件商品的价格、要价、预算或付掉的一笔钱当余额；不能按身份或境界编造资产。已经在情境交易面板成交的货币、物件和好感不可再次结算。',
         '请只输出 `<thinking>`（可选）与一个合法 `<导演更新JSON>...</导演更新JSON>`（严禁输出额外闲聊）：',
@@ -588,13 +609,22 @@ export const 执行导演后处理V2 = async (params: {
                 } as 世界进行中事件结构);
             } else {
                 const rawPlanned = typeof evt?.当前进展或执行后影响 === 'string' ? evt.当前进展或执行后影响.trim() : '';
+                // 导演可能在「发生时机」里给出预计执行时间（如 "待执行（3:01:02:18:30）"），
+                // 必须提取并采纳为计划/最早执行时间，而不是一律回落到当前时间。
+                const rawTiming = typeof evt?.发生时机 === 'string' ? evt.发生时机 : '';
+                const plannedTimeMatch = rawTiming.match(/(\d{1,6}:\d{1,2}:\d{1,2}:\d{1,2}:\d{1,2})/);
+                const plannedCanon = plannedTimeMatch ? normalizeCanonicalGameTime(plannedTimeMatch[1]) : null;
+                const plannedStructured = plannedCanon ? 标准时间串转结构化(plannedCanon) : null;
+                const basePendingTime = (plannedCanon && plannedStructured && plannedCanon >= nextCanon)
+                    ? plannedCanon
+                    : nextCanon;
                 pendingEventPool.push({
                     事件名: name,
                     类型: typeof evt?.类型 === 'string' && evt.类型.trim() ? evt.类型.trim() : '势力博弈外溢',
                     事件说明: desc,
-                    计划执行时间: 标准时间串转结构化(nextCanon) ? nextCanon : nextCanon,
-                    最早执行时间: nextCanon,
-                    最晚执行时间: 推进标准时间分钟(nextCanon, 1440),
+                    计划执行时间: basePendingTime,
+                    最早执行时间: basePendingTime,
+                    最晚执行时间: 推进标准时间分钟(basePendingTime, 1440),
                     前置条件: [],
                     触发条件: rawPlanned ? [rawPlanned] : [],
                     阻断条件: [],
@@ -618,24 +648,66 @@ export const 执行导演后处理V2 = async (params: {
     }
 
     // 5.6 Heroine plan full-state refresh (导演统一产出，替代旧队列规划分析的女主命令)
+    // 合并语义（与提示词第 6 职责对齐）：键存在即全量采纳——显式空数组 [] 表示导演确认清空；
+    // 键缺失（undefined）才保留快照旧值，防止模型偷懒漏写导致旧条目静默丢失。
+    // 非空数组按身份键做条目级合并：导演输出的条目覆盖快照同名条目（后写覆盖先写），
+    // 快照中导演本回合未提及的条目原样补回，兜底「模型漏写」造成的静默丢失。
     let nextHeroinePlan = state.女主剧情规划;
     let heroinePlanApplied = false;
     const heroinePatch = parsed.女主规划更新;
     if (heroinePatch && typeof heroinePatch === 'object' && !Array.isArray(heroinePatch)) {
         const base = nextHeroinePlan || 创建空女主剧情规划();
+        const 取数组或空 = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
+        const 取条目文本 = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+        const 身份键 = (v: unknown): string => 取条目文本(v).toLowerCase();
+        // 条目级合并：导演条目优先（后写覆盖先写），快照未被导演提及的条目按身份键补回
+        const 条目级合并 = (dirArr: unknown[], baseArr: unknown[], keyOf: (item: any) => string): unknown[] => {
+            const 导演键集合 = new Set(
+                dirArr.map((item: any) => keyOf(item)).filter((k) => k)
+            );
+            const baseRest = baseArr.filter((item: any) => {
+                const k = keyOf(item);
+                return k && !导演键集合.has(k);
+            });
+            return [...baseRest, ...dirArr];
+        };
+        const 阶段推进数组 = 取数组或空(heroinePatch.阶段推进);
+        const 女主条目数组 = 取数组或空(heroinePatch.女主条目);
+        const 女主互动事件数组 = 取数组或空(heroinePatch.女主互动事件);
+        const 女主镜头规划数组 = 取数组或空(heroinePatch.女主镜头规划);
+        const 阶段推进合并 = 阶段推进数组 === undefined
+            ? base.阶段推进
+            : (阶段推进数组.length > 0
+                ? 条目级合并(阶段推进数组, base.阶段推进, (item: any) => 身份键(item?.阶段名))
+                : []);
+        const 女主条目合并 = 女主条目数组 === undefined
+            ? base.女主条目
+            : (女主条目数组.length > 0
+                ? 条目级合并(女主条目数组, base.女主条目, (item: any) => 身份键(item?.女主姓名))
+                : []);
+        const 互动事件合并 = 女主互动事件数组 === undefined
+            ? base.女主互动事件
+            : (女主互动事件数组.length > 0
+                ? 条目级合并(
+                    女主互动事件数组,
+                    base.女主互动事件,
+                    (item: any) => `${身份键(item?.女主姓名)}|${身份键(item?.事件名)}`
+                )
+                : []);
+        const 镜头规划合并 = 女主镜头规划数组 === undefined
+            ? base.女主镜头规划
+            : (女主镜头规划数组.length > 0
+                ? 条目级合并(
+                    女主镜头规划数组,
+                    base.女主镜头规划,
+                    (item: any) => `${身份键(item?.女主姓名)}|${身份键(item?.镜头标题)}`
+                )
+                : []);
         const merged = {
-            阶段推进: Array.isArray(heroinePatch.阶段推进) && heroinePatch.阶段推进.length > 0
-                ? heroinePatch.阶段推进
-                : base.阶段推进,
-            女主条目: Array.isArray(heroinePatch.女主条目) && heroinePatch.女主条目.length > 0
-                ? heroinePatch.女主条目
-                : base.女主条目,
-            女主互动事件: Array.isArray(heroinePatch.女主互动事件) && heroinePatch.女主互动事件.length > 0
-                ? heroinePatch.女主互动事件
-                : base.女主互动事件,
-            女主镜头规划: Array.isArray(heroinePatch.女主镜头规划) && heroinePatch.女主镜头规划.length > 0
-                ? heroinePatch.女主镜头规划
-                : base.女主镜头规划
+            阶段推进: 阶段推进合并,
+            女主条目: 女主条目合并,
+            女主互动事件: 互动事件合并,
+            女主镜头规划: 镜头规划合并
         };
         const normalized = 规范化女主剧情规划状态(merged);
         if (normalized && (normalized.阶段推进.length > 0 || normalized.女主条目.length > 0

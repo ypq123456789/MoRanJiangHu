@@ -408,7 +408,12 @@ export const 获取已装配功法列表 = (
     slots?: 功法装配槽位结构,
     options?: { 禁止自动补装?: boolean }
 ): 功法结构[] => {
-    const normalized = 规范化功法装配(arts, slots, options);
+    // 直接复用调用方已规范化的槽位（refs），不再二次规范化。
+    // 之前这里重复跑一遍 规范化功法装配，与第一次规范化在「辅修超限截断」场景下结果不一致：
+    // 被截断的功法第一次已登记 seen（跳过自动补装），第二次却能补进主修，
+    // 导致 查询功法已装配槽位(slots, art) 查不到槽位、战斗面板按 1.0 倍率计入。
+    // 槽位本来就是 规范化功法装配 的产物，直接使用即可保证两次结果一致。
+    const normalized = slots ?? 规范化功法装配(arts, undefined, options);
     const refs = [
         normalized.主修心法,
         ...normalized.辅修心法,
