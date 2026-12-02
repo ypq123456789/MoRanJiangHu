@@ -473,10 +473,11 @@ export const 同步在场NPC当前位置 = (
     });
 };
 
-const 同步当前视角在场状态 = (
+export const 同步当前视角在场状态 = (
     response: GameResponse,
     socialList: any[],
-    playerName?: string
+    playerName?: string,
+    playerLocation?: string
 ): any[] => {
     if (!Array.isArray(socialList) || socialList.length <= 0) return socialList;
     const responseFactText = 提取响应事实文本(response);
@@ -486,6 +487,7 @@ const 同步当前视角在场状态 = (
         现场确认事实正则.test(sentence)
         && !现场缺席事实正则.test(sentence)
     )) || dialogueSenderKeys.size > 0;
+    const 主角房间 = typeof playerLocation === 'string' ? playerLocation.trim() : '';
     return socialList.map((npc: any) => {
         if (!npc || typeof npc !== 'object') return npc;
         if (NPC已死亡(npc)) return { ...npc, 是否在场: false };
@@ -494,8 +496,49 @@ const 同步当前视角在场状态 = (
             if (hasCurrentSceneAnchor && npc.是否在场 === true) return { ...npc, 是否在场: false };
             return npc;
         }
+        // 三个条件同时成立才拦：
+        //   ① 推断依据只有「对白 sender」（正文里没有任何一句把他钉在主角眼前）
+        //   ② AI 明确记了「是否在场=false」
+        //   ③ 这个人被记在与主角不同的房间
+        // 对白发送者只说明这个人开了口，不代表人在主角房间——隔壁议论、转述、回忆里的声音
+        // 都会带 sender。真实 AI 局实测：周明、赵顺位置「东厢」、是否在场=false，主角在
+        // 「杂役西厢」，两人只在正文里议论了几句，就被 sender 规则改成在场，地图上画到了主角房间外。
+        // 三个条件缺一不可：只凭「没有正面确认句」就拦，会把「人在主角跟前说话」的常态
+        // （杨青儿当面递账册）误判成不在场；正文明确写他站到主角面前时，以正文为准。
+        // 反方向（正文写明离场 → 改成不在场）仍然允许，用于兜住 AI 漏改的情况。
+        if (
+            nextPresent === true
+            && npc.是否在场 === false
+            && 对白之外无现场证据(npc, responseFactText, dialogueSenderKeys)
+            && NPC被记在别的房间(npc, 主角房间)
+        ) {
+            return npc;
+        }
         return npc.是否在场 === nextPresent ? npc : { ...npc, 是否在场: nextPresent };
     });
+};
+
+/** 这个人物在正文里除了「开口说话」之外，没有被任何句子钉在主角眼前。 */
+const 对白之外无现场证据 = (
+    npc: any,
+    responseFactText: string,
+    dialogueSenderKeys: Set<string>
+): boolean => {
+    const names = 读取NPC名称列表(npc);
+    const isSpeaker = names.some((name) => dialogueSenderKeys.has(归一化文本键(name)));
+    if (!isSpeaker) return false;
+    const related = 拆分事实句(responseFactText).filter((sentence) => names.some((name) => sentence.includes(name)));
+    return !related.some((sentence) => 现场确认事实正则.test(sentence) && !现场缺席事实正则.test(sentence));
+};
+
+/** AI 把这个人物记在了一个明确存在、且不是主角所在房间的位置。 */
+const NPC被记在别的房间 = (npc: any, playerLocation: string): boolean => {
+    if (!playerLocation) return false;
+    const recorded = [npc?.当前位置, npc?.当前地点]
+        .map((value: unknown) => (typeof value === 'string' ? value.trim() : ''))
+        .filter(Boolean);
+    if (recorded.length <= 0) return false;
+    return recorded.every((place) => place !== playerLocation);
 };
 
 const 提取响应实名 = (response: GameResponse, playerName?: string): string[] => {
@@ -1953,7 +1996,7 @@ export const 执行响应命令处理 = (
             { 合并同名: false }
         );
         socialBuffer = deps.规范化社交列表(
-            同步当前视角在场状态(response, socialBuffer, charBuffer?.姓名),
+            同步当前视角在场状态(response, socialBuffer, charBuffer?.姓名, envBuffer?.具体地点),
             { 合并同名: false }
         );
         socialBuffer = deps.规范化社交列表(
@@ -2100,7 +2143,8 @@ export const 执行响应命令处理 = (
                             { heroinePlanEnabled }
                         )
                     ),
-                    charBuffer?.姓名
+                    charBuffer?.姓名,
+                    envBuffer?.具体地点
                 ),
                 charBuffer?.姓名
             ),

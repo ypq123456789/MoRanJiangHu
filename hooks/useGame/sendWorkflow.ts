@@ -2708,10 +2708,16 @@ export const 执行主剧情发送工作流 = async (
                         options?.onWorldEvolutionProgress?.({ phase: 'cancelled', text: '2.0 离屏演化已取消。' });
                         return;
                     }
-                    console.warn('2.0 导演后处理失败，已保留正文并跳过本轮后台记账', postErr);
+                    // 这个 catch 同时包住「导演推演」和「导演成功后的自动存档」。导演已完成时抛出的是
+                    // 后续阶段（自动存档）的错误，不能记成「导演推演失败」，否则诊断包归因错误。
+                    const 失败阶段 = directorCompleted ? 'director_post_save' : 'director_post_turn';
+                    const 失败标题 = directorCompleted ? '2.0 导演推演成功，后续自动存档失败' : '2.0 导演推演失败';
+                    console.warn(directorCompleted
+                        ? '2.0 导演推演成功，但后续自动存档失败，正文与推演结果已保留'
+                        : '2.0 导演后处理失败，已保留正文并跳过本轮后台记账', postErr);
                     // 导演失败必须留堆栈：只有 console.warn 的话线上诊断包查不到出错文件与行号。
-                    recordDiagnosticLog('error', ['2.0 导演推演失败', {
-                        stage: 'director_post_turn',
+                    recordDiagnosticLog('error', [失败标题, {
+                        stage: 失败阶段,
                         message: postErr instanceof Error ? postErr.message : String(postErr),
                         stack: typeof (postErr as { stack?: unknown })?.stack === 'string' ? (postErr as { stack: string }).stack : undefined,
                         turnIndex: v2State.turnIndex,

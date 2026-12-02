@@ -12,7 +12,7 @@ import {
 import { 获取物品已选图标地址, 物品已在图库中, 提取图库物品名称, 查询用户图库图片 } from '../../../utils/itemImage';
 import type { 用户图库条目 } from '../../../services/dbService';
 import { 获取物品明细分组 } from '../../../utils/rulebook';
-import { 是否杂物类物品 } from '../../../utils/inventoryActions';
+import { 是否杂物类物品, 是否装备类物品 } from '../../../utils/inventoryActions';
 import { 获取题材界面文案 } from '../../../utils/resourceLabels';
 import { 获取世界观BaseAmount单位标签, 获取世界观货币卡片信息, 获取背包货币物品聚合列表, 获取货币显示模式, 获取货币完整单位标签, 获取角色金钱BaseAmount, 计算货币物品兑换底层总值, 底层总值转角色金钱, 是否货币类物品, 格式化世界观BaseAmount } from '../../../utils/currencyDisplay';
 
@@ -33,7 +33,7 @@ interface Props {
 
 type ItemCategory = '全部' | '装备' | '任务道具' | '消耗品' | '材料' | '秘籍' | '杂物';
 
-const TYPE_ORDER = ['武器', '防具', '饰品', '任务道具', '秘籍', '消耗品', '材料', '杂物', '杂项'];
+const TYPE_ORDER = ['武器', '防具', '饰品', '储物', '任务道具', '秘籍', '消耗品', '材料', '杂物', '杂项'];
 const QUALITY_ORDER = ['传说', '绝世', '极品', '上品', '良品', '凡品'];
 const CATEGORIES: ItemCategory[] = ['全部', '装备', '任务道具', '消耗品', '材料', '秘籍', '杂物'];
 
@@ -48,7 +48,7 @@ const getSafeText = (value: unknown, fallback = '') => (
 
 const getCategoryCount = (items: any[], category: ItemCategory) => {
     if (category === '全部') return items.length;
-    if (category === '装备') return items.filter((item) => ['武器', '防具', '饰品'].includes(getSafeText(item?.类型))).length;
+    if (category === '装备') return items.filter(是否装备类物品).length;
     if (category === '杂物') return items.filter(是否杂物类物品).length;
     if (category === '材料') return items.filter((item) => { const t = getSafeText(item?.类型); return t === '材料' || t.startsWith('货币:'); }).length;
     return items.filter((item) => getSafeText(item?.类型) === category).length;
@@ -63,6 +63,8 @@ const renderItemIcon = (type: string, className: string) => {
             return <svg {...props}><path d="M7 3h10l2 3v15H5V6l2-3zm1 5h8V6H8v2zm0 4h8v2H8v-2zm0 4h5v2H8v-2z" /></svg>;
         case '防具':
             return <svg {...props}><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z" /></svg>;
+        case '储物':
+            return <svg {...props}><path d="M9 7C9 5.3 10.3 4 12 4C13.7 4 15 5.3 15 7H17C18.1 7 19 7.9 19 9V19C19 20.1 18.1 21 17 21H7C5.9 21 5 20.1 5 19V9C5 7.9 5.9 7 7 7H9ZM11 7H13C13 6.4 12.6 6 12 6C11.4 6 11 6.4 11 7ZM8 11V13H16V11H8Z" /></svg>;
         case '饰品':
             return <svg {...props}><path d="M12 2C7.03 2 3 6.03 3 11c0 4.97 4.03 9 9 9s9-4.03 9-9c0-4.97-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7zm0-12c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z" /></svg>;
         case '消耗品':
@@ -138,7 +140,7 @@ const MobileInventoryModal: React.FC<Props> = ({ character, openingConfig, onClo
         const filtered = items.filter((item: any) => {
             const type = getSafeText(item?.类型);
             if (activeCategory === '全部') return true;
-            if (activeCategory === '装备') return ['武器', '防具', '饰品'].includes(type);
+            if (activeCategory === '装备') return 是否装备类物品(item);
             if (activeCategory === '杂物') return 是否杂物类物品(item);
             if (activeCategory === '材料') return type === '材料' || type.startsWith('货币:');
             return type === activeCategory;
@@ -174,7 +176,7 @@ const MobileInventoryModal: React.FC<Props> = ({ character, openingConfig, onClo
         if (matched) {
             setSelectedItem(matched);
             const type = getSafeText(matched?.类型);
-            if (['武器', '防具', '饰品'].includes(type)) setActiveCategory('装备');
+            if (是否装备类物品(matched)) setActiveCategory('装备');
             else if (type === '任务道具' || type === '消耗品' || type === '材料' || type === '秘籍') setActiveCategory(type as ItemCategory);
             else if (是否杂物类物品(matched)) setActiveCategory('杂物');
             else setActiveCategory('全部');

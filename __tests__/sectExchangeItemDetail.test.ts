@@ -96,6 +96,39 @@ describe('补全门派商品实体字段', () => {
         expect(good.格挡率).toBe(20);
     });
 
+    it('饰品与法宝必带一条固有增益：凡品也有属性，并入词条后装备计算能读到（v2.0.12 截图「青竹飞剑」）', () => {
+        // 旧实现只给武器/防具/消耗品补数值；饰品/法宝全靠随机词条，而词条上品起才可能出现，
+        // 于是凡品/良品的法宝在聚宝阁只剩一句描述。
+        const 青竹飞剑 = 补全门派商品实体字段({ id: 'g9', 物品名称: '青竹飞剑', 类型: '法宝', 品质: '凡品', 兑换价格: 40, 要求职位: '外门弟子' });
+        expect(青竹飞剑.词条列表.length).toBeGreaterThanOrEqual(1);
+        expect(青竹飞剑.词条列表[0]).toMatchObject({ 名称: '锋锐', 属性: '物理攻击' });
+        expect(青竹飞剑.词条列表[0].数值).toBeGreaterThan(0);
+        const 分组 = 获取物品明细分组(青竹飞剑);
+        const 装备组 = 分组.find(group => group.标题 === '装备属性');
+        expect(装备组).toBeTruthy();
+        expect(装备组!.条目.some(entry => entry.标签.includes('法宝定位'))).toBe(true);
+        expect(分组.find(group => group.标题 === '词条增益')?.条目.some(entry => entry.标签.includes('锋锐'))).toBe(true);
+        // 同名同品质同价格 → 同一组数值（读档不抖动）
+        const again = 补全门派商品实体字段({ id: 'g9', 物品名称: '青竹飞剑', 类型: '法宝', 品质: '凡品', 兑换价格: 40 });
+        expect(again.词条列表).toEqual(青竹飞剑.词条列表);
+
+        const 玉佩 = 补全门派商品实体字段({ id: 'g10', 物品名称: '暖玉佩', 类型: '饰品', 品质: '良品', 兑换价格: 60 });
+        expect(玉佩.词条列表.length).toBeGreaterThanOrEqual(1);
+        // 名称词根命中「玉」→ 聚灵
+        expect(玉佩.词条列表.some((entry: any) => entry.名称 === '聚灵')).toBe(true);
+    });
+
+    it('上品饰品的随机词条与固有增益并存，固有增益不重复', () => {
+        let 带随机词条 = 0;
+        for (let price = 10; price < 60; price += 3) {
+            const good = 补全门派商品实体字段({ id: 'g', 物品名称: '灵玉戒指', 类型: '饰品', 品质: '上品', 兑换价格: price });
+            expect(good.词条列表.filter((entry: any) => entry.名称 === '聚灵')).toHaveLength(1);
+            if (good.词条列表.length >= 2) 带随机词条++;
+        }
+        // 17 个样本里至少有一些拿到了额外随机词条（上品随机词条概率 35%）
+        expect(带随机词条).toBeGreaterThan(0);
+    });
+
     it('空对象与缺名称条目原样返回不崩溃', () => {
         expect(补全门派商品实体字段(null)).toBeNull();
         expect(补全门派商品实体字段(undefined)).toBeUndefined();
