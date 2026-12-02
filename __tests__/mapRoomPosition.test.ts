@@ -127,3 +127,51 @@ describe('开局和旧档的房间定位', () => {
         expect(departedPeople.get('inn')?.map((item) => item.name) || []).not.toContain('俞月荷');
     });
 });
+
+describe('不在场的 NPC 不会因为正文里开了口就被画进主角房间（真实 AI 局复现）', () => {
+    // 2026-12-02 真实 AI 开局：主角在「杂役西厢」，周明、赵顺在东厢互相议论，
+    // 变量模型明确写了 是否在场=false、当前位置=东厢。旧逻辑只要 logs 里有某人的对白就判他在场。
+    const response = {
+        logs: [
+            { sender: '周明', content: '走快些吧，这鬼天气冷得邪乎。' },
+            { sender: '赵顺', content: '你小声点，没瞧见陈执事屋里的灯到现在还亮着么？' },
+            { sender: '周明', content: '走吧走吧，赶紧回东厢把门闩紧了睡觉。' }
+        ],
+        正文: '隔壁东厢传来周明与赵顺的低声议论。俞月荷坐在你对面，轻声道：夜深了。'
+    } as any;
+    const 周明 = { 姓名: '周明', 是否在场: false, 当前位置: '东厢', 当前地点: '东厢' };
+    const 赵顺 = { 姓名: '赵顺', 是否在场: false, 当前位置: '东厢', 当前地点: '东厢' };
+    const 俞月荷 = { 姓名: '俞月荷', 是否在场: true, 当前位置: '杂役西厢', 当前地点: '杂役西厢' };
+
+    it('AI 写明不在场、且记在别的房间的人，仅凭对白 sender 不被翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const synced = 同步当前视角在场状态(response, [周明, 赵顺, 俞月荷] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+        expect(synced[1].是否在场).toBe(false);
+        expect(synced[2].是否在场).toBe(true);
+    });
+
+    it('正文明确写他站在主角眼前时，仍以正文为准改成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = { ...response, 正文: '周明站在你面前，低声说道：师弟，执事在找你。' } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('人就记在主角房间时，开口说话仍推定为在场（不因为缺少正面确认句而被误拦）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const 杨青儿 = { 姓名: '杨青儿', 是否在场: false, 当前位置: '杂役西厢', 当前地点: '杂役西厢' };
+        const scene = {
+            logs: [{ sender: '杨青儿', content: '兄长，账册已经带来了。' }],
+            正文: '杨青儿把账册放在桌上。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [杨青儿] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('不知道主角在哪个房间时不拦，保持修复前的行为', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const synced = 同步当前视角在场状态(response, [{ ...周明 }] as any[], '杨培强');
+        expect(synced[0].是否在场).toBe(true);
+    });
+});

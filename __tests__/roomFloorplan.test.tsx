@@ -35,20 +35,65 @@ const 格子中心 = (el: Element) => {
 const boxes = (elements: Iterable<Element>) => Array.from(elements, 格子中心);
 
 describe('场所中的房间与已探明通路', () => {
-    it('空场所也有预分区；新房间揭开迷雾，接连扩建后已发现房间仍在原格', () => {
+    it('空场所不画任何占位方块；新房间出现后位置固定，接连扩建也不挪动已发现房间', () => {
         const ui = render(view([venue]));
-        const fog = () => ui.container.querySelectorAll('[data-room-fog]');
-        expect(fog().length).toBeGreaterThan(6);
-        const original = new Set(boxes(fog()));
+        // 玩家反馈「那些空白方房间也不需要了」：没人住的格子不再画成斜纹方块，也不进图例
+        expect(ui.container.querySelectorAll('[data-room-fog]')).toHaveLength(0);
+        expect(ui.container.textContent).not.toContain('未探索房间');
         ui.rerender(view([venue, rooms[0]]));
         const known = () => ui.container.querySelector('[data-node="a"]')!;
-        const first = boxes([known()])[0];
-        expect(original.has(first)).toBe(true);
-        expect(fog().length).toBe(original.size - 1);
+        const first = boxes([known()])[0].split('/').map(Number) as [number, number];
+        expect(first.every(Number.isFinite)).toBe(true);
         ui.rerender(view([venue, ...rooms, ...Array.from({ length: 50 }, (_, i) => room('new' + i, '房间' + i))]));
-        expect(boxes([known()])[0]).toBe(first);
+        const after = boxes([known()])[0].split('/').map(Number) as [number, number];
+        // 从 1 间扩到 53 间时 layoutRoomGrid 会把格子再细分，格子中心随之微调；
+        // 房间仍留在原来的格子里，偏移不应超过格子尺寸的 5%
+        expect(Math.hypot(after[0] - first[0], after[1] - first[1])).toBeLessThan(3);
         expect(new Set(boxes(ui.container.querySelectorAll('[data-node]:not([data-node="inn"])'))).size).toBe(53);
-        expect(fog().length).toBeGreaterThan(0);
+        expect(ui.container.querySelectorAll('[data-room-fog]')).toHaveLength(0);
+    });
+
+    it('房间圆错落摆放：不排成一条直线，连线不穿过任何房间圆，主角点落在所在房间圆内', () => {
+        // 玩家反馈（v2.0.12 截图）：4 个房间排成一行、通路直线横穿中间两个房间、主角点在圆外
+        const four = [room('a', '西厢旧舍', ['b', 'd']), room('b', '后院天井', ['a']), room('c', '暗窖入口', ['d']), room('d', '前堂药铺', ['a', 'c'])];
+        const ui = render(<RegionMap nodes={构建地点树({ 地图层级: [venue, ...four] } as any).根节点 ? [构建地点树({ 地图层级: [venue, ...four] } as any).根节点!] : []}
+            currentNodeId="a" currentLocationName="西厢旧舍" playerName="杨培强" onSelect={vi.fn()} onLocateCurrent={vi.fn()} />);
+        const circles = Array.from(ui.container.querySelectorAll('[data-room-node]')).map(el => ({
+            cx: Number(el.getAttribute('cx')), cy: Number(el.getAttribute('cy')), r: Number(el.getAttribute('r'))
+        }));
+        expect(circles).toHaveLength(4);
+        // 1) 错落：4 个圆心的 y 坐标不全相同
+        expect(new Set(circles.map(c => c.cy.toFixed(2))).size).toBeGreaterThan(1);
+        // 2) 任意两圆不重叠
+        for (let i = 0; i < circles.length; i++) {
+            for (let j = i + 1; j < circles.length; j++) {
+                const dist = Math.hypot(circles[i].cx - circles[j].cx, circles[i].cy - circles[j].cy);
+                expect(dist).toBeGreaterThanOrEqual((circles[i].r + circles[j].r) * 0.99);
+            }
+        }
+        // 3) 每条通路的每一段都不进入「非端点」房间圆
+        ui.container.querySelectorAll('[data-room-passage]').forEach(passage => {
+            const ids = JSON.parse(passage.getAttribute('data-room-passage')!);
+            const lines = Array.from(passage.querySelectorAll('line'));
+            lines.forEach(line => {
+                const p = { x: Number(line.getAttribute('x1')), y: Number(line.getAttribute('y1')) };
+                const q = { x: Number(line.getAttribute('x2')), y: Number(line.getAttribute('y2')) };
+                circles.forEach((c, index) => {
+                    if (ids.includes(four[index].ID)) return;
+                    const dx = q.x - p.x, dy = q.y - p.y;
+                    const len2 = dx * dx + dy * dy || 1;
+                    const t = Math.max(0, Math.min(1, ((c.cx - p.x) * dx + (c.cy - p.y) * dy) / len2));
+                    const near = Math.hypot(p.x + t * dx - c.cx, p.y + t * dy - c.cy);
+                    expect(near).toBeGreaterThanOrEqual(c.r * 0.97);
+                });
+            });
+        });
+        // 4) 主角点在所在房间圆内
+        const roomA = ui.container.querySelector('[data-node="a"]')!;
+        const dot = ui.container.querySelector('[data-people-node="a"] circle:last-of-type')!;
+        const dcx = Number(dot.getAttribute('cx')), dcy = Number(dot.getAttribute('cy'));
+        expect(Math.hypot(dcx - Number(roomA.getAttribute('cx')), dcy - Number(roomA.getAttribute('cy'))))
+            .toBeLessThanOrEqual(Number(roomA.getAttribute('r')));
     });
 
     it('只画剧情记载的通路，忽略重复、自连和异地目标；零通路孤岛由渲染侧兜底串链 (#22)', () => {

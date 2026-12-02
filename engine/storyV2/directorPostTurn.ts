@@ -1,6 +1,7 @@
 import {
     将导演圣经投影为剧情规划视图,
     净化玩家可见圣经文案,
+    规范化导演圣经,
     type DirectorCharacterProfile,
     type DirectorWorldBible,
     type ForeshadowingStatus,
@@ -221,7 +222,14 @@ export const 执行导演后处理V2 = async (params: {
     onDelta?: (delta: string, accumulated: string) => void;
 }): Promise<DirectorPostTurnResult> => {
     const t0 = Date.now();
-    const { state, apiConfig, storyResponse, playerInput, openingConfig, signal, onDelta } = params;
+    // 圣经先规范化再使用。调用方传入的圣经可能来自旧存档或只写了部分字段的对象
+    // （truthy 但缺 核心卡司/伏笔台账 等数组字段），直接使用会在下方构建提示词的
+    // 核心卡司.filter 处抛 `Cannot read properties of undefined (reading 'filter')`，
+    // 整段导演推演（含并入的动态世界 / 规划分析）随之全红。
+    // 真实 AI 回放实测：这是「开局导演推演 reading 'filter'」的触发点，
+    // 与女主规划合并处同名报错是两个不同的崩点。规范化只补齐缺失的数组/对象字段，已有内容原样保留。
+    const state = { ...params.state, directorBible: 规范化导演圣经(params.state?.directorBible) };
+    const { apiConfig, storyResponse, playerInput, openingConfig, signal, onDelta } = params;
     const storyBody = 提取响应正文文本(storyResponse);
     const shortTerm = (storyResponse.shortTerm || '').trim() || storyBody.slice(0, 140);
 
@@ -879,8 +887,10 @@ export const 执行导演后处理V2 = async (params: {
         timestamp: nextCanon
     });
 
+    // 历史记录可能缺失或被写成了非数组（旧存档/残缺状态）。这一步在模型调用与全部状态推演之后，
+    // 若在这里展开崩溃，整段导演推演的结果都会丢掉。非数组一律当作空历史。
     const nextHistory = [
-        ...state.历史记录,
+        ...(Array.isArray(state.历史记录) ? state.历史记录 : []),
         ...(state.turnIndex > 0 ? [{ role: 'user' as const, content: playerInput, gameTime: 环境时间转标准串(state.环境) || nextCanon, timestamp: Date.now() }] : []),
         {
             role: 'assistant' as const,

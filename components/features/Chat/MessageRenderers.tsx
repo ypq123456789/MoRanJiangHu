@@ -342,16 +342,29 @@ const 规范化物品引用文本 = (value: unknown): string => (
         : ''
 );
 
-const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => {
+export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => {
     const target = 规范化物品引用文本(name);
     if (!target) return null;
     const items = Array.isArray(inventoryItems) ? inventoryItems : [];
-    return items.find((item) => {
+    // 1) 精确匹配：名称或 ID 与正文叫法完全一致
+    const exact = items.find((item) => {
         const itemName = 规范化物品引用文本(item?.名称);
         const itemId = 规范化物品引用文本(item?.ID);
         return itemName === target || itemId === target;
-    }) || null;
+    });
+    if (exact) return exact;
+    // 2) 模糊匹配：正文用简称，物品列表里是全称（真实 AI 局：正文「残卷」↔物品「散修吐纳残卷」）。
+    //    只认「一方完整包含另一方」且短的一方至少 2 个字，避免单字乱链；多候选时取名称最短的那个（最接近简称）。
+    const fuzzy = items
+        .filter((item) => {
+            const itemName = 规范化物品引用文本(item?.名称);
+            if (!itemName || itemName.length < 2 || target.length < 2) return false;
+            return itemName.includes(target) || target.includes(itemName);
+        })
+        .sort((a, b) => 规范化物品引用文本(a?.名称).length - 规范化物品引用文本(b?.名称).length);
+    return fuzzy[0] || null;
 };
+
 
 type 档案引用目标 =
     | { kind: 'item'; item: any }
@@ -436,6 +449,9 @@ const EntityTooltip: React.FC<{
     const tooltipRef = React.useRef<HTMLSpanElement | null>(null);
     // 悬浮框可读性上限：特质效果等长文本超过视口一半时截断为受限预览，避免定位函数算出负 top / 底部出界后不可读
     const [maxHeight, setMaxHeight] = useState<number | null>(null);
+    // 内容是否真的被高度上限截断。底部渐隐遮罩只在这种情况下画：
+    // 旧版无条件渲染，短内容的悬浮框底部也压着一条黑色渐变，白天主题下就是一条白/灰色的遮罩盖住最后一行（玩家反馈）。
+    const [clipped, setClipped] = useState(false);
 
     const update = useCallback(() => {
         const anchor = anchorRef.current;
@@ -444,12 +460,14 @@ const EntityTooltip: React.FC<{
         const anchorRect = anchor.getBoundingClientRect();
         const tooltipSize = { width: tooltip.offsetWidth, height: tooltip.offsetHeight };
         setRect(计算悬浮框位置(anchorRect, tooltipSize, { width: window.innerWidth, height: window.innerHeight }));
+        setClipped(tooltip.scrollHeight - tooltip.clientHeight > 2);
     }, [anchorRef]);
 
     useEffect(() => {
         if (!open) {
             setRect(null);
             setMaxHeight(null);
+            setClipped(false);
             return;
         }
         // 视口可用高度的一半作为高度上限（上下两种弹出方向都留出锚点空间）
@@ -483,6 +501,14 @@ const EntityTooltip: React.FC<{
         faction: 'border-orange-400/35 bg-[#1a110b]/95 text-orange-50',
         person: 'border-sky-400/35 bg-[#0b1520]/95 text-sky-50'
     }[tone];
+    // 底部渐隐遮罩的起始色 = 该 tone 悬浮框的底色，遮罩才像「内容淡出」而不是一条异色的带子
+    const toneFade = {
+        item: 'from-[#11100d]',
+        trait: 'from-[#111020]',
+        location: 'from-[#0e1714]',
+        faction: 'from-[#1a110b]',
+        person: 'from-[#0b1520]'
+    }[tone];
 
     return createPortal(
         <span
@@ -501,8 +527,10 @@ const EntityTooltip: React.FC<{
             }}
         >
             {children}
-            {/* 超长内容渐隐遮罩：受限预览的视觉提示，完整内容点击按钮进对应面板查看 */}
-            <span className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-black/85 to-transparent" aria-hidden="true" />
+            {/* 超长内容渐隐遮罩：只在内容真的被高度上限截断时画，颜色取悬浮框自身底色而不是写死黑色 */}
+            {clipped && (
+                <span className={`pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t ${toneFade} to-transparent`} aria-hidden="true" />
+            )}
         </span>,
         document.body
     );
