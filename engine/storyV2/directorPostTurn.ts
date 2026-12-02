@@ -21,7 +21,7 @@ import { parseJsonWithRepair } from '../../utils/jsonRepair';
 import type { StoryV2EngineState } from './types';
 import { 首次登记NPC交易资产 } from '../plugins/tradePlugin';
 import { 获取交易币制 } from '../plugins/tradeCurrency';
-import { 旁白有现场行动, 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
+import { 旁白有现场行动, 补录公开局外人物, 补录活跃NPC档案 } from '../../utils/publicOffscreenNpcs';
 import { 公开局外人物审计规则 } from '../../prompts/runtime/publicNpcAudit';
 import { normalizeNpcNameKey, textMentionsNpcName, 生成NPC稳定ID } from '../../utils/npcName';
 
@@ -453,6 +453,9 @@ export const 执行导演后处理V2 = async (params: {
     }
     nextSocial = 补录公开局外人物({ social: nextSocial, logs: storyResponse.logs || [], playerName: nextRole.姓名,
         directorBible: nextBible, tasks: state.任务列表, updates: offscreenUpdates });
+    // 世界演变已经建档的活跃 NPC 也要进社交，否则正文里出现他们的裸名时既没有悬浮标签也点不开档案。
+    nextSocial = 补录活跃NPC档案({ social: nextSocial,
+        活跃NPC列表: (state?.世界 as any)?.活跃NPC列表, playerName: nextRole.姓名 });
     nextSocial = 同步在场NPC当前位置(规范化社交列表(nextSocial, { 合并同名: false }), nextEnv);
 
     // 4. Foreshadowing Ledger Updates (monotonic progression: 未埋设(0) < 已埋设(1) < 发酵中(2) < 已回收/已改线(3))

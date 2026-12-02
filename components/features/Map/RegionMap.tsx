@@ -39,6 +39,8 @@ interface 布局项 {
     子节点: 布局项[];
     fog?: 区块[];
     passages?: Array<[地点树节点, 地点树节点]>;
+    /** 房间圆半径：同一场所内统一，让最底层房间画成等大的圆形拓扑节点 */
+    房间半径?: number;
 }
 
 const WORLD: 视野 = { x: 0, y: 0, w: 1000, h: 680 };
@@ -71,6 +73,15 @@ const 目标字号: Record<层级名, number> = {
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 const 名字文本 = (name: string) => (name && name.length > 4 ? `${name.slice(0, 4)}…` : name) || '';
+
+/** 圆形房间的通路端点：沿两房圆心连线方向落在圆缘上，线才不会插进圆里或停在圆外。 */
+const 圆缘点 = (box: 区块, other: 区块, radius: number) => {
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    const dx = other.x + other.w / 2 - cx;
+    const dy = other.y + other.h / 2 - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    return { x: cx + (dx / len) * radius, y: cy + (dy / len) * radius };
+};
 
 /** 父块顶部留人物轨道，子块从轨道下方开始排；人物另有最上层绘制，不会被压住。 */
 function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人物点[]>): { flat: 布局项[]; byId: Map<string, 布局项> } {
@@ -112,7 +123,15 @@ function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人
             const refinedUsed = new Set(refined.values());
             item.fog = [...plan.fog, ...plan.rooms.filter((_, index) => !refinedUsed.has(index))];
             item.passages = passages;
-            kids.forEach(child => item.子节点.push(排布子项(child, plan.rooms[refined.get(child.ID)!], depth + 1)));
+            // 同一场所的房间统一半径，画成等大的圆形节点，通路直接连圆心外缘
+            const 半径 = plan.rooms.length > 0
+                ? Math.min(...plan.rooms.map(cell => Math.min(cell.w, cell.h) / 2)) * 0.86
+                : 0;
+            kids.forEach(child => {
+                const childItem = 排布子项(child, plan.rooms[refined.get(child.ID)!], depth + 1);
+                childItem.房间半径 = 半径;
+                item.子节点.push(childItem);
+            });
             return;
         }
         if (kids.length === 0) return;
@@ -477,6 +496,9 @@ const RegionMap: React.FC<Props> = ({
                     const { node, box } = item;
                     const x = box.x, y = box.y, w = box.w, h = box.h;
                     const isBuilding = node.层级 === '区地点' || node.层级 === '子地点';
+                    // 最底层房间画成圆形节点（通路连圆），不再是方形格子
+                    const isRoom = node.层级 === '子地点';
+                    const 房间圆半径 = isRoom ? (item.房间半径 || Math.min(w, h) / 2 * 0.86) : 0;
                     const isPlayerHere = node.ID === currentNodeId;
                     const isSelected = node.ID === selectedNodeId;
                     const 有子节点 = item.子节点.length > 0 || Boolean(item.fog);
@@ -505,20 +527,36 @@ const RegionMap: React.FC<Props> = ({
 
                     return (
                         <g key={node.ID}>
-                            <rect data-node={node.ID} x={x} y={y} width={w} height={h} rx={radius}
-                                strokeWidth={(isPlayerHere || isSelected ? 2.2 : 1.15) * px2world}
-                                filter={isBuilding ? 'url(#map-bld-shadow)' : undefined}
-                                style={{
-                                    cursor: 'pointer',
-                                    fill: isBuilding ? (isPlayerHere ? 'url(#map-bld-current)' : 'url(#map-bld-normal)') : FILL[node.层级],
-                                    stroke: isPlayerHere || isSelected ? 'var(--mm-select)' : STROKE[node.层级],
-                                }}
-                                onClick={() => handleSelect(node)}
-                            >
-                                <title>{`${层级标签[node.层级]} · ${node.名称}${node.控制势力 ? `\n主导势力：${node.控制势力}` : ''}${node.描述 ? `\n${node.描述}` : ''}`}</title>
-                            </rect>
+                            {isRoom ? (
+                                <circle data-node={node.ID} data-room-node={node.ID}
+                                    cx={x + w / 2} cy={y + h / 2} r={房间圆半径}
+                                    strokeWidth={(isPlayerHere || isSelected ? 2.2 : 1.15) * px2world}
+                                    filter="url(#map-bld-shadow)"
+                                    style={{
+                                        cursor: 'pointer',
+                                        fill: isPlayerHere ? 'url(#map-bld-current)' : 'url(#map-bld-normal)',
+                                        stroke: isPlayerHere || isSelected ? 'var(--mm-select)' : STROKE[node.层级],
+                                    }}
+                                    onClick={() => handleSelect(node)}
+                                >
+                                    <title>{`${层级标签[node.层级]} · ${node.名称}${node.控制势力 ? `\n主导势力：${node.控制势力}` : ''}${node.描述 ? `\n${node.描述}` : ''}`}</title>
+                                </circle>
+                            ) : (
+                                <rect data-node={node.ID} x={x} y={y} width={w} height={h} rx={radius}
+                                    strokeWidth={(isPlayerHere || isSelected ? 2.2 : 1.15) * px2world}
+                                    filter={isBuilding ? 'url(#map-bld-shadow)' : undefined}
+                                    style={{
+                                        cursor: 'pointer',
+                                        fill: isBuilding ? (isPlayerHere ? 'url(#map-bld-current)' : 'url(#map-bld-normal)') : FILL[node.层级],
+                                        stroke: isPlayerHere || isSelected ? 'var(--mm-select)' : STROKE[node.层级],
+                                    }}
+                                    onClick={() => handleSelect(node)}
+                                >
+                                    <title>{`${层级标签[node.层级]} · ${node.名称}${node.控制势力 ? `\n主导势力：${node.控制势力}` : ''}${node.描述 ? `\n${node.描述}` : ''}`}</title>
+                                </rect>
+                            )}
 
-                            {isBuilding && 框高px > 10 && (
+                            {isBuilding && !isRoom && 框高px > 10 && (
                                 <g pointerEvents="none">
                                     <line x1={x + 屋檐缩进} y1={y + 屋檐高度} x2={x + w - 屋檐缩进} y2={y + 屋檐高度}
                                         style={{ stroke: 'var(--mm-eave)' }} strokeWidth={0.9 * px2world} />
@@ -572,8 +610,12 @@ const RegionMap: React.FC<Props> = ({
                 })}
 
                 {可见场所.flatMap(venue => venue.passages?.map(([from, to]) => {
-                    const a = byId.get(from.ID)!.box, b = byId.get(to.ID)!.box;
-                    const start = roomDoorPoint(a, b), end = roomDoorPoint(b, a);
+                    const fromItem = byId.get(from.ID)!;
+                    const toItem = byId.get(to.ID)!;
+                    const a = fromItem.box, b = toItem.box;
+                    // 圆形房间从圆缘出发；没有半径信息（旧布局）时退回方框边线端点
+                    const start = fromItem.房间半径 ? 圆缘点(a, b, fromItem.房间半径) : roomDoorPoint(a, b);
+                    const end = toItem.房间半径 ? 圆缘点(b, a, toItem.房间半径) : roomDoorPoint(b, a);
                     const key = JSON.stringify([from.ID, to.ID]);
                     const 相邻 = roomBoxesAdjacent(a, b);
                     // 不相邻的房间不再画斜穿未知地块的直线：走 L 形折线，拐点避开已探明的房间主体。
@@ -702,7 +744,7 @@ const RegionMap: React.FC<Props> = ({
                                 {层级标签[layer]}
                             </span>
                         ))}
-                    {可见场所.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-3 rounded-sm" style={{ background: 'repeating-linear-gradient(135deg, var(--mm-fog), var(--mm-fog) 2px, var(--mm-fog-line) 3px)' }} />未探索房间</span>}
+                    {可见场所.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: 'repeating-linear-gradient(135deg, var(--mm-fog), var(--mm-fog) 2px, var(--mm-fog-line) 3px)' }} />未探索房间</span>}
                     {可见场所.some(item => item.passages?.length) && <span className="inline-flex items-center gap-1.5"><i className="w-4 border-t-2 border-dashed" style={{ borderColor: 'var(--mm-passage)' }} />已知通路</span>}
                     {可见人物.player && <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: 'var(--mm-marker-player)', boxShadow: '0 0 0 1px var(--mm-marker-stroke)' }} />玩家</span>}
                     {可见人物.npc && <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: 'var(--mm-marker-npc)', boxShadow: '0 0 0 1px var(--mm-marker-stroke)' }} />NPC</span>}

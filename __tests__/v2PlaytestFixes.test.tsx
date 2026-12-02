@@ -684,9 +684,11 @@ describe('V2 试玩反馈综合修复验证', () => {
         expect(finalOpeningHistory.map((item: any) => item.content)).toEqual(['Opening Story']);
         expect(openingSave.mock.lastCall?.[0].history).toEqual(finalOpeningHistory);
         for (const stage of [openingPlanningProgress, openingWorldProgress]) {
-            expect(stage.mock.calls.map(([progress]) => progress.phase)).toEqual(['skipped']);
-            expect(stage.mock.lastCall?.[0].text).toContain('开局导演推演');
-            expect(stage.mock.lastCall?.[0].elapsedMs ?? 0).toBe(0);
+            // 2.0 起「动态世界 / 规划分析」随开局导演阶段一起执行，不再硬编码为跳过。
+            expect(stage.mock.calls.map(([progress]) => progress.phase))
+                .toEqual(openingDirectorFails ? ['start', 'error'] : ['start', 'done']);
+            expect(stage.mock.lastCall?.[0].text).toContain(openingDirectorFails ? '导演推演失败' : '导演推演已');
+            expect(stage.mock.lastCall?.[0].elapsedMs ?? 0).toBe(openingDirectorFails ? 0 : 8400);
         }
         expect(directorPostTurn.执行导演后处理V2).toHaveBeenCalledTimes(1);
         expect(openingDirectorProgress.mock.calls[0][0].phase).toBe('start');

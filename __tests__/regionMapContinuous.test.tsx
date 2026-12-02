@@ -161,6 +161,44 @@ describe('连续地图组件', () => {
         expect(构建地点树(merged.世界, { ...env, 具体地点: '回春堂／药房', 小地点: '' }).面包屑.map(n => n.名称)).toEqual(['九州', '回春堂', '药房']);
     });
 
+    it('最底层房间画成圆形拓扑节点，通路端点落在圆缘而不是方框边', () => {
+        const venue = 建节点('v1', '青石小院', '区地点', 'r1', [
+            { ...建节点('roomA', '东厢旧室', '子地点', 'v1'), 连通房间: ['西厢客舍'] },
+            { ...建节点('roomB', '西厢客舍', '子地点', 'v1'), 连通房间: ['东厢旧室'] },
+        ]);
+        const root = 建节点('r1', '沧溟南域', '大地点', 'r1'.replace('r1', ''), [venue]);
+        root.父级ID = '';
+        const { container, unmount } = render(<RegionMap nodes={[root]} currentNodeId="roomA"
+            currentLocationName="东厢旧室" playerName="杨培强" onSelect={vi.fn()} onLocateCurrent={vi.fn()} />);
+
+        const rooms = Array.from(container.querySelectorAll('[data-room-node]'));
+        expect(rooms).toHaveLength(2);
+        const 半径 = rooms.map(room => Number(room.getAttribute('r')));
+        expect(半径[0]).toBeGreaterThan(0);
+        // 同一场所统一半径，圆形节点大小一致
+        expect(半径[1]).toBeCloseTo(半径[0], 5);
+
+        // 通路端点应落在圆缘：端点到最近圆心的距离 ≈ 半径
+        const passage = container.querySelector('[data-room-passage]')!;
+        expect(passage).not.toBeNull();
+        // 折线可能是 start → 拐点 → end，只能取首段起点与末段终点
+        const lines = Array.from(passage.querySelectorAll('line'));
+        const 首段 = lines[0];
+        const 末段 = lines[lines.length - 1];
+        const 圆心 = rooms.map(room => ({
+            x: Number(room.getAttribute('cx')),
+            y: Number(room.getAttribute('cy'))
+        }));
+        const 端点到最近圆心 = (x: number, y: number) => Math.min(
+            ...圆心.map(center => Math.hypot(x - center.x, y - center.y))
+        );
+        const 起距 = 端点到最近圆心(Number(首段.getAttribute('x1')), Number(首段.getAttribute('y1')));
+        const 终距 = 端点到最近圆心(Number(末段.getAttribute('x2')), Number(末段.getAttribute('y2')));
+        expect(起距).toBeCloseTo(半径[0], 3);
+        expect(终距).toBeCloseTo(半径[0], 3);
+        unmount();
+    });
+
     it('连续双分支不会把最底层房间挤成一线，放大时人物图标保持屏幕尺寸', () => {
         const levels = ['寰宇', '大地点', '中地点', '小地点', '区地点', '子地点'] as const;
         const branch = (depth: number, id: string, parent: string): 地点树节点 => 建节点(id, id, levels[depth], parent,
@@ -170,9 +208,14 @@ describe('连续地图组件', () => {
         const { container, getByTitle, unmount } = render(<RegionMap nodes={[root]} currentNodeId={roomId}
             currentLocationName={roomId} playerName="杨培强" onSelect={vi.fn()} onLocateCurrent={vi.fn()} />);
         const box = container.querySelector(`[data-node="${roomId}"]`)!;
-        const width = Number(box.getAttribute('width'));
-        const height = Number(box.getAttribute('height'));
-        expect(Math.min(width, height) / Math.max(width, height)).toBeGreaterThan(0.35);
+        // 房间已改为圆形拓扑节点：圆形本身不存在被挤成一线的问题，只需要半径有效
+        if (box.tagName.toLowerCase() === 'circle') {
+            expect(Number(box.getAttribute('r'))).toBeGreaterThan(0);
+        } else {
+            const width = Number(box.getAttribute('width'));
+            const height = Number(box.getAttribute('height'));
+            expect(Math.min(width, height) / Math.max(width, height)).toBeGreaterThan(0.35);
+        }
         for (let index = 0; index < 40; index++) fireEvent.click(getByTitle('放大'));
         const svg = container.querySelector('svg')!;
         const [, , viewW, viewH] = svg.getAttribute('viewBox')!.split(' ').map(Number);

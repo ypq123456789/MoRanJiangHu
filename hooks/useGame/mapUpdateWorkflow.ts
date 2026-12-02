@@ -8,7 +8,8 @@ import { 地图层级命名契约, 地图层级命名自检 } from '../../prompt
 import { readRoomExits } from '../../utils/roomConnections';
 import { getRoomSlots } from '../../utils/roomFloorplan';
 import { 查找地图分支缺口 } from '../../utils/mapBranchCoverage';
-import { 地点路径匹配分支 } from '../../utils/locationTree';
+import { 构建地点树, 地点路径匹配分支 } from '../../utils/locationTree';
+import { 校验人物房间层级, 检查主角落点房间 as 检查主角落点房间校验 } from '../../utils/mapNpcLocation';
 import { applyStateCommand } from '../../utils/stateHelpers';
 import { 请求模型文本, 规范化文本补全消息链 } from '../../services/ai/chatCompletionClient';
 import { recordDiagnosticLog, type DiagnosticLogLevel } from '../../services/diagnosticLog';
@@ -85,6 +86,52 @@ function 检查开局地图结构(nodes: any[], env?: Partial<环境信息结构
         return anchors.every(anchor => 地点路径匹配分支(anchor, names));
     })) return '开局种子地图中没有与当前位置一致的完整路径：' + anchors.join(' > ');
     return '';
+}
+
+/**
+ * 舆图上所有角色都必须落在最末级「房间」。
+ * 只要有人停在「已经有房间的场所」上，说明人物标记挂在了建筑框而不是房间里，
+ * 需要重新核对地图与位置字段，而不是把标记留在半截路径上。
+ */
+function 检查人物房间层级(
+    nodes: any[],
+    env?: Partial<环境信息结构>,
+    social: any[] = [],
+    playerName = ''
+): string {
+    if (!Array.isArray(nodes) || nodes.length === 0) return '';
+    const 社交 = Array.isArray(social) ? social : [];
+    const tree = 构建地点树(
+        { 地图层级: nodes } as unknown as 世界数据结构,
+        (env || null) as 环境信息结构 | null,
+        社交 as any
+    );
+    if (!tree.根节点) return '';
+    const { 全部在房间, 越界 } = 校验人物房间层级(
+        [tree.根节点],
+        tree.当前节点?.ID || '',
+        社交,
+        取文本(playerName) || '主角'
+    );
+    if (全部在房间) return '';
+    const 摘要 = 越界.slice(0, 3).map(item => `${item.姓名}（${item.层级}：${item.地点}）`).join('、');
+    const 其余 = 越界.length > 3 ? ` 等 ${越界.length} 人` : '';
+    return `地图中仍有角色停在场所层没有落到房间：${摘要}${其余}。请确认这些场所下的房间节点与人物位置字段。`;
+}
+
+/** 主角停在「还没有任何房间的场所」上时，舆图只能把主角画在建筑框上，必须让模型补齐房间。 */
+function 检查主角落点房间(
+    nodes: any[],
+    env?: Partial<环境信息结构>,
+    social: any[] = []
+): string {
+    if (!Array.isArray(nodes) || nodes.length === 0) return '';
+    const tree = 构建地点树(
+        { 地图层级: nodes } as unknown as 世界数据结构,
+        (env || null) as 环境信息结构 | null,
+        (Array.isArray(social) ? social : []) as any
+    );
+    return 检查主角落点房间校验(tree);
 }
 
 const 创建地图更新诊断ID = (): string => (
@@ -292,6 +339,9 @@ export const 构建地图更新用户提示词 = (params: {
         branchPrompt,
         isOpeningEmptyMap
             ? '0. 开局种子地图任务：寰宇至少有两个大地点，每个大地点至少有两个中地点，每个中地点至少有两个小地点。同一批 push 必须补齐各处分支，沿当前地点继续登记正文明确出现的场所和房间。'
+            : '',
+        isOpeningEmptyMap
+            ? '0.1 开局种子地图必须让所有角色都落在「子地点（房间）」：主角当前所在场所必须有房间节点，正文里有人停留/出现的场所也要登记房间；任何角色都不得只写到小地点或区地点就停住。'
             : '',
         isOpeningEmptyMap
             ? '1. 开局种子地图不得输出“无”；若地点信息不足，也要用当前地点、正文里的仓库/营地/街区/房间线索补齐可用节点。'
@@ -834,6 +884,25 @@ export const 生成地图更新 = async (
     const gaps = 查找地图分支缺口(layers, layerCount > 0 && !replacesTree ? world?.地图层级 : undefined);
     if (gaps.length) {
         return { ok: false, phase: 'error', commands: [], rawText, statusText: '地图仍有地域分支待补：' + gaps.join('、') };
+    }
+    // 主角必须细到房间：停在「还没有房间的场所」上时舆图只能把主角画在建筑框上，属地图缺陷，重新生成。
+    const 角色姓名 = 取文本(role?.姓名);
+    const 落点错误 = 检查主角落点房间(layers, env, social);
+    if (落点错误) {
+        记录地图更新诊断('warn', 'player-room-missing', {
+            ...baseMeta,
+            elapsedMs: Date.now() - startedAt,
+            说明: 落点错误
+        });
+        return { ok: false, phase: 'error', commands: [], rawText, statusText: 落点错误 };
+    }
+    const 房间提示 = 检查人物房间层级(layers, env, social, 角色姓名);
+    if (房间提示) {
+        记录地图更新诊断('warn', 'room-level-hint', {
+            ...baseMeta,
+            elapsedMs: Date.now() - startedAt,
+            说明: 房间提示
+        });
     }
     return {
         ok: true,

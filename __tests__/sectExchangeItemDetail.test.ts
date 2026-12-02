@@ -47,6 +47,20 @@ describe('补全门派商品实体字段', () => {
         expect(JSON.stringify(gain!.条目)).toMatch(/内力/);
     });
 
+    it('符箓映射为消耗品，并真正写回使用增益（基础引气符不能没有效果）', () => {
+        const good = 补全门派商品实体字段({ id: 'g5', 物品名称: '基础引气符', 类型: '符箓', 兑换价格: 10, 库存: 12, 要求职位: '外门记名弟子' });
+        expect(good.类型).toBe('消耗品');
+        // 推断结果必须落到 使用效果 上，而不是算完丢掉
+        expect(Array.isArray(good.使用效果)).toBe(true);
+        expect(good.使用效果.length).toBeGreaterThan(0);
+        expect(good.使用效果.some((effect: any) => /内力/.test(effect.目标属性))).toBe(true);
+
+        const groups = 获取物品明细分组({ ...good, 名称: good.物品名称 }, { 价值单位: '贡献' });
+        const gain = groups.find((g) => g.标题 === '使用增益');
+        expect(gain).toBeTruthy();
+        expect(gain!.条目.length).toBeGreaterThan(0);
+    });
+
     it('同名商品确定性：两次补全结果完全一致', () => {
         const base = { id: 'g4', 物品名称: '玄铁重刀', 类型: '武器', 兑换价格: 260, 库存: 1, 要求职位: '内门弟子' };
         const a = 补全门派商品实体字段({ ...base });
