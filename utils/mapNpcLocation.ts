@@ -163,6 +163,56 @@ export const 构建地图人物标记 = (
 
 export const NPC有精确地图位置 = (npc: any): boolean => 提取NPC精确地图位置片段(npc).length > 0;
 
+export interface 房间层级越界项 {
+    姓名: string;
+    地点: string;
+    层级: 地点树节点['层级'];
+}
+
+/**
+ * 校验「所有角色都落在最末级地点（房间）」。
+ * 舆图上只要有人停在有房间的场所上，说明人物标记挂在了建筑框而不是房间里，
+ * 需要重新核对地图/位置字段，而不是把标记留在半截路径上。
+ */
+export const 校验人物房间层级 = (
+    roots: 地点树节点[], currentId: string, social: any[], playerName: string
+): { 全部在房间: boolean; 越界: 房间层级越界项[] } => {
+    const 节点表 = new Map<string, 地点树节点>();
+    const 收集 = (node: 地点树节点) => {
+        if (!node || 节点表.has(node.ID)) return;
+        节点表.set(node.ID, node);
+        (node.子节点 || []).forEach(收集);
+    };
+    roots.forEach(收集);
+    const markers = 构建地图人物标记(roots, currentId, social, playerName);
+    const 越界: 房间层级越界项[] = [];
+    for (const [id, list] of markers) {
+        const node = 节点表.get(id);
+        if (!node) continue;
+        if (node.层级 === '子地点') continue;
+        // 只有「该场所已经有房间」时才算越界：叶子场所（露天街巷、尚无房间的建筑）
+        // 本身就是最深层级，远端 NPC 只写到城镇层也属正常粗粒度记录。
+        const 有房间 = (node.子节点 || []).some(child => child.层级 === '子地点');
+        if (!有房间) continue;
+        list.forEach(marker => 越界.push({ 姓名: marker.name, 地点: node.名称, 层级: node.层级 }));
+    }
+    return { 全部在房间: 越界.length === 0, 越界 };
+};
+
+/**
+ * 主角落点必须细到房间：停在「场所（区地点）」且该场所还没有任何房间时，
+ * 舆图只能把主角画在建筑框上，等于「主角不在房间层级」。
+ * 这是地图阶段能自己修好的缺陷（补登记房间即可），所以要触发重新生成。
+ */
+export const 检查主角落点房间 = (tree: { 当前节点: 地点树节点 | null }): string => {
+    const current = tree?.当前节点;
+    if (!current) return '';
+    if (current.层级 === '子地点') return '';
+    if (current.层级 !== '区地点') return '';
+    if ((current.子节点 || []).some(child => child.层级 === '子地点')) return '';
+    return `主角所在场所「${current.名称}」还没有房间节点，主角只能停在场所层。请为该场所登记房间（子地点），让主角落到具体房间。`;
+};
+
 export const NPC位置命中名称 = (npc: any, name: unknown): boolean => {
     const target = 归一化NPC地图文本(name);
     if (!target) return false;
