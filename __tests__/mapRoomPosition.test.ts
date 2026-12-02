@@ -102,4 +102,28 @@ describe('开局和旧档的房间定位', () => {
         expect(构建地点树(twoRooms, env).当前节点?.ID).toBe('hut');
         expect(构建地点树(twoRooms, { ...env, 具体地点: '暗室暗格' }).当前节点?.ID).toBe('town');
     });
+
+    it('在场女主的位置字段被改写成未收录房间时仍留在地图当前节点', () => {
+        // 地图只收录到客栈，没有「乙字三号房」节点；女主位置路径因此无法精确匹配。
+        // 旧实现在这条分支静默 continue，跨回合后女主就从地图上消失。
+        const smallWorld = { 地图层级: [
+            node('realm', '太古界', '寰宇'),
+            node('town', '青萍镇', '小地点', 'realm'),
+            node('inn', '翠微客栈', '区地点', 'town')
+        ] } as any;
+        const smallEnv = { 大地点: '太古界', 中地点: '', 小地点: '青萍镇', 具体地点: '翠微客栈' } as any;
+        const tree = 构建地点树(smallWorld, smallEnv);
+        const heroine = {
+            姓名: '俞月荷', 是否在场: true, 是否队友: true,
+            当前位置: '乙字三号房', 位置路径: '翠微客栈 > 乙字三号房'
+        };
+        const people = 构建地图人物标记([tree.根节点!], tree.当前节点!.ID, [heroine], '杨培强');
+        expect(tree.当前节点?.ID).toBe('inn');
+        expect(people.get('inn')?.map((item) => item.name)).toContain('俞月荷');
+
+        // 离场人物仍按位置文本判定，不因为解析失败被硬塞进当前房间
+        const departed = { ...heroine, 是否在场: false, 当前位置: '顾家地牢', 位置路径: '顾家地牢' };
+        const departedPeople = 构建地图人物标记([tree.根节点!], tree.当前节点!.ID, [departed], '杨培强');
+        expect(departedPeople.get('inn')?.map((item) => item.name) || []).not.toContain('俞月荷');
+    });
 });

@@ -428,7 +428,7 @@ const 计算悬浮框位置 = (
 const EntityTooltip: React.FC<{
     anchorRef: React.RefObject<HTMLElement | null>;
     open: boolean;
-    tone: 'item' | 'trait' | 'location' | 'faction';
+    tone: 'item' | 'trait' | 'location' | 'faction' | 'person';
     tooltipId: string;
     children: React.ReactNode;
 }> = ({ anchorRef, open, tone, tooltipId, children }) => {
@@ -480,7 +480,8 @@ const EntityTooltip: React.FC<{
         item: 'border-wuxia-gold/35 bg-[#11100d]/95 text-amber-50',
         trait: 'border-violet-400/35 bg-[#111020]/95 text-violet-50',
         location: 'border-emerald-400/35 bg-[#0e1714]/95 text-emerald-50',
-        faction: 'border-orange-400/35 bg-[#1a110b]/95 text-orange-50'
+        faction: 'border-orange-400/35 bg-[#1a110b]/95 text-orange-50',
+        person: 'border-sky-400/35 bg-[#0b1520]/95 text-sky-50'
     }[tone];
 
     return createPortal(
@@ -776,6 +777,116 @@ const FactionReferenceButton: React.FC<{
     );
 };
 
+type 正文人物实体 = { person: NPC结构 | 玩家资料; isPlayer: boolean };
+
+const 取正文人物显示名 = (person: any, fallback = ''): string => {
+    const candidates = [person?.叙事名称, person?.姓名, person?.name, fallback];
+    for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+    }
+    return '未知人物';
+};
+
+/** 正文里既有真实姓名也有叙事称呼（如「青衣女子」），两者都要能匹配到同一人物。 */
+const 取人物候选名 = (person: any): string[] => {
+    const names: string[] = [];
+    for (const key of ['叙事名称', '姓名', 'name']) {
+        const value = person?.[key];
+        if (typeof value === 'string') {
+            const name = value.trim();
+            if (name.length >= 2 && name !== '未知人物' && !names.includes(name)) names.push(name);
+        }
+    }
+    return names;
+};
+
+const 取正文人物简介 = (person: any): string => {
+    for (const key of ['简介', '描述', '当前状态', '介绍']) {
+        const value = person?.[key];
+        if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    const background = person?.出身背景;
+    if (background && typeof background === 'object') {
+        for (const key of ['描述', '详情', '名称']) {
+            const value = background[key];
+            if (typeof value === 'string' && value.trim()) return value.trim();
+        }
+    }
+    return '暂无人物简介。';
+};
+
+const 查找正文引用人物 = (
+    rawName: string,
+    socialList?: NPC结构[],
+    playerProfile?: 玩家资料
+): 正文人物实体 | null => {
+    const target = 规范化物品引用文本(rawName);
+    if (!target) return null;
+    const matchesName = (person: any): boolean => (
+        规范化物品引用文本(person?.姓名) === target
+        || 规范化物品引用文本(person?.叙事名称) === target
+    );
+    if (playerProfile && matchesName(playerProfile)) return { person: playerProfile, isPlayer: true };
+    const hits = (Array.isArray(socialList) ? socialList : []).filter((npc) => matchesName(npc));
+    return hits.length === 1 ? { person: hits[0], isPlayer: false } : null;
+};
+
+/** 正文中的主角 / 女主 / NPC 裸名：与地点、势力一样悬浮显示档案简介，点击打开人物详情。 */
+const PersonReferenceButton: React.FC<{
+    name: string;
+    person: NPC结构 | 玩家资料;
+    isPlayer?: boolean;
+    showBrackets?: boolean;
+    onOpenNpcDetail?: (npcId: string) => void;
+}> = ({ name, person, isPlayer = false, showBrackets = false, onOpenNpcDetail }) => {
+    const personName = 取正文人物显示名(person, name);
+    const npcRef = isPlayer ? '__player__' : (取NPC稳定ID(person) || personName);
+    const raw = person as any;
+    const 身份 = typeof raw?.身份 === 'string' ? raw.身份.trim() : '';
+    const 境界 = typeof raw?.境界 === 'string' ? raw.境界.trim() : '';
+    const 阵营 = isPlayer ? '主角' : (raw?.是否队友 ? '队友' : (raw?.是否主要角色 ? '主要角色' : '人物'));
+    const description = 取正文人物简介(raw);
+    const anchorRef = React.useRef<HTMLButtonElement | null>(null);
+    const { open, tooltipId, openHover, closeHover, openFocus, closeFocus } = useEntityTooltipOpen();
+
+    return (
+        <span className="group/person-ref relative inline-flex align-baseline">
+            <button
+                ref={anchorRef}
+                type="button"
+                onClick={() => onOpenNpcDetail?.(npcRef)}
+                aria-describedby={open ? tooltipId : undefined}
+                onMouseEnter={openHover}
+                onMouseLeave={closeHover}
+                onFocus={openFocus}
+                onBlur={closeFocus}
+                className={showBrackets
+                    ? 'inline-flex max-w-full items-center gap-1 rounded border border-sky-400/35 bg-sky-500/10 px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none text-sky-100 shadow-sm transition hover:-translate-y-px hover:border-sky-300/70 hover:bg-sky-500/18 hover:shadow-[0_0_12px_rgba(56,189,248,0.22)]'
+                    : 'inline max-w-full rounded px-0.5 align-baseline font-semibold text-sky-700 underline decoration-sky-500/45 decoration-dashed underline-offset-4 transition hover:bg-sky-500/12 hover:text-sky-600'}
+            >
+                {showBrackets ? (
+                    <>
+                        <span className="opacity-75">《</span>
+                        <span className="truncate">{personName}</span>
+                        <span className="opacity-75">》</span>
+                    </>
+                ) : (
+                    <span>{name}</span>
+                )}
+            </button>
+            <EntityTooltip anchorRef={anchorRef} open={open} tone="person" tooltipId={tooltipId}>
+                <span className="mb-1.5 block">
+                    <span className="block truncate text-sm font-black text-sky-100">{personName}</span>
+                    <span className="mt-1 block text-[11px] text-sky-200/75">
+                        {[阵营, 境界, 身份].filter(Boolean).join(' · ')}
+                    </span>
+                </span>
+                <span className="line-clamp-3 block text-gray-200">{description}</span>
+            </EntityTooltip>
+        </span>
+    );
+};
+
 export const 渲染含档案引用文本 = (
     text: string,
     inventoryItems?: any[],
@@ -792,6 +903,7 @@ export const 渲染含档案引用文本 = (
     const entityEntries: Array<
         | { kind: 'location'; name: string; entity: 地图层级结构 }
         | { kind: 'faction'; name: string; entity: 势力结构 }
+        | { kind: 'person'; name: string; entity: NPC结构 | 玩家资料; isPlayer: boolean }
     > = [];
     // 同名地点 / 势力（例如两座建筑里各有一间「正堂」）无法从正文判断指哪一处：整体不做链接。
     // 但歧义名仍要参与最长匹配，否则「你到了青溪镇」会被更短的「青溪」吞掉并跳到另一处地点。
@@ -825,21 +937,63 @@ export const 渲染含档案引用文本 = (
             else ambiguousNames.add(name);
         }
     }
+    // 主角、女主、NPC 的裸名也要能悬浮看简介并点开档案。
+    // 女主/队友同属 socialList，无需特殊字段；叙事名称与真实姓名都可以出现在正文里。
+    const personEntries: Array<{ name: string; entity: NPC结构 | 玩家资料; isPlayer: boolean }> = [];
+    const playerRawNames = new Set<string>();
+    if (playerProfile) {
+        for (const playerName of 取人物候选名(playerProfile)) {
+            playerRawNames.add(playerName);
+            personEntries.push({ name: playerName, entity: playerProfile, isPlayer: true });
+        }
+    }
+    const npcList = Array.isArray(socialList) ? socialList : [];
+    const npcNameCount = new Map<string, number>();
+    for (const npc of npcList) {
+        for (const name of 取人物候选名(npc)) {
+            npcNameCount.set(name, (npcNameCount.get(name) || 0) + 1);
+        }
+    }
+    for (const npc of npcList) {
+        for (const name of 取人物候选名(npc)) {
+            // 主角与 NPC 同名时无法判断指谁：整体不做链接（与地点/势力同名处理一致）
+            if (playerRawNames.has(name)) {
+                ambiguousNames.add(name);
+                continue;
+            }
+            if (name.length < 2 || seenNames.has(`per:${name}`)) continue;
+            seenNames.add(`per:${name}`);
+            if (npcNameCount.get(name) === 1) personEntries.push({ name, entity: npc, isPlayer: false });
+            else ambiguousNames.add(name);
+        }
+    }
+    for (const entry of personEntries) {
+        if (ambiguousNames.has(entry.name)) continue;
+        entityEntries.push({ kind: 'person', name: entry.name, entity: entry.entity, isPlayer: entry.isPlayer });
+    }
     entityEntries.sort((a, b) => b.name.length - a.name.length);
     // 纯文本匹配表：歧义名占位为 null —— 命中后按原文输出，不生成链接
-    const plainEntityMap = new Map<string, { kind: 'location' | 'faction'; entity: any } | null>();
+    const plainEntityMap = new Map<string, { kind: 'location' | 'faction' | 'person'; entity: any; isPlayer?: boolean } | null>();
     for (const name of ambiguousNames) {
         plainEntityMap.set(name, null);
     }
-    // 地点与势力跨类型同名（宗门名同时是驻地节点名）且各自唯一时：正文不写《》就没有区分手段，按歧义处理
-    const locationNames = new Set(entityEntries.filter((e) => e.kind === 'location').map((e) => e.name));
-    const factionNames = new Set(entityEntries.filter((e) => e.kind === 'faction').map((e) => e.name));
+    // 地点 / 势力 / 人物跨类型同名（宗门名同时是驻地节点名，或人名与场所同名）时：
+    // 正文不写《》就没有区分手段，统一按歧义处理，避免点开错误档案。
+    const nameKinds = new Map<string, Set<string>>();
     for (const entry of entityEntries) {
-        const crossKind = entry.kind === 'location' ? factionNames.has(entry.name) : locationNames.has(entry.name);
-        if (crossKind) plainEntityMap.set(entry.name, null);
-        else if (!plainEntityMap.has(entry.name)) {
-            plainEntityMap.set(entry.name, { kind: entry.kind, entity: entry.entity });
-        }
+        if (!nameKinds.has(entry.name)) nameKinds.set(entry.name, new Set());
+        nameKinds.get(entry.name)!.add(entry.kind);
+    }
+    for (const [name, kinds] of nameKinds) {
+        if (kinds.size > 1) plainEntityMap.set(name, null);
+    }
+    for (const entry of entityEntries) {
+        if (plainEntityMap.has(entry.name)) continue;
+        plainEntityMap.set(entry.name, {
+            kind: entry.kind,
+            entity: entry.entity,
+            ...(entry.kind === 'person' ? { isPlayer: entry.isPlayer } : {})
+        });
     }
     // 正则交替按书写顺序首匹配而非最长匹配，候选名必须按长度降序排列，长名才能优先于它包含的短名
     const plainPattern = plainEntityMap.size > 0
@@ -875,13 +1029,24 @@ export const 渲染含档案引用文本 = (
                             showBrackets={false}
                         />
                     );
-                } else {
+                } else if (found.kind === 'faction') {
                     out.push(
                         <FactionReferenceButton
                             key={`fac-plain-${keySeq++}-${plainMatch.index}`}
                             name={matchedName}
                             faction={found.entity}
                             onOpenFaction={onOpenFaction}
+                            showBrackets={false}
+                        />
+                    );
+                } else {
+                    out.push(
+                        <PersonReferenceButton
+                            key={`person-plain-${keySeq++}-${plainMatch.index}`}
+                            name={matchedName}
+                            person={found.entity}
+                            isPlayer={found.isPlayer}
+                            onOpenNpcDetail={onOpenNpcDetail}
                             showBrackets={false}
                         />
                     );
@@ -905,16 +1070,17 @@ export const 渲染含档案引用文本 = (
             || (open === '<' && close === '>');
         const item = isPaired ? 查找正文引用物品(rawName, inventoryItems) : null;
         const trait = item ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
+        const person = (item || trait) ? null : (isPaired ? 查找正文引用人物(rawName, socialList, playerProfile) : null);
         // 地点与势力跨类型同名时无法判断指哪个：都不链接（正文写法没有区分手段，宁可不出按钮）
-        const location = (item || trait) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
+        const location = (item || trait || person) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
         const crossKindConflict = Boolean(location) && Boolean(isPaired && !item && !trait && 查找正文引用势力(rawName, factions));
         const resolvedLocation = crossKindConflict ? null : location;
-        const faction = (item || trait || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        const faction = (item || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
         // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
         // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。
         // 尖括号未命中仍原样跳过：那多半是泄漏的协议标签或 HTML，不是实体引用，交给上层的清洗处理。
         const bookStyleReference = isPaired && (open === '《' || open === '【');
-        const unresolved = !item && !trait && !resolvedLocation && !faction;
+        const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         if (unresolved && !(bookStyleReference || crossKindConflict)) continue;
         if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
         if (unresolved) {
@@ -939,6 +1105,17 @@ export const 渲染含档案引用文本 = (
                     entryKind={trait.entryKind}
                     onOpenNpcDetail={onOpenNpcDetail}
                     isPlayer={isPlayerTrait}
+                />
+            );
+        } else if (person) {
+            parts.push(
+                <PersonReferenceButton
+                    key={`person-ref-${match.index}-${rawName}`}
+                    name={rawName}
+                    person={person.person}
+                    isPlayer={person.isPlayer}
+                    onOpenNpcDetail={onOpenNpcDetail}
+                    showBrackets
                 />
             );
         } else if (resolvedLocation) {

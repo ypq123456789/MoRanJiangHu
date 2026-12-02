@@ -1148,15 +1148,21 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
                             className={`topbar-btn topbar-location-btn ${effectiveCollapseLevel >= maxCollapseLevel ? 'topbar-location-btn--final-fallback' : ''}`}
                             aria-expanded={desktopExpandedType === 'location'}
                             aria-label={`当前地点：${locationSlashPath}，${onOpenMapLocation || onOpenMap ? '点击跳转舆图' : '查看完整层级'}`}
-                            title={onOpenMapLocation || onOpenMap ? `${locationSlashPath}（点击任一层级直接打开舆图）` : locationSlashPath}
                             data-collapse-level={effectiveCollapseLevel}
                             onClick={(event) => {
                                 if (onOpenMapLocation || onOpenMap) {
                                     closeDesktopPanel(false);
                                     const clickedSeg = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-loc-ref]');
-                                    // 只有拿到确定的节点 ID 才跳具体地点；回退链只有名称时打开舆图总览（名称可能重名，跳会落到错误分支）
-                                    const segRef = clickedSeg?.getAttribute('data-loc-ref') ?? null;
-                                    const ref = segRef !== null ? segRef : (currentLocationItem?.id || '');
+                                    const segRef = clickedSeg?.getAttribute('data-loc-ref') ?? '';
+                                    const segText = clickedSeg?.textContent?.trim() || '';
+                                    // 面包屑每层都可点：回退链没有节点 ID 时按名称在地图层级里定位（同名多个则不跳，避免跳错支系）
+                                    const 按名称找节点 = (name: string): string => {
+                                        const layers = (world as any)?.地图层级;
+                                        if (!Array.isArray(layers) || !name) return '';
+                                        const hits = layers.filter((layer: any) => typeof layer?.名称 === 'string' && layer.名称.trim() === name);
+                                        return hits.length === 1 ? (hits[0].ID || name) : '';
+                                    };
+                                    const ref = segRef || 按名称找节点(segText) || (currentLocationItem?.id || '');
                                     if (onOpenMapLocation && ref) {
                                         onOpenMapLocation(ref);
                                     } else {

@@ -136,7 +136,25 @@ export const 构建地图人物标记 = (
                 || explicitPaths.some(full => full.includes(path[0]))
                 || (!explicitPaths.length && !nodeNames.has(path[0]) && path[0].includes(entry.name)));
         })?.node;
-        if (!target) continue;
+        if (!target) {
+            // AI 改写位置字段（末级房间未收录）时，旧逻辑静默丢弃人物，表现为「女主上回合在地图、
+            // 下回合凭空消失」。这里回落到路径上最后一个已收录的祖先节点，而不是无条件塞进玩家房间：
+            // - 未收录片段在已收录节点之后 = 当前场所里新出现的房间，人物仍在该场所；
+            // - 未收录片段在已收录节点之前 = 异地场所（如「远方城隍庙 > 后堂药房」），不能混到玩家这里。
+            if (npc?.是否在场 === true && name) {
+                for (const path of paths) {
+                    const firstKnown = path.findIndex(part => nodeNames.has(part));
+                    if (firstKnown < 0) continue;
+                    if (path.slice(0, firstKnown).some(part => !nodeNames.has(part))) continue;
+                    const knownTail = path.slice(firstKnown).filter(part => nodeNames.has(part));
+                    const ancestor = nodes.find(entry => entry.name === knownTail[knownTail.length - 1]);
+                    if (!ancestor || !currentBranch.includes(ancestor.name)) continue;
+                    add(ancestor.node.ID, name, false);
+                    break;
+                }
+            }
+            continue;
+        }
         const inCurrentRoom = npc?.是否在场 === true && current?.node.层级 === '子地点' && onPlayerBranch;
         add(inCurrentRoom ? currentId : target.ID, name, false);
     }
