@@ -332,11 +332,10 @@ const WorkflowGraphSettings: React.FC<{
                 subtitle: '剧情规划修订',
                 row: 4,
                 order: 1,
-                enabled: feature.规划分析功能启用 !== false && (
-                    Boolean(feature.规划分析独立模型开关)
-                    || Boolean(feature.剧情规划独立模型开关)
-                    || Boolean(feature.女主规划独立模型开关)
-                ),
+                // 与运行时同源：未开独立模型时规划分析会回退主剧情接口，功能依然启用。
+                // 旧判定要求三个独立模型开关之一为真，导致设置页把它标成「未启用 / 跳过」，
+                // 而实际队列照常执行；截图 diag_20261202120232 反馈的黑色规划分析即此误判。
+                enabled: feature.规划分析功能启用 !== false && 接口配置是否可用(planningApi),
                 api: planningApi,
                 configTab: 'planning_model',
                 modelConfig: {

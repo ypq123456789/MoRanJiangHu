@@ -373,13 +373,25 @@ const 提取候选正文文本 = (text: string): string => {
     stripped = stripped
         .replace(/<\s*\/?\s*thinking\s*>/gi, '\n')
         .replace(/<\s*\/?\s*think\s*>/gi, '\n');
-    const lines = stripped
-        .split('\n')
-        .map(line => line.trim())
-        .filter(Boolean)
-        .filter(line => !/^<[^>]+>$/.test(line))
-        .filter(line => !酒馆状态行规则.test(line))
-        .filter(line => !Object.values(协议标题匹配规则).some(rule => rule.test(line)));
+    // 标题式协议区块（【短期记忆】/【命令】/【行动选项】等）的**内容**同样不能进正文。
+    // 旧实现只过滤标题行本身，标题下面的每一行仍被当成裸正文收进 <正文>，
+    // 表现就是回合末尾凭空多出一段「总结」（诊断 diag_20261202120232 现场）。
+    // 这里改为逐行状态机：遇到任何协议标题就切断，直到再次遇到【正文】才恢复收录。
+    const 协议标题规则 = Object.entries(协议标题匹配规则) as Array<[可标题恢复标签, RegExp]>;
+    const lines: string[] = [];
+    let 收录正文 = true; // 裸正文可能没有【正文】标题，默认先收录
+    for (const rawLine of stripped.split('\n')) {
+        const line = rawLine.trim();
+        const 命中标题 = 协议标题规则.find(([, rule]) => rule.test(line));
+        if (命中标题) {
+            收录正文 = 命中标题[0] === '正文';
+            continue;
+        }
+        if (!收录正文 || !line) continue;
+        if (/^<[^>]+>$/.test(line)) continue;
+        if (酒馆状态行规则.test(line)) continue;
+        lines.push(line);
+    }
     return lines.join('\n').trim();
 };
 
