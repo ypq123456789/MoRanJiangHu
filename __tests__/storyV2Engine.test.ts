@@ -698,6 +698,124 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(res.nextState.世界大事.some((s) => s.includes('封锁南渡渡口'))).toBe(true);
     });
 
+    it('执行导演后处理V2 applies 新世界事件 and 女主规划更新 into next state', async () => {
+        const bible = 创建空白导演圣经();
+        bible.核心卡司 = [];
+
+        vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<导演更新JSON>' + JSON.stringify({
+                环境变更: { 推进分钟数: 20 },
+                幕后人物推进: [],
+                新世界事件: [
+                    { 事件名: '漕帮截银案发酵', 类型: '势力博弈', 事件说明: '漕帮与商会围绕截银对峙升级。', 发生时机: '进行中', 当前进展或执行后影响: '商会封锁了三处码头', 关联人物: ['何掌柜'], 关联势力: ['漕帮'], 关联地点: ['南渡口'], 主角参与度: 0.2 },
+                    { 事件名: '红莲教水鬼夜袭传闻', 类型: '秘闻传闻', 事件说明: '传闻红莲教水鬼将在中元节夜袭渡口。', 发生时机: '待执行', 关联势力: ['红莲教'] }
+                ],
+                女主规划更新: {
+                    阶段推进: [{ 阶段名: '初识试探', 阶段目标: ['与顾霜晚建立信任'], 主推女主: ['顾霜晚'], 次推女主: [], 禁止越级对象: [], 关联剧情任务: [], 阶段完成判定: ['好感度达到40'], 切换条件: ['完成渡口护送'] }],
+                    女主条目: [{ 女主姓名: '顾霜晚', 类型: '红颜', 当前关系状态: '初识', 当前阶段: '试探', 已成立事实: ['客栈有一面之缘'], 阶段目标: ['摸清彼此来历'], 推进方式: ['并肩退敌'], 阻断因素: ['身份存疑'], 允许突破条件: ['救其一次性命'], 失败后回退: ['退回点头之交'] }],
+                    女主互动事件: [{ 女主姓名: '顾霜晚', 事件名: '雨夜同行', 事件说明: '暴雨夜共同护送铜模。', 计划触发时间: '1:01:02:20:00', 前置条件: [], 触发条件: ['次日仍在客栈'], 阻断条件: [], 成功结果: ['获得信任'], 失败结果: [], 关联剧情任务: [], 当前状态: '待触发' }],
+                    女主镜头规划: []
+                },
+                动态重规划: { 需要重规划: false },
+                下回合导演简报: { 本回合舞台焦点: '客栈盘查' }
+            }) + '</导演更新JSON>'
+        );
+
+        const res = await 执行导演后处理V2({
+            state: {
+                turnIndex: 1,
+                gameInitialTime: '1:01:01:08:00',
+                worldPrompt: '江南武林',
+                directorBible: bible,
+                角色: { 姓名: '沈砚', 当前血量: 100, 最大血量: 100 } as any,
+                环境: { 时间: '1:01:01:08:00', 年份: 1, 月份: 1, 日期: 1, 小时: 8, 分钟: 0, 季节: '春', 天气: '小雨', 大地点: '临安', 中地点: '西市', 小地点: '客栈', 区地点: '', 子地点: '', 具体地点: '临安西市客栈' } as any,
+                社交: [{ id: 'NPC-002', 姓名: '顾霜晚', 是否在场: true } as any],
+                世界: { 地图层级: [], 势力列表: [], 江湖史册: [], 进行中事件: [], 待执行事件: [] } as any,
+                剧情: { 当前章节: { 标题: '第一章', 原文内容: '', 当前分解组: 1 }, 历史卷宗: [] } as any,
+                剧情规划: { 近期剧情规划: [], 中期剧情规划: [], 长期剧情规划: [], 跨章延续事项: [] } as any,
+                记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+                历史记录: [],
+                任务列表: [],
+                世界大事: []
+            },
+            apiConfig: { id: 'dir', 名称: '测试', 供应商: 'openai_compatible', baseUrl: 'https://example.test/v1', apiKey: 'k', model: 'm' } as any,
+            storyResponse: { logs: [
+                { sender: '旁白', text: '顾霜晚在客栈大堂擦拭长剑，目光不时扫向楼梯口。' }
+            ], shortTerm: '沈砚与顾霜晚同处客栈。', tavern_commands: [] },
+            stream: false,
+            playerInput: '下楼查看'
+        });
+
+        // 新世界事件：进行中 1 条 + 待执行 1 条
+        expect(res.directorWorldEventCount).toBe(2);
+        const ongoing = res.nextState.世界.进行中事件;
+        expect(Array.isArray(ongoing) && ongoing.length).toBe(1);
+        expect(ongoing?.[0]?.事件名).toBe('漕帮截银案发酵');
+        expect(ongoing?.[0]?.当前进展).toBe('商会封锁了三处码头');
+        const pending = res.nextState.世界.待执行事件;
+        expect(Array.isArray(pending) && pending.length).toBe(1);
+        expect(pending?.[0]?.事件名).toBe('红莲教水鬼夜袭传闻');
+        expect(pending?.[0]?.当前状态).toBe('待执行');
+        // 女主规划全量刷新
+        expect(res.heroinePlanUpdated).toBe(true);
+        const plan = res.nextState.女主剧情规划;
+        expect(plan?.阶段推进).toHaveLength(1);
+        expect(plan?.阶段推进[0]?.主推女主).toEqual(['顾霜晚']);
+        expect(plan?.女主条目[0]?.女主姓名).toBe('顾霜晚');
+        expect(plan?.女主互动事件[0]?.事件名).toBe('雨夜同行');
+        expect(plan?.女主互动事件[0]?.计划触发时间).toBe('1:01:02:20:00');
+    });
+
+    it('执行导演后处理V2 keeps empty 新世界事件/女主规划更新 non-destructive', async () => {
+        const bible = 创建空白导演圣经();
+        bible.核心卡司 = [];
+        const existingPlan = {
+            阶段推进: [{ 阶段名: '旧阶段', 阶段目标: ['旧目标'], 主推女主: ['旧女主'], 次推女主: [], 禁止越级对象: [], 关联剧情任务: [], 阶段完成判定: [], 切换条件: [] }],
+            女主条目: [],
+            女主互动事件: [],
+            女主镜头规划: []
+        };
+
+        vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<导演更新JSON>' + JSON.stringify({
+                环境变更: { 推进分钟数: 15 },
+                动态重规划: { 需要重规划: false },
+                下回合导演简报: { 本回合舞台焦点: '维持现状' }
+            }) + '</导演更新JSON>'
+        );
+
+        const res = await 执行导演后处理V2({
+            state: {
+                turnIndex: 3,
+                gameInitialTime: '1:01:01:08:00',
+                worldPrompt: '江南武林',
+                directorBible: bible,
+                角色: { 姓名: '沈砚', 当前血量: 100, 最大血量: 100 } as any,
+                环境: { 时间: '1:01:01:08:00', 年份: 1, 月份: 1, 日期: 1, 小时: 8, 分钟: 0, 季节: '春', 天气: '小雨', 大地点: '临安', 中地点: '西市', 小地点: '客栈', 区地点: '', 子地点: '', 具体地点: '临安西市客栈' } as any,
+                社交: [],
+                世界: { 地图层级: [], 势力列表: [], 江湖史册: [], 进行中事件: [{ 事件名: '旧事件', 类型: '势力博弈', 事件说明: '旧', 开始时间: '1:01:01:08:00', 预计结束时间: '1:01:01:20:00', 当前进展: '旧进展', 已产生影响: [], 关联人物: [], 关联势力: [], 关联地点: [], 关联分解组: [], 关联分歧线: [], 主角参与度: 0.1 }], 待执行事件: [{ 事件名: '旧待执行', 类型: '势力博弈', 事件说明: '旧', 计划执行时间: '1:01:01:08:00', 最早执行时间: '1:01:01:08:00', 最晚执行时间: '1:01:01:20:00', 前置条件: [], 触发条件: [], 阻断条件: [], 执行后影响: [], 错过后影响: [], 关联人物: [], 关联势力: [], 关联地点: [], 关联分解组: [], 关联分歧线: [], 当前状态: '待执行', 主角参与度: 0.1 }] } as any,
+                剧情: { 当前章节: { 标题: '第一章', 原文内容: '', 当前分解组: 1 }, 历史卷宗: [] } as any,
+                剧情规划: { 近期剧情规划: [], 中期剧情规划: [], 长期剧情规划: [], 跨章延续事项: [] } as any,
+                女主剧情规划: existingPlan as any,
+                记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+                历史记录: [],
+                任务列表: [],
+                世界大事: []
+            },
+            apiConfig: { id: 'dir', 名称: '测试', 供应商: 'openai_compatible', baseUrl: 'https://example.test/v1', apiKey: 'k', model: 'm' } as any,
+            storyResponse: { logs: [{ sender: '旁白', text: '客栈一切如常。' }], shortTerm: '平静一夜。', tavern_commands: [] },
+            stream: false,
+            playerInput: '休息'
+        });
+
+        // 缺失字段时不破坏既有事件与规划
+        expect(res.directorWorldEventCount).toBe(0);
+        expect(res.nextState.世界.进行中事件).toHaveLength(1);
+        expect(res.nextState.世界.待执行事件).toHaveLength(1);
+        expect(res.heroinePlanUpdated).toBe(false);
+        expect(res.nextState.女主剧情规划?.阶段推进[0]?.阶段名).toBe('旧阶段');
+    });
+
     it('从状态构建2_0导演圣经 upgrades legacy 1.x saves without duplicating protagonist into cast', () => {
         const bible = 从状态构建2_0导演圣经({
             worldPrompt: '北境风雪江湖',
