@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { 地点树节点 } from '../../../utils/locationTree';
-import { 构建地图人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
+import { 构建地图人物标记, 收拢房间人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
 import { 钳制到圆内, 错落圆形布局, 通路折线 } from '../../../utils/roomTopology';
 import { getRoomSlots, layoutRoomGrid } from '../../../utils/roomFloorplan';
 import { 补齐孤立房间通路 } from '../../../utils/roomConnections';
@@ -651,12 +651,9 @@ const RegionMap: React.FC<Props> = ({
                     // 避免密集人物把圆点甩到相邻区块上。
                     const 可用宽px = Math.max(1, 框宽px - rpx * 2 - 4);
                     const 单行容量 = Math.max(1, Math.floor(可用宽px / (rpx * 2.8)));
-                    const 绘制标记: (人物点 & { aggregate?: boolean })[] = markers.length > 单行容量
-                        ? [
-                            ...markers.slice(0, 单行容量 - 1).map(marker => ({ ...marker })),
-                            { name: `+${markers.length - 单行容量 + 1}`, player: false, aggregate: true },
-                        ]
-                        : markers.map(marker => ({ ...marker }));
+                    // 聚合时必须保住主角：容量只有 1 时旧写法是 markers.slice(0, 0) 只剩一个「+2」，
+                    // 主角圆点于是从地图上消失（用户截图：主角点不在房间圈里）。规则见 收拢房间人物标记。
+                    const 绘制标记 = 收拢房间人物标记(markers, 单行容量);
                     const gapPx = Math.min(46 * Math.min(1.6, 字号倍率), 可用宽px / Math.max(1, 绘制标记.length));
                     const 画名字 = 显示人物名 && 名字px >= 8
                         && gapPx >= (item.子节点.length > 0 ? 22 : 18)

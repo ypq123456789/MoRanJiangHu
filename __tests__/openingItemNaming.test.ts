@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { 规范化角色物品容器映射 } from '../hooks/useGame/stateTransforms';
+import { 获取物品可装备槽位 } from '../utils/equipmentActions';
+import { 同步角色储物负重上限 } from '../utils/storageCarry';
 
 describe('开局物品与装备引用', () => {
     it('背景资产接管时不会冲掉装备栏正在引用的物品', () => {
@@ -341,6 +343,52 @@ describe('开局物品与装备引用', () => {
         expect(ring.类型).toBe('储物');
         expect(role.装备.腰部).toBe(ring.ID);
         expect(role.装备.胸部).toBe('无');
+    });
+
+    it('描述里只是提到储物袋的衣物不会被改成储物，仍按防具穿在胸部', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            物品列表: [
+                { ID: 'Item020', 名称: '粗布道袍', 类型: '防具', 描述: '内侧缝有放置储物袋的口袋。', 堆叠数量: 1 }
+            ]
+        } as any);
+
+        const robe = role.物品列表[0];
+        expect(robe.类型).toBe('防具');
+        expect(role.装备.胸部).toBe(robe.ID);
+        expect(role.装备.腰部).toBe('无');
+        // 第二层：它也不能因为描述里有「储物袋」三个字就被凭空补一条「最大负重 +50」的扩容词条
+        expect(JSON.stringify(robe.词条列表 || [])).not.toContain('最大负重');
+    });
+
+    it('没有容量字段的普通背包 / 包裹 / 腰袋：归储物类并能挂腰部，但不会被虚构负重加成', () => {
+        for (const 名称 of ['背包', '包裹', '腰袋']) {
+            const role = 规范化角色物品容器映射({
+                姓名: '杨培强',
+                物品列表: [{ ID: `bag_${名称}`, 名称, 堆叠数量: 1 }]
+            } as any);
+            const bag = role.物品列表[0];
+            expect(bag.类型, `${名称} 应归为储物`).toBe('储物');
+            expect(获取物品可装备槽位(bag), `${名称} 应可装备到腰部`).toEqual(['腰部']);
+            // 普通容器不是修行界储物袋：没有任何容量 / 扩容依据，不能凭空加负重上限
+            const 加成后 = 同步角色储物负重上限(规范化角色物品容器映射({
+                姓名: '杨培强', 最大负重: 100,
+                物品列表: [{ ID: `bag_${名称}`, 名称, 堆叠数量: 1 }]
+            } as any));
+            expect(加成后.储物负重加成.总计, `${名称} 不应获得负重加成`).toBe(0);
+            expect(加成后.最大负重).toBe(100);
+        }
+    });
+
+    it('真正的储物袋仍会纠正为储物并使用腰部槽位', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            物品列表: [{ ID: 'Item021', 名称: '旧储物袋', 类型: '杂物', 描述: '破损的粗布储物袋', 堆叠数量: 1 }]
+        } as any);
+        const bag = role.物品列表[0];
+        expect(bag.类型).toBe('储物');
+        expect(role.装备.腰部).toBe(bag.ID);
+        expect(获取物品可装备槽位(bag)).toEqual(['腰部']);
     });
 
     it('AI 把开局衣物写成「衣物/衣服/服饰/护甲」等别名时照样自动穿上（玩家反馈：装备没有自动装备上）', () => {

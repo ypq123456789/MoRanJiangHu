@@ -20,7 +20,7 @@ import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置, 题材是否仙侠 } from '../../utils/topicModeProfiles';
 import { 计算功法数值明细, 规范化功法装配, 纠正功法标准类型, 规范化功法境界要求 } from '../../utils/cultivationSystem';
-import { 是否储物扩容物品, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
+import { 是否储物扩容物品, 物品本体是储物容器, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
 import { 补齐自动丹药预设, 古风丹药预设名称集合, 生存补给预设名称集合 } from '../../utils/autoConsumables';
@@ -1080,7 +1080,9 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
     // 不能归「防具」：防具会被自动装备并按名称推断护甲槽，储物袋于是抢走道袍的胸部槽；
     // 带上装备部位后还会被装备链保护，同名归并被跳过，背包出现两个储物袋。
     // 它能挂腰部靠的是 获取物品可装备槽位 里的储物判定，与类型无关。
-    if (是否储物扩容物品(item)) {
+    // 判定只看物品本体（名称 / 容器字段 / 扩容词条），不看描述：「粗布道袍，内侧缝有放置储物袋的口袋」
+    // 只是在描述里提到储物袋，旧实现（是否储物扩容物品 连描述一起匹配）会把它改成「储物」并挂到腰部。
+    if (物品本体是储物容器(item) && item.类型 !== '储物') {
         item.类型 = '储物';
     }
     item.价值 = 规范化非负数(item?.价值, 0);

@@ -342,7 +342,7 @@ const 规范化物品引用文本 = (value: unknown): string => (
         : ''
 );
 
-export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => {
+const 查找正文引用物品带匹配方式 = (name: string, inventoryItems?: any[]): { item: any; exact: boolean } | null => {
     const target = 规范化物品引用文本(name);
     if (!target) return null;
     const items = Array.isArray(inventoryItems) ? inventoryItems : [];
@@ -352,7 +352,7 @@ export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): 
         const itemId = 规范化物品引用文本(item?.ID);
         return itemName === target || itemId === target;
     });
-    if (exact) return exact;
+    if (exact) return { item: exact, exact: true };
     // 2) 模糊匹配：正文用简称，物品列表里是全称（真实 AI 局：正文「残卷」↔物品「散修吐纳残卷」）。
     //    只认「一方完整包含另一方」且短的一方至少 2 个字，避免单字乱链；多候选时取名称最短的那个（最接近简称）。
     const fuzzy = items
@@ -362,8 +362,12 @@ export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): 
             return itemName.includes(target) || target.includes(itemName);
         })
         .sort((a, b) => 规范化物品引用文本(a?.名称).length - 规范化物品引用文本(b?.名称).length);
-    return fuzzy[0] || null;
+    return fuzzy[0] ? { item: fuzzy[0], exact: false } : null;
 };
+
+export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => (
+    查找正文引用物品带匹配方式(name, inventoryItems)?.item ?? null
+);
 
 
 type 档案引用目标 =
@@ -1096,19 +1100,25 @@ export const 渲染含档案引用文本 = (
         const isPaired = (open === '《' && close === '》')
             || (open === '【' && close === '】')
             || (open === '<' && close === '>');
-        const item = isPaired ? 查找正文引用物品(rawName, inventoryItems) : null;
-        const trait = item ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
-        const person = (item || trait) ? null : (isPaired ? 查找正文引用人物(rawName, socialList, playerProfile) : null);
+        // 物品分「精确」与「模糊」两档：精确同名（名称或 ID 完全一致）仍然最优先；
+        // 模糊命中（只是包含关系，如 【回春堂】↔ 物品「回春堂药方」）不能抢先于精确同名的
+        // 地点 / 人物 / 势力——否则地图里有「回春堂」这个地点时，正文【回春堂】会被链到一件物品。
+        const itemMatch = isPaired ? 查找正文引用物品带匹配方式(rawName, inventoryItems) : null;
+        const exactItem = itemMatch?.exact ? itemMatch.item : null;
+        const trait = exactItem ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
+        const person = (exactItem || trait) ? null : (isPaired ? 查找正文引用人物(rawName, socialList, playerProfile) : null);
         // 地点与势力跨类型同名时无法判断指哪个：都不链接（正文写法没有区分手段，宁可不出按钮）
-        const location = (item || trait || person) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
-        const crossKindConflict = Boolean(location) && Boolean(isPaired && !item && !trait && 查找正文引用势力(rawName, factions));
+        const location = (exactItem || trait || person) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
+        const crossKindConflict = Boolean(location) && Boolean(isPaired && !exactItem && !trait && 查找正文引用势力(rawName, factions));
         const resolvedLocation = crossKindConflict ? null : location;
-        const faction = (item || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        const faction = (exactItem || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        // 模糊物品排最后：上面任何一档精确命中都不再退回模糊物品
+        const item = exactItem || ((!trait && !person && !resolvedLocation && !crossKindConflict && !faction) ? (itemMatch?.item ?? null) : null);
+        const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
         // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。
         // 尖括号未命中仍原样跳过：那多半是泄漏的协议标签或 HTML，不是实体引用，交给上层的清洗处理。
         const bookStyleReference = isPaired && (open === '《' || open === '【');
-        const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         if (unresolved && !(bookStyleReference || crossKindConflict)) continue;
         if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
         if (unresolved) {
