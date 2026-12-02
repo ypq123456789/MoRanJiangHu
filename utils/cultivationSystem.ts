@@ -198,10 +198,17 @@ const 功法品质排序权重: Record<string, number> = {
     良品: 2,
     凡品: 1
 };
-export const 功法装配优先级 = (art: Partial<功法结构>): number => {
-    const quality = 功法品质排序权重[trim(art.品质)] || 0;
-    const progress = (Number(art?.当前重数) || 0) * 0.1 + (Number(art?.当前熟练度) || 0) / 10000;
-    return quality * 100 + progress;
+/**
+ * 两段式比较：先比品质权重，同品质再比重数/熟练度进展。
+ * 不再合成单一数值（quality*100+progress 会在 progress ≥1 时越过品质档）。
+ */
+export const 比较功法装配优先级 = (a: Partial<功法结构>, b: Partial<功法结构>): number => {
+    const qa = 功法品质排序权重[trim(a.品质)] || 0;
+    const qb = 功法品质排序权重[trim(b.品质)] || 0;
+    if (qa !== qb) return qb - qa;
+    const pa = (Number(a?.当前重数) || 0) * 0.1 + (Number(a?.当前熟练度) || 0) / 10000;
+    const pb = (Number(b?.当前重数) || 0) * 0.1 + (Number(b?.当前熟练度) || 0) / 10000;
+    return pb - pa;
 };
 
 export const 创建空功法装配 = (): 功法装配槽位结构 => ({
@@ -312,7 +319,7 @@ export const 规范化功法装配 = (
                 const key = 取功法唯一键(art);
                 return key && !seen.has(key);
             })
-            .sort((a, b) => 功法装配优先级(b) - 功法装配优先级(a));
+            .sort(比较功法装配优先级);
         for (const art of pending) {
             autoPlaceArt(art);
         }
@@ -396,8 +403,12 @@ export const 装配功法到槽位 = (
     };
 };
 
-export const 获取已装配功法列表 = (arts: 功法结构[], slots?: 功法装配槽位结构): 功法结构[] => {
-    const normalized = 规范化功法装配(arts, slots);
+export const 获取已装配功法列表 = (
+    arts: 功法结构[],
+    slots?: 功法装配槽位结构,
+    options?: { 禁止自动补装?: boolean }
+): 功法结构[] => {
+    const normalized = 规范化功法装配(arts, slots, options);
     const refs = [
         normalized.主修心法,
         ...normalized.辅修心法,
@@ -430,7 +441,7 @@ export const 一键最优装配功法 = (arts: 功法结构[], rawSlots?: 功法
         return { slots: 创建空功法装配(), message: '尚无可装配的功法。' };
     }
     // 主修心法优先给品质最高的 inner 功法；身法遁法优先 movement；其余按品质序填辅修/外功。
-    const sorted = [...list].sort((a, b) => 功法装配优先级(b) - 功法装配优先级(a));
+    const sorted = [...list].sort(比较功法装配优先级);
     const next = 创建空功法装配();
     const seen = new Set<string>();
     const place = (art: 功法结构): boolean => {
@@ -712,8 +723,10 @@ export const 计算角色战斗面板属性 = (unit: any): 角色战斗面板结
     const realmLevel = Math.max(1, toNum(unit?.境界层级, 1));
 
     const arts: 功法结构[] = Array.isArray(unit?.功法列表) ? unit.功法列表 : [];
-    const slots = 规范化功法装配(arts, unit?.功法装配);
-    const activeArts = 获取已装配功法列表(arts, slots);
+    // 手动管理（玩家卸空槽位）时禁止自动补装，否则战斗面板会按自动补满口径重算。
+    const 禁止自动补装 = (unit as any)?.功法装配手动管理 === true;
+    const slots = 规范化功法装配(arts, unit?.功法装配, { 禁止自动补装 });
+    const activeArts = 获取已装配功法列表(arts, slots, { 禁止自动补装 });
 
     let 功法攻击 = 0;
     let 功法防御 = 0;

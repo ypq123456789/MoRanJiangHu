@@ -1129,12 +1129,29 @@ const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<a
             if (规范化文本(item?.描述) && (!规范化文本(bgItem.描述) || 规范化文本(item.描述).length > 规范化文本(bgItem.描述).length)) {
                 bgItem.描述 = item.描述;
             }
+            // 装备战斗属性与使用效果同样择优承接：bg 归并不应把 AI 给出的武器数值/词条/使用效果吃掉。
+            const 保留更完整战斗字段 = (keys: string[]) => {
+                for (const key of keys) {
+                    const incoming = item?.[key];
+                    const current = bgItem?.[key];
+                    const incomingValid = Array.isArray(incoming) ? incoming.length > 0 : Number(incoming) > 0 || (typeof incoming === 'string' && 规范化文本(incoming).length > 0);
+                    const currentValid = Array.isArray(current) ? current.length > 0 : Number(current) > 0 || (typeof current === 'string' && 规范化文本(current).length > 0);
+                    if (incomingValid && !currentValid) bgItem[key] = incoming;
+                }
+            };
+            保留更完整战斗字段([
+                '最小攻击', '最大攻击', '攻速修正', '格挡率',
+                '物理防御', '内功防御', '当前耐久', '最大耐久',
+                '武器子类', '装备位置', '使用效果', '词条列表'
+            ]);
+            // 耐久特判：bg 物化硬编码 当前/最大耐久 1/1 是占位值而非「已有更完整数据」，
+            // 通用守卫会因此拒绝承接；AI 显式给出的更高耐久按最大值承接，
+            // 否则归并后的新储物袋永远 1/1 耐久。
+            if (Number(item?.当前耐久) > Number(bgItem?.当前耐久 || 0)) bgItem.当前耐久 = item.当前耐久;
+            if (Number(item?.最大耐久) > Number(bgItem?.最大耐久 || 0)) bgItem.最大耐久 = item.最大耐久;
             bgItem.堆叠数量 = Math.max(1, 规范化整数(bgItem?.堆叠数量, 1)) + Math.max(1, 规范化整数(item?.堆叠数量, 1));
             bgItem.是否可堆叠 = true;
             bgItem.最大堆叠 = Math.max(规范化整数(bgItem?.最大堆叠, 0), 规范化整数(item?.最大堆叠, 0), bgItem.堆叠数量, 99);
-            if (Array.isArray(item?.词条列表) && item.词条列表.length > 0 && (!Array.isArray(bgItem?.词条列表) || bgItem.词条列表.length === 0)) {
-                bgItem.词条列表 = item.词条列表;
-            }
             return;
         }
         const shouldTreatAsStackable = item.是否可堆叠 === true
@@ -1147,6 +1164,7 @@ const 合并同名可堆叠物品 = (items: any[], 装备链保护集合?: Set<a
         }
         const canStack = shouldTreatAsStackable
             && !是否唯一剧情道具(item)
+            && !是装备链保护对象(item)
             && !['武器', '防具', '饰品', '秘籍'].includes(规范化文本(item?.类型));
         if (!canStack) {
             merged.push(item);
@@ -2222,6 +2240,40 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
             return 剩余 > 0 ? [{ ...entry, 数量: 剩余, 堆叠数量: 剩余 }] : [];
         });
         const 装备链保护集合 = new Set(被装备引用物品);
+        // 自动装备最佳装备（上方 2108 附近）会把 AI 同名条目自动穿到腰部/坐骑等槽位，
+        // 使其进入被装备引用物品并被装备链保护集合挡住 bg 归并 → 背包出现 bg+AI 两条同名词目。
+        // 处理：AI 自带 ID 的同名词目（排除 itm_equip_ 前缀的装备补建/承接实体）若与即将发放的
+        // bg 条目同名，先把装备槽位重定向到 bg 条目 ID、解除其保护标记，再由下方归并吸收——
+        // 引用不悬空，背包只剩一条。
+        const 即将发放背景物品 = 待发背景物品 as any[];
+        if (Array.isArray(即将发放背景物品) && 即将发放背景物品.length > 0) {
+            const bgNameSet = new Set(
+                即将发放背景物品.map((entry: any) => 规范化文本(entry?.名称)).filter(Boolean)
+            );
+            const 吸收候选 = 被装备引用物品.filter((item: any) => (
+                bgNameSet.has(规范化文本(item?.名称))
+                && typeof item?.ID === 'string'
+                && !item.ID.startsWith('itm_equip_')
+                && !item.待补装备引用
+            ));
+            for (const absorbItem of 吸收候选) {
+                for (const slot of 装备槽位列表) {
+                    if (规范化文本((role as any).装备?.[slot]) === 规范化文本(absorbItem.ID)
+                        || 规范化文本((role as any).装备?.[slot]) === 规范化文本(absorbItem.名称)) {
+                        const bgEntry = 即将发放背景物品.find((entry: any) => 规范化文本(entry?.名称) === 规范化文本(absorbItem.名称));
+                        if (bgEntry?.ID) (role as any).装备[slot] = bgEntry.ID;
+                    }
+                }
+                delete absorbItem.当前装备部位;
+                const refIndex = 被装备引用物品.indexOf(absorbItem);
+                if (refIndex >= 0) 被装备引用物品.splice(refIndex, 1);
+                装备链保护集合.delete(absorbItem);
+                // 吸收后清单里仍会带上它（deduped 引用），靠归并函数的 bg 索引吸收；
+                // 但 2238 的输入只含 待发背景物品/背景货币物品/被装备引用物品，
+                // 被 splice 掉的 AI 条目不会进入输入——改为直接并入待发背景物品，让归并承接其字段。
+                即将发放背景物品.push(absorbItem);
+            }
+        }
         role.物品列表 = 合并同名可堆叠物品([...待发背景物品, ...背景货币物品, ...被装备引用物品], 装备链保护集合);
         (role as any).已补齐系统丹药预设 = true;
         本轮背景资产已落地 = true;
