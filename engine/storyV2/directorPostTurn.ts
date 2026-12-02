@@ -728,20 +728,25 @@ export const 执行导演后处理V2 = async (params: {
     let heroinePlanApplied = false;
     const heroinePatch = parsed.女主规划更新;
     if (heroinePatch && typeof heroinePatch === 'object' && !Array.isArray(heroinePatch)) {
-        const base = nextHeroinePlan || 创建空女主剧情规划();
+        // 快照必须先过一遍规范化：存档读回、旧版本写回或命令只写到部分字段时，
+        // state.女主剧情规划 可能是「只有女主镜头规划、没有阶段推进」的残缺对象，
+        // 直接当 base 用会在下方 baseArr.filter 处抛 reading 'filter'，整段导演推演失败。
+        const base = 规范化女主剧情规划状态(nextHeroinePlan) || 创建空女主剧情规划();
         const 取数组或空 = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
         const 取条目文本 = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
         const 身份键 = (v: unknown): string => 取条目文本(v).toLowerCase();
         // 条目级合并：导演条目优先（后写覆盖先写），快照未被导演提及的条目按身份键补回
-        const 条目级合并 = (dirArr: unknown[], baseArr: unknown[], keyOf: (item: any) => string): unknown[] => {
+        const 条目级合并 = (dirArr: unknown[], baseArr: unknown[] | undefined, keyOf: (item: any) => string): unknown[] => {
+            const safeBase = Array.isArray(baseArr) ? baseArr : [];
+            const safeDir = Array.isArray(dirArr) ? dirArr : [];
             const 导演键集合 = new Set(
-                dirArr.map((item: any) => keyOf(item)).filter((k) => k)
+                safeDir.map((item: any) => keyOf(item)).filter((k) => k)
             );
-            const baseRest = baseArr.filter((item: any) => {
+            const baseRest = safeBase.filter((item: any) => {
                 const k = keyOf(item);
                 return k && !导演键集合.has(k);
             });
-            return [...baseRest, ...dirArr];
+            return [...baseRest, ...safeDir];
         };
         const 阶段推进数组 = 取数组或空(heroinePatch.阶段推进);
         const 女主条目数组 = 取数组或空(heroinePatch.女主条目);
@@ -749,17 +754,17 @@ export const 执行导演后处理V2 = async (params: {
         const 女主镜头规划数组 = 取数组或空(heroinePatch.女主镜头规划);
         const 阶段推进合并 = 阶段推进数组 === undefined
             ? base.阶段推进
-            : (阶段推进数组.length > 0
+            : (Array.isArray(阶段推进数组) && 阶段推进数组.length > 0
                 ? 条目级合并(阶段推进数组, base.阶段推进, (item: any) => 身份键(item?.阶段名))
                 : []);
         const 女主条目合并 = 女主条目数组 === undefined
             ? base.女主条目
-            : (女主条目数组.length > 0
+            : (Array.isArray(女主条目数组) && 女主条目数组.length > 0
                 ? 条目级合并(女主条目数组, base.女主条目, (item: any) => 身份键(item?.女主姓名))
                 : []);
         const 互动事件合并 = 女主互动事件数组 === undefined
             ? base.女主互动事件
-            : (女主互动事件数组.length > 0
+            : (Array.isArray(女主互动事件数组) && 女主互动事件数组.length > 0
                 ? 条目级合并(
                     女主互动事件数组,
                     base.女主互动事件,
@@ -768,7 +773,7 @@ export const 执行导演后处理V2 = async (params: {
                 : []);
         const 镜头规划合并 = 女主镜头规划数组 === undefined
             ? base.女主镜头规划
-            : (女主镜头规划数组.length > 0
+            : (Array.isArray(女主镜头规划数组) && 女主镜头规划数组.length > 0
                 ? 条目级合并(
                     女主镜头规划数组,
                     base.女主镜头规划,
