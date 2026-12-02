@@ -37,7 +37,8 @@ describe('openingStoryWorkflow', () => {
         const direct = vi.spyOn(director, '执行导演后处理V2').mockImplementation(async ({ state }) => {
             if (stage === '取消导演') await pending;
             return { nextState: state, rawText: '', replanned: false, offscreenSpillovers: [], plantedForeshadows: [],
-                fermentedForeshadows: [], paidOffForeshadows: [], directorMs: 1, contextChars: 0 };
+                fermentedForeshadows: [], paidOffForeshadows: [], directorWorldEventCount: 0, heroinePlanUpdated: false,
+                directorMs: 1, contextChars: 0 };
         });
         const deps = {
             abortControllerRef: { current: null as AbortController | null }, apiConfig: {}, 导演圣经: {},
