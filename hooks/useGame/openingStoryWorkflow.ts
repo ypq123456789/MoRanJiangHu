@@ -1175,6 +1175,17 @@ export const 执行开场剧情生成工作流 = async (
                     throw error;
                 }
                 const text = `开局正文已保留，导演推演失败：${error instanceof Error ? error.message : String(error)}`;
+                // 导演失败必须留堆栈：之前只把 message 写进进度文案，诊断包里查不到出错文件与行号，
+                // 「Cannot read properties of undefined (reading 'filter')」这类报错只能靠人工复现定位。
+                recordDiagnosticLog('error', ['开局导演推演失败', {
+                    stage: 'opening_director',
+                    message: error instanceof Error ? error.message : String(error),
+                    stack: typeof (error as { stack?: unknown })?.stack === 'string' ? (error as { stack: string }).stack : undefined,
+                    heroinePlanKeys: v2State.女主剧情规划 && typeof v2State.女主剧情规划 === 'object'
+                        ? Object.keys(v2State.女主剧情规划)
+                        : [],
+                    rawTextLength: (directorRawText || '').length
+                }]);
                 const rawText = (error as { rawText?: string } | null)?.rawText || directorRawText;
                 设置开局导演进度({ phase: 'error', text, rawText });
                 设置开局规划进度({ phase: 'error', text: `导演推演失败，剧情规划沿用推演前状态。${error instanceof Error ? error.message : ''}` });

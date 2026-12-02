@@ -2709,6 +2709,17 @@ export const 执行主剧情发送工作流 = async (
                         return;
                     }
                     console.warn('2.0 导演后处理失败，已保留正文并跳过本轮后台记账', postErr);
+                    // 导演失败必须留堆栈：只有 console.warn 的话线上诊断包查不到出错文件与行号。
+                    recordDiagnosticLog('error', ['2.0 导演推演失败', {
+                        stage: 'director_post_turn',
+                        message: postErr instanceof Error ? postErr.message : String(postErr),
+                        stack: typeof (postErr as { stack?: unknown })?.stack === 'string' ? (postErr as { stack: string }).stack : undefined,
+                        turnIndex: v2State.turnIndex,
+                        heroinePlanKeys: v2State.女主剧情规划 && typeof v2State.女主剧情规划 === 'object'
+                            ? Object.keys(v2State.女主剧情规划)
+                            : [],
+                        rawTextLength: (directorRawText || '').length
+                    }]);
                     if (!directorCompleted) {
                         const latest = deps.获取续跑状态快照?.()?.命令基线;
                         const social = latest?.社交 || v2State.社交;
