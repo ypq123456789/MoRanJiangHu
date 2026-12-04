@@ -2253,6 +2253,10 @@ export const 执行主剧情发送工作流 = async (
 
             const runV2PostTurn = async () => {
                 let directorCompleted = false;
+                // 导演完成 ≠ 结果已保留：之后还要跑命令处理 / 变量生成 / 地图更新，直到 deps.设置* 全部提交后状态才真正落地。
+                // 失败归因按这三段分别记录，否则 processResponseCommands 抛错会被误记成「自动存档失败」并谎称「结果已保留」。
+                let 状态已提交 = false;
+                let 已进入自动存档 = false;
                 // 记录导演流式期间收到的原始回复，供终态事件保留展示（新请求开始时清空）。
                 let directorRawText = '';
                 try {
@@ -2632,6 +2636,7 @@ export const 执行主剧情发送工作流 = async (
                     deps.设置导演圣经?.(postRes.nextState.directorBible);
                     deps.setWorldEvents?.(finalWorldEventsV2);
                     deps.应用并同步记忆系统(finalMemoryV2);
+                    状态已提交 = true;
 
                     const finalAiMsgV2: 聊天记录结构 = {
                         ...newAiMsgV2,
@@ -2666,6 +2671,7 @@ export const 执行主剧情发送工作流 = async (
                         });
                     }
                     if (runtimeGameConfigV2.启用回合结束自动存档 !== false) {
+                        已进入自动存档 = true;
                         const savedV2 = await deps.performAutoSave({
                             history: finalHistoryV2,
                             role: finalRoleV2,
@@ -2708,7 +2714,41 @@ export const 执行主剧情发送工作流 = async (
                         options?.onWorldEvolutionProgress?.({ phase: 'cancelled', text: '2.0 离屏演化已取消。' });
                         return;
                     }
-                    console.warn('2.0 导演后处理失败，已保留正文并跳过本轮后台记账', postErr);
+                    // 这个 catch 包住导演之后的全部后续阶段。按实际执行到的位置归因：
+                    //   导演未完成      → 导演推演本身失败（正文已保留，推演结果没有落地）
+                    //   导演完成未提交  → 命令处理 / 变量生成 / 地图更新 失败（推演结果还没有写进状态）
+                    //   已提交、进存档  → 状态已落地，只是自动存档失败
+                    // 只有第三段才能说「结果已保留」；只有真正进入 performAutoSave 之后才算存档失败。
+                    const 失败阶段 = !directorCompleted ? 'director_post_turn'
+                        : !状态已提交 ? 'director_post_apply'
+                            : 已进入自动存档 ? 'director_post_save' : 'director_post_commit';
+                    const 失败标题 = !directorCompleted ? '2.0 导演推演失败'
+                        : !状态已提交 ? '2.0 导演推演成功，后续命令处理失败'
+                            : 已进入自动存档 ? '2.0 导演推演成功，后续自动存档失败'
+                                : '2.0 导演推演成功，状态提交后处理失败';
+                    console.warn(!directorCompleted
+                        ? '2.0 导演后处理失败，已保留正文并跳过本轮后台记账'
+                        : !状态已提交
+                            ? '2.0 导演推演成功，但后续命令处理/变量/地图更新失败，正文已保留，推演结果未写入状态'
+                            : 已进入自动存档
+                                ? '2.0 导演推演成功，状态已保留，但后续自动存档失败'
+                                : '2.0 导演推演成功，状态已保留，但提交后处理失败', postErr);
+                    // 导演失败必须留堆栈：只有 console.warn 的话线上诊断包查不到出错文件与行号。
+                    // 原文长度优先读错误自带的 rawText：非流式返回非法 JSON 时流式回调从未执行，
+                    // directorRawText 仍是空串，只有 postErr.rawText 里才有真正的原文。
+                    const 失败原文 = typeof (postErr as { rawText?: unknown })?.rawText === 'string'
+                        ? (postErr as { rawText: string }).rawText
+                        : directorRawText;
+                    recordDiagnosticLog('error', [失败标题, {
+                        stage: 失败阶段,
+                        message: postErr instanceof Error ? postErr.message : String(postErr),
+                        stack: typeof (postErr as { stack?: unknown })?.stack === 'string' ? (postErr as { stack: string }).stack : undefined,
+                        turnIndex: v2State.turnIndex,
+                        heroinePlanKeys: v2State.女主剧情规划 && typeof v2State.女主剧情规划 === 'object'
+                            ? Object.keys(v2State.女主剧情规划)
+                            : [],
+                        rawTextLength: (失败原文 || '').length
+                    }]);
                     if (!directorCompleted) {
                         const latest = deps.获取续跑状态快照?.()?.命令基线;
                         const social = latest?.社交 || v2State.社交;

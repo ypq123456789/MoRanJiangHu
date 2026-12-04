@@ -93,6 +93,7 @@ import { 执行带完整性校验的请求 } from './streamIntegrity';
 import { 渲染开局回合V2 } from '../../engine/storyV2/storyTurnRenderer';
 import { 执行导演后处理V2 } from '../../engine/storyV2/directorPostTurn';
 import { 提取2_0流式正文预览, 从状态构建2_0导演圣经 } from '../../engine/storyV2/legacySaveBridge';
+import { 规范化导演圣经 } from '../../models/directorBible';
 import type { StoryV2Config, StoryV2EngineState } from '../../engine/storyV2/types';
 
 const 开局规划分析请求超时毫秒 = 90000;
@@ -914,7 +915,10 @@ export const 执行开场剧情生成工作流 = async (
             const initialSocialSeed = Array.isArray(contextData?.社交)
                 ? contextData.社交
                 : (Array.isArray(deps.社交) ? deps.社交 : []);
-            const openingDirectorBible = safeDeepCopy(contextData?.导演圣经 ?? deps.导演圣经)
+            // 传入的圣经可能是旧存档/残缺对象（缺 核心卡司 等数组字段）：truthy 却不完整，
+            // 原先直接放行，导演推演会在 核心卡司.filter 处崩溃。这里先规范化补齐字段。
+            const 传入圣经 = safeDeepCopy(contextData?.导演圣经 ?? deps.导演圣经);
+            const openingDirectorBible = (传入圣经 ? 规范化导演圣经(传入圣经) : null)
                 || 从状态构建2_0导演圣经({
                     worldPrompt: openingWorldPrompt,
                     role: openingStatePayload.角色,
@@ -1175,7 +1179,26 @@ export const 执行开场剧情生成工作流 = async (
                     throw error;
                 }
                 const text = `开局正文已保留，导演推演失败：${error instanceof Error ? error.message : String(error)}`;
+                // 失败分支实际展示的原文：非流式请求抛出的错误可能自带 rawText，此时 directorRawText 还是空串。
+                // 日志长度必须与这里展示的文本一致，否则诊断包里会记成 0。
                 const rawText = (error as { rawText?: string } | null)?.rawText || directorRawText;
+                // 导演失败必须留堆栈：之前只把 message 写进进度文案，诊断包里查不到出错文件与行号，
+                // 「Cannot read properties of undefined (reading 'filter')」这类报错只能靠人工复现定位。
+                // 诊断日志本身失败（如浏览器禁止访问 localStorage）不得打断下面的恢复流程：
+                // 进度更新、记忆回退与 postState 写入都必须照常执行。
+                try {
+                    recordDiagnosticLog('error', ['开局导演推演失败', {
+                        stage: 'opening_director',
+                        message: error instanceof Error ? error.message : String(error),
+                        stack: typeof (error as { stack?: unknown })?.stack === 'string' ? (error as { stack: string }).stack : undefined,
+                        heroinePlanKeys: v2State.女主剧情规划 && typeof v2State.女主剧情规划 === 'object'
+                            ? Object.keys(v2State.女主剧情规划)
+                            : [],
+                        rawTextLength: (rawText || '').length
+                    }]);
+                } catch {
+                    // 诊断日志不可用时静默跳过，恢复流程继续。
+                }
                 设置开局导演进度({ phase: 'error', text, rawText });
                 设置开局规划进度({ phase: 'error', text: `导演推演失败，剧情规划沿用推演前状态。${error instanceof Error ? error.message : ''}` });
                 设置开局世界演变进度({ phase: 'error', text: `导演推演失败，离屏人物与世界事件沿用推演前状态。${error instanceof Error ? error.message : ''}` });

@@ -1187,4 +1187,55 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(html).toContain('真相_失散师妹信物已验证');
         expect(html).toContain('码头戒严升级');
     });
+
+    it('执行导演后处理V2 在女主规划快照缺字段时不再抛 reading filter（diag_20261202151442 回归）', async () => {
+        const bible = 创建空白导演圣经();
+        bible.核心卡司 = [];
+        vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<导演更新JSON>' + JSON.stringify({
+                环境变更: { 推进分钟数: 20 },
+                幕后人物推进: [],
+                // 导演只写镜头规划：旧实现会读 base.阶段推进.filter，而快照里根本没有阶段推进
+                女主规划更新: {
+                    女主镜头规划: [{ 女主姓名: '顾霜晚', 镜头标题: '檐下初见', 镜头内容: '她替你挡下一支冷箭。', 触发时间: '1:01:02:20:00', 触发条件: ['次日仍在客栈'], 当前状态: '待触发' }]
+                },
+                动态重规划: { 需要重规划: false },
+                下回合导演简报: { 本回合舞台焦点: '客栈盘查' }
+            }) + '</导演更新JSON>'
+        );
+
+        const res = await 执行导演后处理V2({
+            state: {
+                turnIndex: 0,
+                gameInitialTime: '1:01:01:08:00',
+                worldPrompt: '江南武林',
+                directorBible: bible,
+                角色: { 姓名: '沈砚', 当前血量: 100, 最大血量: 100 } as any,
+                环境: { 时间: '1:01:01:08:00', 大地点: '临安', 中地点: '西市', 小地点: '客栈', 具体地点: '临安西市客栈' } as any,
+                社交: [] as any,
+                世界: { 地图层级: [], 势力列表: [], 江湖史册: [], 进行中事件: [], 待执行事件: [] } as any,
+                剧情: { 当前章节: { 标题: '第一章', 原文内容: '', 当前分解组: 1 }, 历史卷宗: [] } as any,
+                剧情规划: { 近期剧情规划: [], 中期剧情规划: [], 长期剧情规划: [], 跨章延续事项: [] } as any,
+                // 残缺快照：只有女主条目、缺另外三个键（旧存档读回或旧版本命令写入的典型形态）
+                女主剧情规划: { 女主条目: [{ 女主姓名: '顾霜晚', 类型: '红颜', 当前关系状态: '初识', 当前阶段: '试探' }] } as any,
+                记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+                历史记录: [],
+                任务列表: [],
+                世界大事: []
+            },
+            apiConfig: { id: 'dir', 名称: '测试', 供应商: 'openai_compatible', baseUrl: 'https://example.test/v1', apiKey: 'k', model: 'm' } as any,
+            storyResponse: { logs: [
+                { sender: '旁白', text: '顾霜晚在客栈大堂擦拭长剑，目光不时扫向楼梯口。' }
+            ], shortTerm: '沈砚与顾霜晚同处客栈。', tavern_commands: [] },
+            stream: false,
+            playerInput: '下楼查看'
+        });
+
+        const plan = res.nextState.女主剧情规划;
+        // 旧条目保留 + 新镜头并入，四个键齐全
+        expect(plan?.女主条目?.[0]?.女主姓名).toBe('顾霜晚');
+        expect(plan?.女主镜头规划?.[0]?.镜头标题).toBe('檐下初见');
+        expect(plan?.阶段推进).toEqual([]);
+        expect(plan?.女主互动事件).toEqual([]);
+    });
 });

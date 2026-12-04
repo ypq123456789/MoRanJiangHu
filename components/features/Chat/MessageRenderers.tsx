@@ -342,16 +342,33 @@ const 规范化物品引用文本 = (value: unknown): string => (
         : ''
 );
 
-const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => {
+const 查找正文引用物品带匹配方式 = (name: string, inventoryItems?: any[]): { item: any; exact: boolean } | null => {
     const target = 规范化物品引用文本(name);
     if (!target) return null;
     const items = Array.isArray(inventoryItems) ? inventoryItems : [];
-    return items.find((item) => {
+    // 1) 精确匹配：名称或 ID 与正文叫法完全一致
+    const exact = items.find((item) => {
         const itemName = 规范化物品引用文本(item?.名称);
         const itemId = 规范化物品引用文本(item?.ID);
         return itemName === target || itemId === target;
-    }) || null;
+    });
+    if (exact) return { item: exact, exact: true };
+    // 2) 模糊匹配：正文用简称，物品列表里是全称（真实 AI 局：正文「残卷」↔物品「散修吐纳残卷」）。
+    //    只认「一方完整包含另一方」且短的一方至少 2 个字，避免单字乱链；多候选时取名称最短的那个（最接近简称）。
+    const fuzzy = items
+        .filter((item) => {
+            const itemName = 规范化物品引用文本(item?.名称);
+            if (!itemName || itemName.length < 2 || target.length < 2) return false;
+            return itemName.includes(target) || target.includes(itemName);
+        })
+        .sort((a, b) => 规范化物品引用文本(a?.名称).length - 规范化物品引用文本(b?.名称).length);
+    return fuzzy[0] ? { item: fuzzy[0], exact: false } : null;
 };
+
+export const 查找正文引用物品 = (name: string, inventoryItems?: any[]): any | null => (
+    查找正文引用物品带匹配方式(name, inventoryItems)?.item ?? null
+);
+
 
 type 档案引用目标 =
     | { kind: 'item'; item: any }
@@ -436,6 +453,9 @@ const EntityTooltip: React.FC<{
     const tooltipRef = React.useRef<HTMLSpanElement | null>(null);
     // 悬浮框可读性上限：特质效果等长文本超过视口一半时截断为受限预览，避免定位函数算出负 top / 底部出界后不可读
     const [maxHeight, setMaxHeight] = useState<number | null>(null);
+    // 内容是否真的被高度上限截断。底部渐隐遮罩只在这种情况下画：
+    // 旧版无条件渲染，短内容的悬浮框底部也压着一条黑色渐变，白天主题下就是一条白/灰色的遮罩盖住最后一行（玩家反馈）。
+    const [clipped, setClipped] = useState(false);
 
     const update = useCallback(() => {
         const anchor = anchorRef.current;
@@ -444,12 +464,14 @@ const EntityTooltip: React.FC<{
         const anchorRect = anchor.getBoundingClientRect();
         const tooltipSize = { width: tooltip.offsetWidth, height: tooltip.offsetHeight };
         setRect(计算悬浮框位置(anchorRect, tooltipSize, { width: window.innerWidth, height: window.innerHeight }));
+        setClipped(tooltip.scrollHeight - tooltip.clientHeight > 2);
     }, [anchorRef]);
 
     useEffect(() => {
         if (!open) {
             setRect(null);
             setMaxHeight(null);
+            setClipped(false);
             return;
         }
         // 视口可用高度的一半作为高度上限（上下两种弹出方向都留出锚点空间）
@@ -473,6 +495,13 @@ const EntityTooltip: React.FC<{
         const frame = requestAnimationFrame(update);
         return () => cancelAnimationFrame(frame);
     }, [open, update]);
+    // maxHeight（视口高度上限）变化提交后重新测量：视口变小后 maxHeight 收紧，
+    // 旧测量时内容还没被截断，clipped 停留在 false，底部渐隐遮罩就不会出现。
+    useEffect(() => {
+        if (!open || maxHeight === null) return;
+        const frame = requestAnimationFrame(update);
+        return () => cancelAnimationFrame(frame);
+    }, [open, maxHeight, update]);
 
     if (!open || typeof document === 'undefined') return null;
 
@@ -482,6 +511,14 @@ const EntityTooltip: React.FC<{
         location: 'border-emerald-400/35 bg-[#0e1714]/95 text-emerald-50',
         faction: 'border-orange-400/35 bg-[#1a110b]/95 text-orange-50',
         person: 'border-sky-400/35 bg-[#0b1520]/95 text-sky-50'
+    }[tone];
+    // 底部渐隐遮罩的起始色 = 该 tone 悬浮框的底色，遮罩才像「内容淡出」而不是一条异色的带子
+    const toneFade = {
+        item: 'from-[#11100d]',
+        trait: 'from-[#111020]',
+        location: 'from-[#0e1714]',
+        faction: 'from-[#1a110b]',
+        person: 'from-[#0b1520]'
     }[tone];
 
     return createPortal(
@@ -501,8 +538,10 @@ const EntityTooltip: React.FC<{
             }}
         >
             {children}
-            {/* 超长内容渐隐遮罩：受限预览的视觉提示，完整内容点击按钮进对应面板查看 */}
-            <span className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-black/85 to-transparent" aria-hidden="true" />
+            {/* 超长内容渐隐遮罩：只在内容真的被高度上限截断时画，颜色取悬浮框自身底色而不是写死黑色 */}
+            {clipped && (
+                <span className={`pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t ${toneFade} to-transparent`} aria-hidden="true" />
+            )}
         </span>,
         document.body
     );
@@ -1068,19 +1107,28 @@ export const 渲染含档案引用文本 = (
         const isPaired = (open === '《' && close === '》')
             || (open === '【' && close === '】')
             || (open === '<' && close === '>');
-        const item = isPaired ? 查找正文引用物品(rawName, inventoryItems) : null;
-        const trait = item ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
-        const person = (item || trait) ? null : (isPaired ? 查找正文引用人物(rawName, socialList, playerProfile) : null);
+        // 物品分「精确」与「模糊」两档：精确同名（名称或 ID 完全一致）仍然最优先；
+        // 模糊命中（只是包含关系，如 【回春堂】↔ 物品「回春堂药方」）不能抢先于精确同名的
+        // 地点 / 人物 / 势力——否则地图里有「回春堂」这个地点时，正文【回春堂】会被链到一件物品。
+        const itemMatch = isPaired ? 查找正文引用物品带匹配方式(rawName, inventoryItems) : null;
+        const exactItem = itemMatch?.exact ? itemMatch.item : null;
+        const trait = exactItem ? null : (isPaired ? 查找正文引用角色特质(rawName, socialList, playerProfile) : null);
+        const person = (exactItem || trait) ? null : (isPaired ? 查找正文引用人物(rawName, socialList, playerProfile) : null);
         // 地点与势力跨类型同名时无法判断指哪个：都不链接（正文写法没有区分手段，宁可不出按钮）
-        const location = (item || trait || person) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
-        const crossKindConflict = Boolean(location) && Boolean(isPaired && !item && !trait && 查找正文引用势力(rawName, factions));
+        const location = (exactItem || trait || person) ? null : (isPaired ? 查找正文引用地点(rawName, mapNodes) : null);
+        const crossKindConflict = Boolean(location) && Boolean(isPaired && !exactItem && !trait && 查找正文引用势力(rawName, factions));
         const resolvedLocation = crossKindConflict ? null : location;
-        const faction = (item || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        const faction = (exactItem || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
+        // 模糊物品排最后：上面任何一档精确命中都不再退回模糊物品。
+        // 引用名本身是歧义名（两张地图各有「正堂」）时也不退回：
+        // 正文指哪个「正堂」都说不清，再去模糊匹配「正堂钥匙」只会把歧义放大成错链。
+        const 歧义名 = isPaired && ambiguousNames.has(规范化物品引用文本(rawName));
+        const item = exactItem || ((!trait && !person && !resolvedLocation && !crossKindConflict && !faction && !歧义名) ? (itemMatch?.item ?? null) : null);
+        const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
         // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。
         // 尖括号未命中仍原样跳过：那多半是泄漏的协议标签或 HTML，不是实体引用，交给上层的清洗处理。
         const bookStyleReference = isPaired && (open === '《' || open === '【');
-        const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         if (unresolved && !(bookStyleReference || crossKindConflict)) continue;
         if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
         if (unresolved) {
