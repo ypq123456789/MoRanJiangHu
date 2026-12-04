@@ -923,12 +923,17 @@ const InputArea: React.FC<Props> = ({
         }
         return '';
     };
+    // 行动建议里的物品引用常被 AI 写成《残卷》/ <残卷>：渲染与回填输入都只保留名字，
+    // 书名号只是引用标记，玩家看到「抽出桌脚下的<残卷>」会觉得刺眼（玩家反馈 v2.0.13）。
+    const stripItemQuotesInOption = (value: string): string => value
+        .replace(/[《<]\s*([^《》<>\n]{1,32}?)\s*[》>]/g, '$1');
     const isProtocolTagOption = (value: string): boolean => (
         /^<\s*\/?\s*(?:thinking|think|正文|短期记忆|变量规划|剧情规划|行动选项|命令|动态世界|judge)\s*[\]>]\s*$/i.test(value.trim())
     );
 
     const normalizedOptions = options
         .map(normalizeOptionText)
+        .map(stripItemQuotesInOption)
         .filter(item => item.length > 0 && !isProtocolTagOption(item));
 
     const busy = loading || isPreparing || variableGenerationRunning || postStoryQueueRunning || variableRetryPending;

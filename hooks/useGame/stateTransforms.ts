@@ -3,6 +3,7 @@ import {
     isMultilingualNpcName,
     isNpcNameFormatValid,
     hasNpcNamePollution,
+    是否疑似组织名称,
     NPC代称身份词列表 as NPC占位身份词列表,
     NPC代称外观词列表 as NPC占位外观词列表
 } from '../../utils/npcName';
@@ -4068,6 +4069,15 @@ const 是否应丢弃NPC条目 = (rawNpc: any): boolean => {
     // 明确非法格式或叙事污染不能凭稳定 ID/完整档案获得豁免；历史占位档案仍沿用原修复通道。
     if (typeof rawName === 'string' && hasNpcNamePollution(rawName)) return true;
     if (是否含姓名叙事污染(name) || (!判断NPC姓名疑似占位(name) && !isNpcNameFormatValid(name))) return true;
+    // 势力 / 门派 / 商号 / 家族是组织不是人物（玩家反馈：四海金行被解析成人物进了道友录）。
+    // 只有带明确人物证据的条目豁免——对白登场、主要角色、队友；旧档已被污染的组织占位条目
+    // 会在这里被清掉，下次同步自动从社交列表消失。
+    if (
+        是否疑似组织名称(name)
+        && rawNpc?.对白登场 !== true
+        && rawNpc?.是否主要角色 !== true
+        && rawNpc?.是否队友 !== true
+    ) return true;
     // "角色9" 这类占位名含数字，不被 是否噪声NPC姓名 命中，需额外用占位判断兜住，否则空壳会被当正常姓名保留。
     if (!是否噪声NPC姓名(name) && !判断NPC姓名疑似占位(name)) return false;
     if (rawNpc?.对白登场 === true || rawNpc?.自动补全头像 === true) return true;
