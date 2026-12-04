@@ -59,6 +59,13 @@ export const 估算储物负重加成 = (item: any): number => {
     const text = `${取文本(item?.名称)} ${取文本(item?.描述)} ${取文本(item?.视觉描述)}`;
     const textCapacity = 解析文字容量(text);
     if (textCapacity > 0) return textCapacity;
+    return 按关键词默认容量(text);
+};
+
+// 旧版给「描述命中容器关键词的物品」自动生成词条时，数值取自这张默认表（储物袋→50 等）。
+// 旧固定文案词条的数值与描述关键词默认值不符时，说明它不是误生成的默认值，
+// 而是来自真实容器自身的容量（如意囊 +80 ≠ 储物袋默认 50）——清理迁移要用这个区分。
+const 按关键词默认容量 = (text: string): number => {
     if (/乾坤戒/.test(text)) return 150;
     if (/纳戒|纳物戒|储物戒|储物戒指|储物指环/.test(text)) return 80;
     if (/储物镯|储物手镯/.test(text)) return 80;
@@ -119,6 +126,20 @@ export const 清理误生成的储物扩容词条 = (item: any): void => {
     // 上一轮同步删掉、名称又不在容器词表，清掉就永久丢容量，CodeRabbit round5）。
     // 这里放行后由 规范化储物扩容物品 重钉成容器本体依据；道袍类误生成（关键词无数字）仍会清掉。
     if (解析文字容量(描述文本) > 0) return;
+    // 描述没有数字时看数值来源：旧版误生成词条的数值 = 描述关键词的默认容量（储物袋→50）。
+    // 数值与默认表不符（如意囊 +80 ≠ 储物袋默认 50）说明它来自容器自身容量，同样保留；
+    // 数值恰好等于默认值的道袍类残留（+50）仍按误生成清理。
+    const 默认容量 = 按关键词默认容量(描述文本);
+    if (默认容量 > 0) {
+        const 旧词条数值 = (Array.isArray(item?.词条列表) ? item.词条列表 : [])
+            .filter((entry: any) => (
+                取文本(entry?.名称) === '储物扩容'
+                && /最大负重|负重上限/.test(取文本(entry?.属性))
+                && 取文本(entry?.依据) === '储物袋/储物戒指直接提高负重上限。'
+            ))
+            .reduce((max: number, entry: any) => Math.max(max, Number(entry?.数值) || 0), 0);
+        if (旧词条数值 > 0 && 旧词条数值 !== 默认容量) return;
+    }
     item.词条列表 = (Array.isArray(item?.词条列表) ? item.词条列表 : []).filter((entry: any) => !(
         取文本(entry?.名称) === '储物扩容'
         && /最大负重|负重上限/.test(取文本(entry?.属性))
