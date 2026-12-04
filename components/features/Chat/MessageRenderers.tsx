@@ -1127,11 +1127,17 @@ export const 渲染含档案引用文本 = (
         // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
         // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。
         // 尖括号未命中仍原样跳过：那多半是泄漏的协议标签或 HTML，不是实体引用，交给上层的清洗处理。
-        const bookStyleReference = isPaired && (open === '《' || open === '【');
+        // 尖括号里的纯中文名（<焦尾铁牌>）同样按「书样式引用」处理：未解析时只输出名字、不保留尖括号。
+        // 英文协议标签（<thinking>）不算，继续走原来的原样跳过。
+        const 尖括号中文物名 = isPaired && open === '<' && /^[\u4e00-\u9fa5·]{2,12}$/u.test(rawName);
+        const bookStyleReference = isPaired && (open === '《' || open === '【' || 尖括号中文物名);
         if (unresolved && !(bookStyleReference || crossKindConflict)) continue;
         if (match.index > lastIndex) appendPlainSegment(source.slice(lastIndex, match.index), parts);
         if (unresolved) {
-            parts.push(full);
+            // 玩家反馈：正文里未收录的物品引用也不该露出书名号/尖括号（如「一块<焦尾铁牌>」），
+            // 只保留名字本身。`【】` 是旁白/判定协议标签，保留原样；尖括号只对纯中文物名去括号，
+            // 避免把泄漏的英文协议标签（<thinking>）也当成物品名处理。
+            parts.push(open === '《' || 尖括号中文物名 ? rawName : full);
         } else if (item) {
             parts.push(
                 <ItemReferenceButton
