@@ -104,39 +104,44 @@ const firstResp = await startResp;
 log('首个 AI 请求', firstResp ? firstResp.url().slice(0, 80) : '未捕获');
 log('已提交生成，等待真实 AI 开局...');
 
-// 3) 等开局完成（真实 AI 约 3-5 分钟）：先固定等 90 秒，再等「AI 生成 / 等待正文输出」等字样消失。
-await page.waitForTimeout(90000);
-await page.waitForFunction(() => {
-    const text = document.body.innerText || '';
-    return !/AI 生成|正在深度思考|等待正文输出|已等待|生成中|正在生成数据|WAITING/.test(text);
-}, { timeout: 480000, polling: 4000 }).catch(() => {});
-await page.waitForTimeout(4000);
+// 3) 真实 AI 全流程 6-15 分钟：固定等 6 分钟让主剧情/变量/世界/规划/地图依次跑，再截图。
 const started = Date.now();
-log('开局结束', { 耗时秒: Math.round((Date.now() - started) / 1000), aiRequests: aiRequests.length });
+await page.waitForTimeout(390000);
+log('等待结束', { 耗时秒: Math.round((Date.now() - started) / 1000), aiRequests: aiRequests.length });
+const state = await page.evaluate(() => {
+    const t = document.body.innerText || '';
+    return { generating: /正在生成数据|【生成中】|等待正文输出|已等待\s*\d/.test(t), len: t.length };
+});
+log('页面状态', state);
 await page.waitForTimeout(3000);
 await page.screenshot({ path: `${OUT}/01-main.png` });
 
-// 4) 门派面板
-await clickVisible(page, ['门派']).catch(() => {});
+// 4) 门派面板（左侧栏按钮，用 has-text 精确点）
+await page.locator('button:has-text("门派"), [role="button"]:has-text("门派")').first().click({ force: true }).catch(() => {});
+await page.waitForTimeout(2500);
+await page.locator('button:has-text("宗门大殿"), button:has-text("门派大殿")').first().click({ force: true }).catch(() => {});
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${OUT}/02-sect.png` });
 const sectText = await page.locator('body').innerText().catch(() => '');
 log('宗门摘要', { 含缺少宗门: sectText.includes('缺少宗门'), 片段: sectText.split('\n').filter((l) => /宗门|宗旨/.test(l)).slice(0, 4) });
 
 // 5) 同门名录
-await clickVisible(page, ['同门名录', '同门']).catch(() => {});
+await page.locator('button:has-text("同门名录")').first().click({ force: true }).catch(() => {});
+await page.waitForTimeout(1500);
 await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/03-roster.png` });
 
 // 6) 装备栏（上装 / 下装 / 鞋）
-await clickVisible(page, ['关闭', '返回']).catch(() => {});
+await page.locator('button:has-text("关闭")').first().click({ force: true }).catch(() => {});
 await page.waitForTimeout(800);
 await clickVisible(page, ['法宝装备', '装备', '行囊', '背包']).catch(() => {});
 await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/04-equipment.png` });
 
 // 7) 道友录（验证势力不再进人物）
-await clickVisible(page, ['关闭', '返回']).catch(() => {});
+await page.locator('button:has-text("关闭")').first().click({ force: true }).catch(() => {});
+await page.waitForTimeout(600);
+await page.locator('button:has-text("道友录"), [role="button"]:has-text("道友录")').first().click({ force: true }).catch(() => {});
 await page.waitForTimeout(800);
 await clickVisible(page, ['道友录']).catch(() => {});
 await page.waitForTimeout(1200);
@@ -145,7 +150,8 @@ const socialText = await page.locator('body').innerText().catch(() => '');
 log('道友录检查', { 含四海金行: socialText.includes('四海金行'), 含云剑宗: socialText.includes('云剑宗'), 含玄阴阁: socialText.includes('玄阴阁') });
 
 // 8) 势力图
-await clickVisible(page, ['关闭', '返回']).catch(() => {});
+await page.locator('button:has-text("关闭")').first().click({ force: true }).catch(() => {});
+await page.waitForTimeout(600);
 await page.waitForTimeout(800);
 await clickVisible(page, ['天下大势', '势力', '地图']).catch(() => {});
 await page.waitForTimeout(1000);
