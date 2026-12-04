@@ -1,7 +1,7 @@
 import type { DirectorWorldBible } from '../models/directorBible';
 import { 姓名含已知中文姓氏, 取已知中文姓氏 } from './chineseName';
 import { 是否含姓名叙事污染, 是否特殊正文发送者 } from './dialogueSpeakerGuard';
-import { 生成NPC稳定ID, isNpcNameFormatValid, normalizeNpcNameKey, textMentionsNpcName, 是代称式NPC称呼, NPC代称身份词列表 } from './npcName';
+import { 生成NPC稳定ID, isNpcNameFormatValid, normalizeNpcNameKey, textMentionsNpcName, 是代称式NPC称呼, 是否疑似组织名称, NPC代称身份词列表 } from './npcName';
 
 type PublicLog = { sender?: string; text?: string };
 type Mention = { 姓名?: string; 依据?: string; 身份?: string };
@@ -95,6 +95,9 @@ export function 补录活跃NPC档案(params: {
         const key = normalizeNpcNameKey(name);
         if (!key || (playerKey && key === playerKey) || existing.has(key)) continue;
         if (!isNpcNameFormatValid(name) || 是否含姓名叙事污染(name) || 是代称式NPC称呼(name) || 匿名群体.test(name)) continue;
+        // 世界演变里的活跃 NPC 条目不可能是组织；名字等于自己「所属势力」的条目是势力误入。
+        if (是否疑似组织名称(name)) continue;
+        if (typeof npc.所属势力 === 'string' && normalizeNpcNameKey(npc.所属势力) === key) continue;
         existing.add(key);
         const 行动 = typeof npc.当前行动 === 'string' ? npc.当前行动.trim() : '';
         const 状态 = typeof npc.当前状态 === 'string' ? npc.当前状态.trim() : '';
@@ -137,6 +140,10 @@ export function 补录公开局外人物(params: {
     if (!sources.length) return social;
 
     const cast = new Map((directorBible?.核心卡司 || []).map(person => [person.姓名, person.id]));
+    // 势力暗账里的组织名：正文里提到它们时不能当人物补录（玩家反馈：四海金行被解析成人物）。
+    const 已知势力名 = new Set(
+        (directorBible?.势力暗账 || []).map(faction => normalizeNpcNameKey(faction?.名称)).filter(Boolean)
+    );
     const candidates = new Map<string, Mention>();
     const add = (name?: string) => { if (typeof name === 'string' && !candidates.has(name)) candidates.set(name, { 姓名: name }); };
     cast.forEach((_id, name) => add(name));
@@ -169,6 +176,8 @@ export function 补录公开局外人物(params: {
         const key = normalizeNpcNameKey(name);
         const newIndex = newProfiles.get(key);
         if (!key || participants.has(key) || (existing.has(key) && newIndex === undefined) || !isNpcNameFormatValid(name) || 是否含姓名叙事污染(name) || 是代称式NPC称呼(name) || 匿名群体.test(name)) continue;
+        // 组织不是人物：已知势力名（暗账）与明显的组织后缀名都不补录成「已闻其名」占位。
+        if (已知势力名.has(key) || 是否疑似组织名称(name)) continue;
         if (sources.some(({ line, sender }) => sender === '旁白' && 旁白有现场行动(line, name))) continue;
         const proof = sources.find(({ line }) => 有公开证据(line, name, update.依据?.trim()));
         if (!proof) continue;

@@ -594,9 +594,8 @@ const ItemReferenceButton: React.FC<{
                 onBlur={closeFocus}
                 className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 align-baseline text-[0.95em] font-bold leading-none shadow-sm transition ${styles.border} ${styles.bg} ${getRarityNameClass(quality)} hover:-translate-y-px hover:shadow-[0_0_12px_rgba(212,175,55,0.24)]`}
             >
-                <span className="opacity-75">《</span>
+                {/* 玩家反馈：正文里的书名号《》只作 AI 引用标记，渲染时隐藏，只突出物品名 */}
                 <span className="truncate">{itemName}</span>
-                <span className="opacity-75">》</span>
             </button>
             <EntityTooltip anchorRef={anchorRef} open={open} tone="item" tooltipId={tooltipId}>
                 <span className="mb-2 flex items-center gap-3">
