@@ -1000,7 +1000,7 @@ const 创建默认兑换列表 = (sectName = '本门', openingConfig?: OpeningCo
     if (是仙侠宗门题材(openingConfig)) {
         return [
             { id: `xianxia_shop_${生成稳定哈希(`${sectName}|dan`).toString(36)}`, 物品名称: '回气丹', 类型: '丹药', 兑换价格: 45, 库存: 5, 要求职位: '杂役弟子' },
-            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|paper`).toString(36)}`, 物品名称: '符纸一沓', 类型: '材料', 兑换价格: 35, 库存: 6, 要求职位: '杂役弟子' },
+            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|paper`).toString(36)}`, 物品名称: 按种子取项(['爆炎符', '清心符', '御风符', '金甲符'], seed, 17), 类型: '符箓', 兑换价格: 35, 库存: 6, 要求职位: '杂役弟子', 描述: '一次性符箓，激发后立即生效：爆炎符造成火属性伤害，清心符清除心神类负面，御风符短距提速，金甲符短暂提升护体。' },
             { id: `xianxia_shop_${生成稳定哈希(`${sectName}|jade`).toString(36)}`, 物品名称: '聚灵玉佩', 类型: '饰品', 兑换价格: 180, 库存: 1, 要求职位: '外门弟子' }
         ] as any;
     }
@@ -1025,6 +1025,18 @@ const 规范化兑换列表 = (items: any[], fallbackName: string, openingConfig
             ...(取文本(item?.品质) ? { 品质: 取文本(item?.品质) } : {}),
             ...(取数字(item?.重量) > 0 ? { 重量: 取数字(item?.重量) } : {})
         }))
+        .map((item) => {
+            // 「符纸一沓 / 空白符纸 / 一叠符纸」是没有用途的半成品（玩家反馈：聚宝阁至今还有）。
+            // 统一换成具体成品符并按题材解释效果，避免兑换列表里出现拿不出手的材料。
+            if (!/符纸|空白符|一沓符|一叠符|符箓材料/u.test(item.物品名称)) return item;
+            const 成品符 = ['爆炎符', '清心符', '御风符', '金甲符'][Math.abs(生成稳定哈希(item.物品名称)) % 4];
+            return {
+                ...item,
+                物品名称: 成品符,
+                类型: '符箓',
+                描述: item.描述 || `${成品符}：一次性符箓，激发后立即生效。`
+            };
+        })
         .filter((item) => item.物品名称 && !含幕后生成占位文本(item.物品名称));
     return normalized.length > 0 ? normalized : 创建默认兑换列表(fallbackName, openingConfig);
 };

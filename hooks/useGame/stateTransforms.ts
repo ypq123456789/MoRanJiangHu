@@ -2579,6 +2579,23 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     if (Array.isArray(role.物品列表)) role.物品列表.forEach((item: any) => 补足物品占位数值(item));
     // 开局基础衣着：上装 / 下装 / 鞋（玩家反馈：开局角色缺上衣下装和鞋会很奇怪）。
     if (options?.补齐开局基础衣着 === true) 补齐开局基础衣着(role);
+    // 同名同品质防具只留一件：两条「粗布长裤」不可能同时穿，背包里显示 x2 是重复生成
+    // （玩家反馈 v2.0.16 截图：粗布长裤 ×2、旧储物袋 ×2）。正被装备栏引用的那条保留，避免引用悬空。
+    if (Array.isArray(role.物品列表)) {
+        const 已见防具 = new Set<string>();
+        const 装备引用 = new Set(
+            Object.values(role.装备 || {}).map((value) => 规范化文本(value)).filter(Boolean)
+        );
+        role.物品列表 = role.物品列表.filter((item: any) => {
+            if (规范化文本(item?.类型) !== '防具') return true;
+            const key = `${规范化文本(item?.名称).replace(/\s+/g, '')}|${规范化文本(item?.品质)}`;
+            if (!key.trim() || !已见防具.has(key)) {
+                if (key.trim()) 已见防具.add(key);
+                return true;
+            }
+            return 装备引用.has(规范化文本(item?.ID)) || 装备引用.has(规范化文本(item?.名称));
+        });
+    }
     role.当前负重 = 清理旧储物字段并重算负重(role.物品列表);
     同步角色储物负重上限(role);
     // 多货币汇率系统：迁移旧单位名到新 ID

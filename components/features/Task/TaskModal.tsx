@@ -4,6 +4,7 @@ import { IconBackpack, IconTarget, IconCoins, IconScroll } from '../../ui/Icons'
 import { 提取任务世界, 规范化任务列表自动结算 } from '../../../utils/taskCompat';
 import type { 题材界面文案 } from '../../../utils/resourceLabels';
 import { formatGameDateTimeTraditional, formatGameTime24hTooltip } from '../../../utils/gameTimeFormat';
+import { 去除展示引用括号 } from '../../../utils/displayText';
 
 interface Props {
     tasks: 任务结构[];
@@ -268,7 +269,7 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                         {文案?.任务详情标题 || '细则始末'}
                                     </h4>
                                     <p className="text-gray-300 font-serif leading-loose text-base tracking-wide indent-8 px-2 relative z-10">
-                                        {currentTask.描述}
+                                        {去除展示引用括号(currentTask.描述)}
                                     </p>
                                     <div className="absolute -right-3 -bottom-5 text-3xl text-wuxia-gold/30 font-serif pointer-events-none">❞</div>
                                 </div>
@@ -299,7 +300,7 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                                     </div>
                                                     <div className="flex-1 min-w-0">
                                                         <div className={`text-base font-serif leading-relaxed mb-2 ${isComplete ? 'text-gray-500 line-through' : 'text-gray-200'}`}>
-                                                            {obj.描述}
+                                                            {去除展示引用括号(obj.描述)}
                                                         </div>
                                                         <div className="flex items-center gap-3">
                                                             <div className="h-1.5 flex-1 bg-black rounded-full overflow-hidden border border-white/5">

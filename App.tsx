@@ -4349,6 +4349,7 @@ const App: React.FC = () => {
                                     world={state.世界}
                                     playerFactionId={state.角色?.所属门派ID}
                                     playerSect={state.玩家门派}
+                                    playerContribution={Number(state.玩家门派?.玩家贡献 || 0)}
                                     worldPrompt={currentWorldPrompt}
                                     realmPrompt={启用修炼体系 ? currentRealmPrompt : ''}
                                     worldOverview={currentWorldOverview}
@@ -4368,6 +4369,7 @@ const App: React.FC = () => {
                                     world={state.世界}
                                     playerFactionId={state.角色?.所属门派ID}
                                     playerSect={state.玩家门派}
+                                    playerContribution={Number(state.玩家门派?.玩家贡献 || 0)}
                                     worldPrompt={currentWorldPrompt}
                                     realmPrompt={启用修炼体系 ? currentRealmPrompt : ''}
                                     worldOverview={currentWorldOverview}
