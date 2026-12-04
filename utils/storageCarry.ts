@@ -96,6 +96,29 @@ export const 物品本体是储物容器 = (item: any): boolean => {
     return 从词条读取负重加成(item) > 0;
 };
 
+/**
+ * 清理旧版缺陷误生成的「储物扩容」词条。
+ *
+ * 旧版的 是否储物扩容物品 连描述一起匹配：`{名称:'粗布道袍', 描述:'内侧缝有放置储物袋的口袋'}`
+ * 曾被自动塞进一条「储物扩容 / 最大负重 50」词条（名称固定「储物扩容」、依据固定文案）。
+ * 升级后若不迁移，这条残留词条会让 物品本体是储物容器 把道袍当成容器，重新占腰部槽、虚增负重。
+ * 只清理「名称不像容器、描述却提到容器 + 词条是旧版自动生成标记」的组合；真实容器
+ * （名称命中容器词表、或带容器字段）与 AI 手写的扩容词条（名称/依据不同）一律保留。
+ */
+export const 清理误生成的储物扩容词条 = (item: any): void => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+    const 名称 = 取文本(item?.名称);
+    if (储物扩容名称正则.test(名称) || 通用容器名称正则.test(名称)) return;
+    if (取文本(item?.容器属性?.容器类型) || 取非负数(item?.容器属性?.最大容量, 0) > 0) return;
+    const 描述文本 = `${取文本(item?.描述)} ${取文本(item?.视觉描述)}`;
+    if (!储物扩容名称正则.test(描述文本)) return;
+    item.词条列表 = (Array.isArray(item?.词条列表) ? item.词条列表 : []).filter((entry: any) => !(
+        取文本(entry?.名称) === '储物扩容'
+        && /最大负重|负重上限/.test(取文本(entry?.属性))
+        && 取文本(entry?.依据) === '储物袋/储物戒指直接提高负重上限。'
+    ));
+};
+
 export const 规范化储物扩容物品 = (item: any): void => {
     // 入口只认「物品本体是容器」：旧写法用 是否储物扩容物品（连描述一起匹配），
     // 「粗布道袍，内侧缝有放置储物袋的口袋」会被当成储物袋，凭空得到一条「最大负重 +50」，
@@ -141,7 +164,8 @@ export const 规范化储物扩容物品 = (item: any): void => {
 export const 计算储物负重加成 = (items: any[]): 储物负重加成信息 => {
     const result: 储物负重加成信息 = { 储物袋: 0, 储物戒指: 0, 总计: 0 };
     (Array.isArray(items) ? items : []).forEach((item) => {
-        if (!是否储物扩容物品(item)) return;
+        // 用本体判定而不是 是否储物扩容物品：描述里提到「储物袋」的衣物不应虚增负重上限。
+        if (!物品本体是储物容器(item)) return;
         const type = 获取储物扩容类型(item) || '储物袋';
         const bonus = 估算储物负重加成(item);
         result[type] = Math.max(result[type], bonus);
@@ -163,6 +187,8 @@ export const 同步角色储物负重上限 = <T extends any>(character: T): T =
     const role = character as any;
     const items = Array.isArray(role?.物品列表) ? role.物品列表 : [];
     items.forEach((item: any) => {
+        // 先迁移旧版误生成的扩容词条（见 清理误生成的储物扩容词条），再做容器判定与加成同步。
+        清理误生成的储物扩容词条(item);
         if (是否储物扩容物品(item)) 规范化储物扩容物品(item);
         delete item.当前容器ID;
         delete item.占用空间;

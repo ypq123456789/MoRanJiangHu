@@ -667,17 +667,58 @@ const RegionMap: React.FC<Props> = ({
                             : y + h - 房内下边距;
                     return (
                         <g key={`people-${item.node.ID}`} data-people-node={item.node.ID} pointerEvents="none">
-                            {绘制标记.map((marker, index) => {
-                                const cx = (房间圆?.cx ?? x + w / 2) + (index - (绘制标记.length - 1) / 2) * gapPx * px2world;
-                                const 名宽px = Math.max(1, 名字文本(marker.name).length) * 名字px * 0.95;
-                                // 圆形房间：人物点整体排在圆心下方，并逐个钳制在圆内（点的外缘离圆缘至少留 2px）
-                                const 圆内 = 房间圆
-                                    ? 钳制到圆内({ x: cx, y: cy }, 房间圆, r + 2 * px2world)
-                                    : null;
-                                const 点x = 圆内?.x ?? cx, 点y = 圆内?.y ?? cy;
-                                return (
+                            {(() => {
+                                // 先按理想间距算落点，再逐点钳制进圆内。极小房间（r 只够容一个点）时
+                                // 所有点会被钳到同一圆心、后画的聚合点盖住主角——
+                                // 检测重叠后把非主角点往圆缘推、仍重叠则推到圆外贴边，主角恒留圆内可见。
+                                const 落点列表 = 绘制标记.map((marker, index) => {
+                                    const cx = (房间圆?.cx ?? x + w / 2) + (index - (绘制标记.length - 1) / 2) * gapPx * px2world;
+                                    const 名宽px = Math.max(1, 名字文本(marker.name).length) * 名字px * 0.95;
+                                    // 圆形房间：人物点整体排在圆心下方，并逐个钳制在圆内（点的外缘离圆缘至少留 2px）
+                                    const 圆内 = 房间圆
+                                        ? 钳制到圆内({ x: cx, y: cy }, 房间圆, r + 2 * px2world)
+                                        : null;
+                                    return { marker, 名宽px, 点x: 圆内?.x ?? cx, 点y: 圆内?.y ?? cy };
+                                });
+                                if (房间圆) {
+                                    const 点距 = r * 2.35;
+                                    for (let i = 0; i < 落点列表.length; i += 1) {
+                                        const current = 落点列表[i];
+                                        const 前面重叠 = 落点列表.slice(0, i).some((prev) => Math.hypot(prev.点x - current.点x, prev.点y - current.点y) < 点距);
+                                        if (!前面重叠) continue;
+                                        if (current.marker.player) {
+                                            // 主角被前面的点占了位：把前面非主角的点往外挪，主角回圆心附近
+                                            const 主角落点 = { x: 房间圆.cx, y: 房间圆.cy + 房间圆.r * 0.42 };
+                                            落点列表[i] = { ...current, 点x: 主角落点.x, 点y: 主角落点.y };
+                                            落点列表.forEach((prev, prevIndex) => {
+                                                if (prevIndex >= i || prev.marker.player) return;
+                                                const dx = prev.点x - 主角落点.x, dy = prev.点y - 主角落点.y;
+                                                const dist = Math.hypot(dx, dy) || 1;
+                                                const 挤出距离 = 房间圆.r + r * 0.8;
+                                                落点列表[prevIndex] = {
+                                                    ...prev,
+                                                    点x: 房间圆.cx + (dx / dist) * 挤出距离,
+                                                    点y: 房间圆.cy + (dy / dist) * 挤出距离,
+                                                };
+                                            });
+                                        } else {
+                                            // 非主角重叠：沿圆心方向往圆缘推，推到圆外贴边也不遮住已画的点
+                                            const dx = current.点x - 房间圆.cx, dy = current.点y - 房间圆.cy;
+                                            const dist = Math.hypot(dx, dy) || 1;
+                                            const 推出距离 = 房间圆.r + r * 0.8;
+                                            落点列表[i] = {
+                                                ...current,
+                                                点x: 房间圆.cx + (dx / dist) * 推出距离,
+                                                点y: 房间圆.cy + (dy / dist) * 推出距离,
+                                            };
+                                        }
+                                    }
+                                }
+                                return 落点列表.map(({ marker, 名宽px, 点x, 点y }) => (
                                     <g key={`${item.node.ID}-${marker.name}`}>
-                                        <title>{marker.name}</title>
+                                        {/* 聚合点把被收拢的名单也写进 title：标记层 pointer-events:none，
+                                            名单只有从这里能被看到（悬停房间图时浏览器展示 tooltip） */}
+                                        <title>{marker.aggregate && marker.聚合名单?.length ? `${marker.name}：${marker.聚合名单.join('、')}` : marker.name}</title>
                                         <circle cx={点x} cy={点y} r={r + 1.1 * px2world} style={{ fill: 'var(--mm-halo)' }} />
                                         <circle cx={点x} cy={点y} r={r}
                                             style={{
@@ -698,8 +739,8 @@ const RegionMap: React.FC<Props> = ({
                                             </text>
                                         )}
                                     </g>
-                                );
-                            })}
+                                ));
+                            })()}
                         </g>
                     );
                 })}

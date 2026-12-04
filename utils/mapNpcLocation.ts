@@ -73,7 +73,7 @@ export const 提取NPC精确地图位置片段 = (npc: any): string[] =>
 export const NPC有显式地图位置 = (npc: any): boolean => 提取NPC地图位置片段(npc).length > 0;
 
 export interface 地图人物标记 { name: string; player: boolean }
-export type 地图绘制标记 = 地图人物标记 & { aggregate?: boolean };
+export type 地图绘制标记 = 地图人物标记 & { aggregate?: boolean; 聚合名单?: string[] };
 
 /**
  * 一个房间里的人物超过单行能放下的数量时，把多余的人收成一个「+N」聚合标记。
@@ -86,11 +86,13 @@ export const 收拢房间人物标记 = (markers: 地图人物标记[], 单行�
     const 主角 = markers.find(marker => marker.player);
     const 其余 = markers.filter(marker => marker !== 主角);
     const 其余可保留 = Math.max(0, 容量 - (主角 ? 1 : 0));
+    // 聚合标记带上被收拢的名单：标记本身 pointer-events:none，名单写进 <title> 才能被人看到
+    const 收进聚合 = 其余.slice(其余可保留).map(marker => marker.name);
     return [
         ...(主角 ? [{ ...主角 }] : []),
         ...其余.slice(0, 其余可保留).map(marker => ({ ...marker })),
-        ...(其余.length > 其余可保留
-            ? [{ name: `+${其余.length - 其余可保留}`, player: false, aggregate: true }]
+        ...(收进聚合.length > 0
+            ? [{ name: `+${收进聚合.length}`, player: false, aggregate: true, 聚合名单: 收进聚合 }]
             : []),
     ];
 };

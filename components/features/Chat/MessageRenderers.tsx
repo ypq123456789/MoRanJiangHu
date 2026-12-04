@@ -495,6 +495,13 @@ const EntityTooltip: React.FC<{
         const frame = requestAnimationFrame(update);
         return () => cancelAnimationFrame(frame);
     }, [open, update]);
+    // maxHeight（视口高度上限）变化提交后重新测量：视口变小后 maxHeight 收紧，
+    // 旧测量时内容还没被截断，clipped 停留在 false，底部渐隐遮罩就不会出现。
+    useEffect(() => {
+        if (!open || maxHeight === null) return;
+        const frame = requestAnimationFrame(update);
+        return () => cancelAnimationFrame(frame);
+    }, [open, maxHeight, update]);
 
     if (!open || typeof document === 'undefined') return null;
 
@@ -1112,8 +1119,11 @@ export const 渲染含档案引用文本 = (
         const crossKindConflict = Boolean(location) && Boolean(isPaired && !exactItem && !trait && 查找正文引用势力(rawName, factions));
         const resolvedLocation = crossKindConflict ? null : location;
         const faction = (exactItem || trait || person || resolvedLocation || crossKindConflict) ? null : (isPaired ? 查找正文引用势力(rawName, factions) : null);
-        // 模糊物品排最后：上面任何一档精确命中都不再退回模糊物品
-        const item = exactItem || ((!trait && !person && !resolvedLocation && !crossKindConflict && !faction) ? (itemMatch?.item ?? null) : null);
+        // 模糊物品排最后：上面任何一档精确命中都不再退回模糊物品。
+        // 引用名本身是歧义名（两张地图各有「正堂」）时也不退回：
+        // 正文指哪个「正堂」都说不清，再去模糊匹配「正堂钥匙」只会把歧义放大成错链。
+        const 歧义名 = isPaired && ambiguousNames.has(规范化物品引用文本(rawName));
+        const item = exactItem || ((!trait && !person && !resolvedLocation && !crossKindConflict && !faction && !歧义名) ? (itemMatch?.item ?? null) : null);
         const unresolved = !item && !trait && !person && !resolvedLocation && !faction;
         // 《X》/【X】是明确的实体引用写法。没解析到时整段按原文输出并吞掉：
         // 否则 X 的子串会在后续纯文本匹配里被链到别的实体（地图只有「青溪」时，《青溪镇》不能变成指向「青溪」的按钮）。

@@ -20,7 +20,7 @@ import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置, 题材是否仙侠 } from '../../utils/topicModeProfiles';
 import { 计算功法数值明细, 规范化功法装配, 纠正功法标准类型, 规范化功法境界要求 } from '../../utils/cultivationSystem';
-import { 是否储物扩容物品, 物品本体是储物容器, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
+import { 是否储物扩容物品, 物品本体是储物容器, 清理误生成的储物扩容词条, 规范化储物扩容物品, 同步角色储物负重上限, 重算背包物品负重 } from '../../utils/storageCarry';
 import { 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
 import { 合并子宫档案值, 标准化子宫档案值 } from '../../utils/reproduction';
 import { 补齐自动丹药预设, 古风丹药预设名称集合, 生存补给预设名称集合 } from '../../utils/autoConsumables';
@@ -1076,6 +1076,9 @@ const 规范化单个物品 = (rawItem: any, idx: number): any | null => {
         item.最大堆叠 = Math.max(规范化整数(item?.最大堆叠, 0), item.堆叠数量, 99);
     }
     规范化小件轻物堆叠(item);
+    // 先迁移旧版误生成的「储物扩容」词条（旧版按描述匹配会给道袍塞最大负重词条），
+    // 否则下面的本体判定会把残留词条当成容器证据，道袍又被改回储物。
+    清理误生成的储物扩容词条(item);
     // 储物袋/乾坤袋/纳戒这类随身容器常被 AI 写成「杂物 / 法器 / 防具」，统一纠正为独立的「储物」类。
     // 不能归「防具」：防具会被自动装备并按名称推断护甲槽，储物袋于是抢走道袍的胸部槽；
     // 带上装备部位后还会被装备链保护，同名归并被跳过，背包出现两个储物袋。
