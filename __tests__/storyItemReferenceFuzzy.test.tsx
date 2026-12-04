@@ -81,4 +81,42 @@ describe('正文物品引用的模糊匹配', () => {
         expect(onOpenItem).toHaveBeenCalledWith('itm_bian');
         expect(onOpenMap).not.toHaveBeenCalled();
     });
+
+    it('引用名本身是歧义地名时不回退到模糊物品：【正堂】不链到「正堂钥匙」', () => {
+        const onOpenMap = vi.fn();
+        const onOpenItem = vi.fn();
+        // 两座建筑里各有一间「正堂」：地点名歧义，正文指哪个都说不清。
+        const mapNodes = [
+            { ID: 'loc_zt_a', 名称: '正堂', 层级: '子地点', 描述: '前院正堂。' },
+            { ID: 'loc_zt_b', 名称: '正堂', 层级: '子地点', 描述: '后院正堂。' }
+        ] as any[];
+        render(
+            <div>
+                {渲染含档案引用文本('你握着【正堂】钥匙走到门前。', [{ ID: 'itm_zt_key', 名称: '正堂钥匙' }] as any[], onOpenItem, undefined, undefined, undefined, mapNodes, onOpenMap)}
+            </div>
+        );
+        // 歧义名既不生成地点按钮，也不允许回退到模糊物品「正堂钥匙」：
+        // 整段按原文输出，没有任何可点错的按钮。
+        expect(screen.queryAllByRole('button')).toHaveLength(0);
+        expect(onOpenItem).not.toHaveBeenCalled();
+        expect(onOpenMap).not.toHaveBeenCalled();
+    });
+
+    it('歧义名只吞掉自己那段：同句里唯一名「柴房」仍正常链接', () => {
+        const onOpenMap = vi.fn();
+        const mapNodes = [
+            { ID: 'loc_zt_a', 名称: '正堂', 层级: '子地点', 描述: '前院正堂。' },
+            { ID: 'loc_zt_b', 名称: '正堂', 层级: '子地点', 描述: '后院正堂。' },
+            { ID: 'loc_caifang', 名称: '柴房', 层级: '子地点', 描述: '堆柴的小屋。' }
+        ] as any[];
+        render(
+            <div>
+                {渲染含档案引用文本('你从【柴房】绕到【正堂】后门。', [] as any[], undefined, undefined, undefined, undefined, mapNodes, onOpenMap)}
+            </div>
+        );
+        const buttons = screen.getAllByRole('button');
+        expect(buttons).toHaveLength(1);
+        fireEvent.click(buttons[0]);
+        expect(onOpenMap).toHaveBeenCalledWith('loc_caifang');
+    });
 });

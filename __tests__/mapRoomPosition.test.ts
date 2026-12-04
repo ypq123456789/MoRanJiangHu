@@ -220,6 +220,7 @@ describe('房间里人物超出单行容量时的聚合标记', () => {
     const 主角 = { name: '杨培强', player: true };
     const 周明 = { name: '周明', player: false };
     const 赵顺 = { name: '赵顺', player: false };
+    const 铁牛 = { name: '铁牛', player: false };
 
     it('容量 1 且房内有主角：主角标记保留，另一个 NPC 收进 +1（旧实现主角点会消失）', () => {
         const 结果 = 收拢房间人物标记([主角, 周明], 1);
@@ -245,5 +246,12 @@ describe('房间里人物超出单行容量时的聚合标记', () => {
         const 结果 = 收拢房间人物标记([主角, 周明], 3);
         expect(结果.map(marker => marker.name)).toEqual(['杨培强', '周明']);
         expect(结果.some(marker => marker.aggregate)).toBe(false);
+    });
+
+    it('聚合标记携带被收拢人物的完整名单，供地图 title 展示', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明, 赵顺, 铁牛], 2);
+        const 聚合 = 结果.find(marker => marker.aggregate);
+        expect(聚合?.聚合名单).toEqual(['赵顺', '铁牛']);
+        expect(聚合?.name).toBe('+2');
     });
 });
