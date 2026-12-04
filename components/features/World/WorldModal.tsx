@@ -80,9 +80,15 @@ const 势力关系标签样式 = (relation: string): string => 势力图颜色(�
 
 const 势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: 势力关系图边[] }> = ({ nodes, edges }) => {
     const [筛选色调, 设置筛选色调] = useState<势力关系图边['tone'] | null>(null);
+    // 玩家反馈：中立关系的灰线太多会糊住主线，默认不显示，点图例「灰色：中立」才展开。
+    const [显示中立线, 设置显示中立线] = useState(false);
     if (!nodes.length) return null;
-    const 可见边 = 筛选色调 ? edges.filter((edge) => edge.tone === 筛选色调) : edges;
-    const 切换筛选 = (tone: 势力关系图边['tone']) => 设置筛选色调((prev) => (prev === tone ? null : tone));
+    const 可见边 = (筛选色调 ? edges.filter((edge) => edge.tone === 筛选色调) : edges)
+        .filter((edge) => 显示中立线 || 筛选色调 === 'neutral' || edge.tone !== 'neutral');
+    const 切换筛选 = (tone: 势力关系图边['tone']) => {
+        if (tone === 'neutral') { 设置显示中立线((prev) => !prev); return; }
+        设置筛选色调((prev) => (prev === tone ? null : tone));
+    };
     const 图例项: { tone: 势力关系图边['tone']; 文案: string }[] = [
         { tone: 'good', 文案: '绿色：友好/联盟' },
         { tone: 'neutral', 文案: '灰色：中立' },
@@ -128,7 +134,7 @@ const 势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: 势力�
             </div>
             <div className="mt-3 flex flex-wrap justify-end gap-2 text-[10px]">
                 {图例项.map(({ tone, 文案 }) => {
-                    const 选中 = 筛选色调 === tone;
+                    const 选中 = tone === 'neutral' ? 显示中立线 : 筛选色调 === tone;
                     return (
                         <button
                             key={tone}
