@@ -535,7 +535,7 @@ export const 同步当前视角在场状态 = (
         if (
             nextPresent === true
             && npc.是否在场 === false
-            && 对白之外无现场证据(npc, responseFactText, dialogueSenderKeys)
+            && 对白之外无现场证据(npc, responseFactText, dialogueSenderKeys, 主角房间)
             && NPC被记在别的房间(npc, 主角房间)
         ) {
             return npc;
@@ -548,12 +548,23 @@ export const 同步当前视角在场状态 = (
 const 对白之外无现场证据 = (
     npc: any,
     responseFactText: string,
-    dialogueSenderKeys: Set<string>
+    dialogueSenderKeys: Set<string>,
+    playerLocation: string = ''
 ): boolean => {
     const names = 读取NPC名称列表(npc);
     const isSpeaker = names.some((name) => dialogueSenderKeys.has(归一化文本键(name)));
     if (!isSpeaker) return false;
     const related = 拆分事实句(responseFactText).filter((sentence) => names.some((name) => sentence.includes(name)));
+    // 正文写 NPC 进入主角所在房间（「周明走进杂役西厢」）本身就是现场证据（CodeRabbit round6 复查）：
+    // 到达主角房间不依赖「你/我」指向词，句子点名主角房间 + 有非说话现场词（走进/来到都在
+    // 现场确认事实正则里）即可。这句也不能是缺席句（「周明离开杂役西厢」）。异地动作判定
+    // 之前先查：人已经走到主角房间，异地记录自然失效。
+    const 主角房间名 = typeof playerLocation === 'string' ? playerLocation.trim() : '';
+    if (主角房间名 && related.some((sentence) => (
+        sentence.includes(主角房间名)
+        && 含非说话现场证据(剔除对白片段(sentence))
+        && !现场缺席事实正则.test(sentence)
+    ))) return false;
     // 正文句子把 NPC 明确钉在他被记录的地点（「周明在东厢坐在桌边…」）时，这句的「坐在」
     // 只是在描述东厢里的事，不能作为把人钉到主角眼前的证据——异地动作句自身的现场词被排除
     // （CodeRabbit round4）。但只排除这一句：后续句子若有明确现场证据

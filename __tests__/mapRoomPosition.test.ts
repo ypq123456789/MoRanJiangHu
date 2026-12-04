@@ -303,6 +303,29 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         expect(synced[0].是否在场).toBe(false);
     });
 
+    it('NPC 明确走进主角房间：到达即现场证据，翻成在场（CodeRabbit round6 复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明走进杂役西厢」没有「你/我」指向词，但句子点名主角房间 + 走进（非说话现场词）
+        // ——到达主角房间本身就是现场证据，异地记录失效。
+        const scene = {
+            logs: [{ sender: '周明', content: '来了。' }],
+            正文: '周明走进杂役西厢。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('点名主角房间的缺席句不算到达（CodeRabbit round6 复查对照）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明离开杂役西厢」也点名了主角房间，但它是缺席句——不构成到达证据。
+        const scene = {
+            logs: [{ sender: '周明', content: '先走了。' }],
+            正文: '周明离开杂役西厢，往东厢去了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
     it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const scene = {
