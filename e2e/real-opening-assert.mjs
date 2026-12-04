@@ -22,6 +22,14 @@ const browser = await chromium.launch({ headless: true, channel: 'chrome', args:
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await ctx.addInitScript(() => { try { localStorage.setItem('moranjianghu.releaseNotesSuppressDate', new Date().toISOString().slice(0, 10)); } catch {} });
 const page = await ctx.newPage();
+// 真实账号凭据只从环境变量注入，绝不写进仓库（CodeRabbit major）。
+if (!process.env.MORAN_E2E_SYNC_USER || !process.env.MORAN_E2E_SYNC_PASSWORD) {
+    throw new Error('缺少 MORAN_E2E_SYNC_USER / MORAN_E2E_SYNC_PASSWORD');
+}
+await ctx.addInitScript(([u, p]) => {
+    window.__E2E_SYNC_USER__ = u;
+    window.__E2E_SYNC_PASSWORD__ = p;
+}, [process.env.MORAN_E2E_SYNC_USER, process.env.MORAN_E2E_SYNC_PASSWORD]);
 page.setDefaultTimeout(20000);
 const aiReqs = [];
 page.on('request', (r) => { const u = r.url(); if (u.includes('gcli.ggchan.dev') || u.includes('/api/ai-relay')) aiReqs.push(u); });
@@ -32,7 +40,7 @@ const cred = await page.evaluate(async () => {
     const cloud = await import('/services/cloudPlayService.ts');
     const sync = await import('/services/cloudSettingsSync.ts');
     const db = await import('/services/dbService.ts');
-    await cloud.登录云端游玩账号('bacon', 'REDACTED');
+    await cloud.登录云端游玩账号(window.__E2E_SYNC_USER__, window.__E2E_SYNC_PASSWORD__);
     await sync.拉取云端设置(undefined, { silent: true });
     const raw = await db.读取设置('api_settings');
     const s = raw ? (raw.值 ?? raw.value ?? raw) : null;
