@@ -195,6 +195,28 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         expect(synced[0].是否在场).toBe(true);
     });
 
+    it('「与李四一起用膳」不是跟主角同行：异地 NPC 仍不翻成在场（CodeRabbit round3）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 周明被记在东厢、是否在场=false；正文「与李四一起用膳」命中宽泛同行词「一起」，
+        // 但跟的是李四不是主角——没有主角指向的同行句不足以推翻异地保护。
+        const scene = {
+            logs: [{ sender: '周明', content: '（东厢方向的说话声）' }],
+            正文: '周明在东厢与李四一起用膳。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('「与你一起下山」指向主角：同行证据成立，翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '走吧。' }],
+            正文: '周明与你一起下山。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山道');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
     it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const scene = {
