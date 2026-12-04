@@ -1771,9 +1771,11 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const sourcePlayerRank = 取首个已定义值(source, ['玩家职位', '门派职位', '职位', '身份', 'rank']);
     const id = 取文本(sourceId, base.ID);
     const 原始名称 = 取文本(sourceName, base.名称);
-    // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名，
-    // 避免把读不通的名字展示到门派面板与所有正文引用里。
-    const name = (是否无门派标识(原始名称) || 是合法组织专名(原始名称))
+    // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名。
+    // 只对武侠/仙侠的宗门门派校验——无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，
+    // 套用武侠后缀反而会把合法名字洗成「玄衡堂」（CI 已用第七轮回小队用例卡住这条）。
+    const 是武侠类组织 = organizationKind === '宗门' || organizationKind === '门派';
+    const name = (!是武侠类组织 || 是否无门派标识(原始名称) || 是合法组织专名(原始名称))
         ? 原始名称
         : 派生合法组织专名(原始名称);
     const playerRankSource = 取文本(sourcePlayerRank, base.玩家职位);
