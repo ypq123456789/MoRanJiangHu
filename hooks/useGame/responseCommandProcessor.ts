@@ -555,35 +555,36 @@ const 对白之外无现场证据 = (
     if (!isSpeaker) return false;
     const related = 拆分事实句(responseFactText).filter((sentence) => names.some((name) => sentence.includes(name)));
     // 正文句子把 NPC 明确钉在他被记录的地点（「周明在东厢坐在桌边…」）时，这句的「坐在」
-    // 只是在描述东厢里的事，不是把人钉到主角眼前——异地记录优先于任何宽泛现场词，
-    // 否则「在异地 + 一个现场动词」就能绕过整层保护（CodeRabbit round4）。
+    // 只是在描述东厢里的事，不能作为把人钉到主角眼前的证据——异地动作句自身的现场词被排除
+    // （CodeRabbit round4）。但只排除这一句：后续句子若有明确现场证据
+    // （「随后周明来到你面前」），仍应覆盖异地记录把人翻成在场（CodeRabbit round5）；
+    // 整段只有异地动作时继续维持缺席。
     const 记录地点 = [npc?.当前位置, npc?.当前地点]
         .map((value: unknown) => (typeof value === 'string' ? value.trim() : ''))
         .filter(Boolean) as string[];
-    const 有异地动作句 = 记录地点.length > 0 && related.some((sentence) => (
-        记录地点.some((place) => sentence.includes(place))
+    const 是异地动作句 = (sentence: string): boolean => (
+        记录地点.length > 0
+        && 记录地点.some((place) => sentence.includes(place))
         && 含非说话现场证据(sentence)
         && !主角指向词正则.test(剔除对白片段(sentence))
         && !现场缺席事实正则.test(sentence)
+    );
+    const 异地动作句以外的现场词 = related.some((sentence) => (
+        !是异地动作句(sentence)
+        && 含非说话现场证据(sentence)
+        && !现场缺席事实正则.test(sentence)
     ));
-    if (有异地动作句) return true;
-    // 「现场证据」分两类，缺一才认定为「只有对白」：
-    //   ① 位置 / 动作 / 视线类现场词（站在你面前、走到跟前、看着你…）——纯说话动词（说道 / 开口）不算，
-    //      否则「周明在东厢低声说道」会被当成他就在主角眼前；
-    //   ② 同行证据（周明跟着你向山门走去）——与 判断NPC本回合是否在场 接受的同一组词，
-    //      且同样排除「短暂 / 婉拒 / 离队 / 敌对」句。人已经跟着主角走了，自然是在场。
-    const 有现场词 = related.some((sentence) => 含非说话现场证据(sentence) && !现场缺席事实正则.test(sentence));
-    if (有现场词) return false;
-    // 同行证据必须指向主角：「周明跟着你向山门走去」算，「周明在东厢与李四一起用膳」不算——
-    // 宽泛的「一起」没说跟谁一起；没有主角指向的同行句不足以推翻「他被记在别的房间」。
-    const 有同行证据 = related.some((sentence) => (
-        同行确认事实正则.test(sentence)
-        && 主角指向词正则.test(剔除对白片段(sentence))
-        && !同行临时或否定事实正则.test(sentence)
-        && !同行离队事实正则.test(sentence)
-        && !敌对或阻拦事实正则.test(sentence)
-    ));
-    return !有同行证据;
+    if (!异地动作句以外的现场词) {
+        return !related.some((sentence) => (
+            同行确认事实正则.test(sentence)
+            && !是异地动作句(sentence)
+            && 主角指向词正则.test(剔除对白片段(sentence))
+            && !同行临时或否定事实正则.test(sentence)
+            && !同行离队事实正则.test(sentence)
+            && !敌对或阻拦事实正则.test(sentence)
+        ));
+    }
+    return false;
 };
 
 /** AI 把这个人物记在了一个明确存在、且不是主角所在房间的位置。 */
