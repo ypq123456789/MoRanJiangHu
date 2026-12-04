@@ -5,6 +5,14 @@ const BASE = process.env.E2E_BASE || 'http://127.0.0.1:4173';
 const browser = await chromium.launch({ headless: true, channel: 'chrome' });
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await ctx.newPage();
+// 真实账号凭据只从环境变量注入，绝不写进仓库（CodeRabbit major）。
+if (!process.env.MORAN_E2E_SYNC_USER || !process.env.MORAN_E2E_SYNC_PASSWORD) {
+    throw new Error('缺少 MORAN_E2E_SYNC_USER / MORAN_E2E_SYNC_PASSWORD');
+}
+await ctx.addInitScript(([u, p]) => {
+    window.__E2E_SYNC_USER__ = u;
+    window.__E2E_SYNC_PASSWORD__ = p;
+}, [process.env.MORAN_E2E_SYNC_USER, process.env.MORAN_E2E_SYNC_PASSWORD]);
 page.on('console', (msg) => { if (msg.type() === 'error') console.log('[console.error]', msg.text().slice(0, 200)); });
 await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
@@ -14,7 +22,7 @@ const result = await page.evaluate(async () => {
     const db = await import('/services/dbService.ts');
     const out = { steps: [] };
     try {
-        const account = await cloud.登录云端游玩账号('bacon', 'Ypq159951@');
+        const account = await cloud.登录云端游玩账号(window.__E2E_SYNC_USER__, window.__E2E_SYNC_PASSWORD__);
         out.login = { ok: true, username: account?.username || account?.userId };
     } catch (error) {
         out.login = { ok: false, error: String(error && error.message || error) };
