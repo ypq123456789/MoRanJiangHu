@@ -326,6 +326,18 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         expect(synced[0].是否在场).toBe(false);
     });
 
+    it('主角房间名只在对白里出现时不算到达（CodeRabbit round6 二次复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「低声说道：杂役西厢今晚安静」——房间名在对白里，动作「坐在」在异地叙事里，
+        // 两者不能拼成到达证据；到达判定只在剔除对白后的叙述文本里查房间名与动作。
+        const scene = {
+            logs: [{ sender: '周明', content: '杂役西厢今晚安静。' }],
+            正文: '周明在东厢坐在桌边，低声说道：杂役西厢今晚安静。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
     it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const scene = {

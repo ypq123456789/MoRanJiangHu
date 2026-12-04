@@ -560,11 +560,14 @@ const 对白之外无现场证据 = (
     // 现场确认事实正则里）即可。这句也不能是缺席句（「周明离开杂役西厢」）。异地动作判定
     // 之前先查：人已经走到主角房间，异地记录自然失效。
     const 主角房间名 = typeof playerLocation === 'string' ? playerLocation.trim() : '';
-    if (主角房间名 && related.some((sentence) => (
-        sentence.includes(主角房间名)
-        && 含非说话现场证据(剔除对白片段(sentence))
-        && !现场缺席事实正则.test(sentence)
-    ))) return false;
+    if (主角房间名 && related.some((sentence) => {
+        // 房间名与动作词都只在叙述文本里查（CodeRabbit round6 二次复查）：
+        // 「低声说道：杂役西厢今晚安静」的房间名在对白里，不能和异地叙事的「坐在」拼成到达证据。
+        const 叙述文本 = 剔除对白片段(sentence);
+        return 叙述文本.includes(主角房间名)
+            && 含非说话现场证据(叙述文本)
+            && !现场缺席事实正则.test(sentence);
+    })) return false;
     // 正文句子把 NPC 明确钉在他被记录的地点（「周明在东厢坐在桌边…」）时，这句的「坐在」
     // 只是在描述东厢里的事，不能作为把人钉到主角眼前的证据——异地动作句自身的现场词被排除
     // （CodeRabbit round4）。但只排除这一句：后续句子若有明确现场证据
