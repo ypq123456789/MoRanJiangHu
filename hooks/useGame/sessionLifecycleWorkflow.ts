@@ -19,6 +19,7 @@ import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/
 import { 解析题材包修炼默认值 } from '../../utils/modeCultivationDefault';
 import { 执行开场剧情生成工作流 } from './openingStoryWorkflow';
 import { 执行世界生成工作流 } from './worldGenerationWorkflow';
+import { 取世界生成门派名 } from '../../utils/openingSectName';
 
 type 快速重开模式 = 'world_only' | 'opening_only' | 'all';
 
@@ -427,8 +428,21 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 activeModuleExtraRules: activeModuleExtraRules.trim()
             }));
         }
+        // 每次新开局换一个随机种子，门派词池名才会逐局变化（否则同一角色档永远是同一个名字）。
+        // 快速重开「只重 roll 开局正文」(opening_only) 不经过这里，沿用本局种子：世界、门派都没变，名字不应跟着换。
+        // 走到这里的「快速重开 all / world_only」都是重新生成世界，同样换新名。
+        const 生效开局配置 = openingConfig
+            ? { ...openingConfig, 开局随机种子: Math.floor(Math.random() * 2 ** 31) }
+            : openingConfig;
+        // 门派名在刷新种子后立刻定下来，并随开局配置透传给世界生成：
+        // 世界母本生成时就知道本局门派叫什么，门派在世界观里的名字才会与实际落地的一致
+        // （此前世界生成拿不到门派名，模型只能凭空另起，与开局门派数据对不上）。
+        // 只算名字，不建档；建档仍在创建开局基态时完成。同一局内配置不变，重 roll 正文不会换名。
+        if (生效开局配置 && charData) {
+            生效开局配置.开局门派名称 = 取世界生成门派名(charData, 生效开局配置);
+        }
         // 将创意工坊题材模式预设写入游戏设置（存入存档），用户后续可在游戏内设置中覆盖
-        const 题材预设 = openingConfig?.modeRuntimeProfile;
+        const 题材预设 = 生效开局配置?.modeRuntimeProfile;
         // 设置游戏设置是 React setState，本次开局工作流拿到的仍是闭包里的旧 deps.gameConfig。
         // 若只更新 state 而不把生效值同步传给工作流，题材包声明的修炼默认值在
         // 世界观生成 / 境界体系写入 / 开场请求这三处首次开局链路上都不生效。
@@ -465,7 +479,7 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
         return 执行世界生成工作流(
             worldConfig,
             charData,
-            openingConfig,
+            生效开局配置,
             mode,
             true,
             openingExtraPrompt,

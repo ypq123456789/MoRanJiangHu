@@ -688,7 +688,14 @@ describe('V2 试玩反馈综合修复验证', () => {
             expect(stage.mock.calls.map(([progress]) => progress.phase))
                 .toEqual(openingDirectorFails ? ['start', 'error'] : ['start', 'done']);
             expect(stage.mock.lastCall?.[0].text).toContain(openingDirectorFails ? '导演推演失败' : '导演推演已');
-            expect(stage.mock.lastCall?.[0].elapsedMs ?? 0).toBe(openingDirectorFails ? 0 : 8400);
+            // 失败分支不显式给耗时，由附加开局阶段运行信息按真实流逝时间补上（可能是 0 也可能是几毫秒），
+            // 不能断言恰好为 0，否则会随机器快慢偶发失败。
+            const stageElapsed = stage.mock.lastCall?.[0].elapsedMs;
+            if (openingDirectorFails) {
+                expect(typeof stageElapsed === 'number' && stageElapsed >= 0).toBe(true);
+            } else {
+                expect(stageElapsed).toBe(8400);
+            }
         }
         expect(directorPostTurn.执行导演后处理V2).toHaveBeenCalledTimes(1);
         expect(openingDirectorProgress.mock.calls[0][0].phase).toBe('start');

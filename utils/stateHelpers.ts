@@ -179,11 +179,34 @@ const 解析路径片段 = (rawPath: string): Array<string | number> => {
     return tokens;
 };
 
+/**
+ * 「固定结构」根：顶层每个键都是数组（或嵌套对象），下游会直接对它们调用 .filter/.map。
+ * 当根值还不存在（开局时女主规划为 undefined）而命令只写了其中一个键时，
+ * 若从空对象 `{}` 起步，就会造出「只有女主镜头规划、没有阶段推进」的残缺对象，
+ * 之后导演后处理读到 undefined.filter 直接让整回合失败。
+ * 这里只声明各根的顶层键骨架（不引入 storyState 以免循环依赖），缺的键一律补成空数组。
+ */
+const 固定结构根骨架: Partial<Record<支持根路径类型, string[]>> = {
+    女主剧情规划: ['阶段推进', '女主条目', '女主互动事件', '女主镜头规划'],
+    同人女主剧情规划: ['阶段推进', '女主条目', '女主互动事件', '女主镜头规划'],
+    剧情规划: ['当前章目标', '当前章任务', '跨章延续事项', '待触发事件', '镜头规划'],
+    同人剧情规划: ['当前章目标', '当前章任务', '跨章延续事项', '待触发事件', '镜头规划', '分歧线']
+};
+
+const 创建路径根草稿 = (root: 支持根路径类型 | undefined, rootValue: any, firstToken: string | number): any => {
+    if (rootValue !== undefined) return 深拷贝(rootValue);
+    if (typeof firstToken === 'number') return [];
+    const skeletonKeys = root ? 固定结构根骨架[root] : undefined;
+    if (!skeletonKeys) return {};
+    return Object.fromEntries(skeletonKeys.map(key => [key, []]));
+};
+
 const 应用路径命令 = (
     rootValue: any,
     rawPath: string,
     action: 状态命令动作,
-    nextValue: any
+    nextValue: any,
+    root?: 支持根路径类型
 ): any => {
     const tokens = 解析路径片段(rawPath);
 
@@ -206,9 +229,7 @@ const 应用路径命令 = (
         return 深拷贝(nextValue);
     }
 
-    const draft = rootValue === undefined
-        ? (typeof tokens[0] === 'number' ? [] : {})
-        : 深拷贝(rootValue);
+    const draft = 创建路径根草稿(root, rootValue, tokens[0]);
 
     let cursor: any = draft;
     for (let index = 0; index < tokens.length - 1; index += 1) {
@@ -423,6 +444,6 @@ export const applyStateCommand = (
         }
     };
 
-    写回根路径(parsed.root, 应用路径命令(读取当前根值(), parsed.rest, action, value));
+    写回根路径(parsed.root, 应用路径命令(读取当前根值(), parsed.rest, action, value, parsed.root));
     return result;
 };

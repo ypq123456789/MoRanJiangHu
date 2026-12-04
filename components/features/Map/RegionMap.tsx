@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { 地点树节点 } from '../../../utils/locationTree';
-import { 构建地图人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
-import { alignPassageSlots, getRoomSlots, layoutRoomGrid, refineRoomSlotsWithPassages, roomBoxesAdjacent, roomDoorPoint, roomLineHitsBox } from '../../../utils/roomFloorplan';
-import { getRoomPassages, 补齐孤立房间通路 } from '../../../utils/roomConnections';
+import { 构建地图人物标记, 收拢房间人物标记, type 地图人物标记 as 人物点 } from '../../../utils/mapNpcLocation';
+import { 钳制到圆内, 错落圆形布局, 通路折线 } from '../../../utils/roomTopology';
+import { getRoomSlots, layoutRoomGrid } from '../../../utils/roomFloorplan';
+import { 补齐孤立房间通路 } from '../../../utils/roomConnections';
 
 interface Props {
     /** 当前层子节点（保留兼容；连续地图优先使用 allNodes） */
@@ -37,10 +38,14 @@ interface 布局项 {
     /** 父块顶部给人物预留的轨道高度 */
     track: number;
     子节点: 布局项[];
-    fog?: 区块[];
-    passages?: Array<[地点树节点, 地点树节点]>;
+    /** 同一场所的全部房间圆（松开后的最终位置），供通路绕行与人物落点使用 */
+    房间圆?: Map<string, { cx: number; cy: number; r: number }>;
+    /** 房间圆可活动的内框（通路拐点优先落在这里） */
+    inner?: 区块;
     /** 房间圆半径：同一场所内统一，让最底层房间画成等大的圆形拓扑节点 */
     房间半径?: number;
+    /** 同一场所内的房间通路（补齐孤立房间后），供通路折线与图例判断「是否画通路」 */
+    passages?: Array<[地点树节点, 地点树节点]>;
 }
 
 const WORLD: 视野 = { x: 0, y: 0, w: 1000, h: 680 };
@@ -74,13 +79,16 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 const 名字文本 = (name: string) => (name && name.length > 4 ? `${name.slice(0, 4)}…` : name) || '';
 
-/** 圆形房间的通路端点：沿两房圆心连线方向落在圆缘上，线才不会插进圆里或停在圆外。 */
-const 圆缘点 = (box: 区块, other: 区块, radius: number) => {
-    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-    const dx = other.x + other.w / 2 - cx;
-    const dy = other.y + other.h / 2 - cy;
-    const len = Math.hypot(dx, dy) || 1;
-    return { x: cx + (dx / len) * radius, y: cy + (dy / len) * radius };
+/** 房间圆：优先取松开后的最终位置；没有时退回「方块中心的内切圆」（旧布局/未松开）。 */
+const 取房间圆 = (item: 布局项): { cx: number; cy: number; r: number } => {
+    const own = item.房间圆?.get(item.node.ID);
+    if (own) return own;
+    const box = item.box;
+    return {
+        cx: box.x + box.w / 2,
+        cy: box.y + box.h / 2,
+        r: item.房间半径 || Math.min(box.w, box.h) / 2 * 0.86,
+    };
 };
 
 /** 父块顶部留人物轨道，子块从轨道下方开始排；人物另有最上层绘制，不会被压住。 */
@@ -104,32 +112,30 @@ function 排布地图树(roots: 地点树节点[], 人物映射: Map<string, 人
                 w: box.w * 0.94, h: box.h * 0.80
             };
             const slots = getRoomSlots(kids);
-            const used = new Set(slots.values());
-            const roomCount = Array.from(used).reduce((count, index) => Math.max(count, index + 1), 0);
+            // 网格密度按「最大格序 + 1」定，存档里已落盘的格序才能始终对应同一块格子
+            const roomCount = Array.from(slots.values()).reduce((count, index) => Math.max(count, index + 1), 0);
             const plan = layoutRoomGrid(node.ID, inner, roomCount);
             const passages = 补齐孤立房间通路(kids);
-            // 无显式格序、但连通了已定格序房间的新房间，挪到对端最近的空格，
-            // 让新通路尽量不斜穿未知地块（显式格序 = 存档已落盘的稳定位置，不可动）。
-            const explicit = new Set(kids.filter(child => Number.isSafeInteger(child.房间格序)).map(child => child.ID));
-            const movable = new Set(kids.filter(child => !explicit.has(child.ID)).map(child => child.ID));
-            const withNewRooms = passages.length > 0
-                ? refineRoomSlotsWithPassages(slots, passages, plan.rooms, movable)
-                : slots;
-            // 已有格序的房间也要服从通路：新登记的通路两端若相隔很远，这里在视图层对齐到相邻格。
-            // 只改派生布局，不回写房间格序，因此同一场所的房间位置仍可随通路变化，不写死在存档里。
-            const refined = passages.length > 0
-                ? alignPassageSlots(withNewRooms, passages, plan.rooms)
-                : withNewRooms;
-            const refinedUsed = new Set(refined.values());
-            item.fog = [...plan.fog, ...plan.rooms.filter((_, index) => !refinedUsed.has(index))];
-            item.passages = passages;
-            // 同一场所的房间统一半径，画成等大的圆形节点，通路直接连圆心外缘
+            // 房间圆：初始圆心 = 格子中心（由存档格序决定，扩建后低格序房间不乱跳），
+            // 再按「自己 id」做固定的错落偏移——房间不再整齐排成一行，通路直线也就不再横穿中间的房间。
+            // 半径取格子短边的 72%（原来 86%），给偏移留出余量，相邻格子的圆碰不到一起。
+            // 纯派生视图，不回写存档。
+            const cellOf = (child: 地点树节点) => plan.rooms[slots.get(child.ID)!];
             const 半径 = plan.rooms.length > 0
-                ? Math.min(...plan.rooms.map(cell => Math.min(cell.w, cell.h) / 2)) * 0.86
+                ? Math.min(...plan.rooms.map(cell => Math.min(cell.w, cell.h) / 2)) * 0.72
                 : 0;
+            const seeds = kids.map(child => {
+                const cell = cellOf(child);
+                return { id: child.ID, r: 半径, cx: cell.x + cell.w / 2, cy: cell.y + cell.h / 2 };
+            });
+            item.房间圆 = 错落圆形布局(seeds, inner);
+            item.房间半径 = 半径;
+            item.inner = inner;
+            item.passages = passages;
             kids.forEach(child => {
-                const childItem = 排布子项(child, plan.rooms[refined.get(child.ID)!], depth + 1);
+                const childItem = 排布子项(child, cellOf(child), depth + 1);
                 childItem.房间半径 = 半径;
+                childItem.房间圆 = item.房间圆;
                 item.子节点.push(childItem);
             });
             return;
@@ -438,10 +444,11 @@ const RegionMap: React.FC<Props> = ({
     const 显示人物名 = view.w < 1500;
     const 最小可读 = 8.5;
 
-    const 显示室内细节 = (box: 区块) => box.w * 画布比例 > 40 && box.h * 画布比例 > 32
+    // 画通路的场所：有房间圆、且场所框在屏幕上够大才画（迷雾空白格已移除，不再有「未探索房间」）
+    const 可画通路 = (box: 区块) => box.w * 画布比例 > 40 && box.h * 画布比例 > 32
         && box.x < view.x + view.w && box.x + box.w > view.x
         && box.y < view.y + view.h && box.y + box.h > view.y;
-    const 可见场所 = flat.filter(item => item.fog && 显示室内细节(item.box));
+    const 可见场所 = flat.filter(item => item.房间圆 && item.passages?.length && 可画通路(item.box));
     const 可画人物 = (box: 区块) => Math.min(box.w, box.h) * 画布比例 >= 7;
     // 图例按「实际画出来的标记」显示：区块太小会跳过人物绘制，此时不应显示玩家/NPC 图例。
     const 可见人物 = (() => {
@@ -471,11 +478,6 @@ const RegionMap: React.FC<Props> = ({
                 onDoubleClick={() => 飞入(WORLD, 0, true)}
             >
                 <defs>
-                    <pattern id="map-room-fog" patternUnits="userSpaceOnUse" width={8 * px2world} height={8 * px2world}>
-                        <rect width={8 * px2world} height={8 * px2world} fill="var(--mm-fog)" />
-                        <path d={`M0,${8 * px2world} l${8 * px2world},${-8 * px2world}`}
-                            stroke="var(--mm-fog-line)" strokeWidth={px2world} />
-                    </pattern>
                     <linearGradient id="map-bld-normal" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" style={{ stopColor: 'var(--mm-bld-top)' }} />
                         <stop offset="100%" style={{ stopColor: 'var(--mm-bld-bottom)' }} />
@@ -498,16 +500,18 @@ const RegionMap: React.FC<Props> = ({
                     const isBuilding = node.层级 === '区地点' || node.层级 === '子地点';
                     // 最底层房间画成圆形节点（通路连圆），不再是方形格子
                     const isRoom = node.层级 === '子地点';
-                    const 房间圆半径 = isRoom ? (item.房间半径 || Math.min(w, h) / 2 * 0.86) : 0;
+                    const 房间圆 = isRoom ? 取房间圆(item) : null;
                     const isPlayerHere = node.ID === currentNodeId;
                     const isSelected = node.ID === selectedNodeId;
-                    const 有子节点 = item.子节点.length > 0 || Boolean(item.fog);
+                    const 有子节点 = item.子节点.length > 0;
                     const radius = isBuilding
                         ? Math.min(5 * px2world, w * 0.1, h * 0.12)
                         : Math.min(10, Math.max(2 * px2world, Math.min(w, h) * 0.04));
-                    const 框宽px = w * 画布比例;
-                    const 框高px = h * 画布比例;
-                    const 字px = Math.min((目标字号[node.层级] || 11) * 字号倍率, 框宽px * 0.24, 框高px * 0.38);
+                    const 字pxBase = (目标字号[node.层级] || 11) * 字号倍率;
+                    // 房间圆比原来的方框小：字号按圆的直径算，名字才不会溢出圆外
+                    const 框宽px = (房间圆 ? 房间圆.r * 2 : w) * 画布比例;
+                    const 框高px = (房间圆 ? 房间圆.r * 2 : h) * 画布比例;
+                    const 字px = Math.min(字pxBase, 框宽px * 0.24, 框高px * 0.38);
                     const nameSize = 字px * px2world;
                     // 旧实现副标题上限 9px、可读阈值 9.5px，导致控制势力永远不显示。
                     const 副标题字px = Math.min(10.5 * Math.min(1.65, 字号倍率), 字px * 0.78, 框高px * 0.2);
@@ -529,7 +533,7 @@ const RegionMap: React.FC<Props> = ({
                         <g key={node.ID}>
                             {isRoom ? (
                                 <circle data-node={node.ID} data-room-node={node.ID}
-                                    cx={x + w / 2} cy={y + h / 2} r={房间圆半径}
+                                    cx={房间圆!.cx} cy={房间圆!.cy} r={房间圆!.r}
                                     strokeWidth={(isPlayerHere || isSelected ? 2.2 : 1.15) * px2world}
                                     filter="url(#map-bld-shadow)"
                                     style={{
@@ -563,18 +567,9 @@ const RegionMap: React.FC<Props> = ({
                                 </g>
                             )}
 
-                            {item.fog && 显示室内细节(box) && (
-                                <g pointerEvents="none" aria-label="未探索房间">
-                                    {item.fog.map((cell, i) => (
-                                        <rect key={i} data-room-fog={node.ID} x={cell.x} y={cell.y} width={cell.w} height={cell.h}
-                                            fill="url(#map-room-fog)" stroke="var(--mm-fog-line)" strokeWidth={0.65 * px2world} />
-                                    ))}
-                                </g>
-                            )}
-
                             {显示名 && !有子节点 && 字px >= 最小可读 && 叶名 && (
                                 <g pointerEvents="none">
-                                    <text x={x + w / 2} y={y + h / 2 - (显示副标题 ? nameSize * 0.34 : 0)}
+                                    <text x={(房间圆?.cx ?? x + w / 2)} y={(房间圆?.cy ?? y + h / 2) - (显示副标题 ? nameSize * 0.34 : 0)}
                                         textAnchor="middle" dominantBaseline="middle"
                                         style={{
                                             fill: isPlayerHere ? 'var(--mm-label-current)' : 'var(--mm-label)',
@@ -585,7 +580,7 @@ const RegionMap: React.FC<Props> = ({
                                         {叶名}
                                     </text>
                                     {显示副标题 && (
-                                        <text x={x + w / 2} y={y + h / 2 + nameSize * 0.98}
+                                    <text x={(房间圆?.cx ?? x + w / 2)} y={(房间圆?.cy ?? y + h / 2) + nameSize * 0.98}
                                             textAnchor="middle" dominantBaseline="middle"
                                             style={{ fill: 'var(--mm-subtitle)', stroke: 'var(--mm-subtitle-stroke)' }}
                                             strokeWidth={1.5 * px2world} paintOrder="stroke"
@@ -612,29 +607,22 @@ const RegionMap: React.FC<Props> = ({
                 {可见场所.flatMap(venue => venue.passages?.map(([from, to]) => {
                     const fromItem = byId.get(from.ID)!;
                     const toItem = byId.get(to.ID)!;
-                    const a = fromItem.box, b = toItem.box;
-                    // 圆形房间从圆缘出发；没有半径信息（旧布局）时退回方框边线端点
-                    const start = fromItem.房间半径 ? 圆缘点(a, b, fromItem.房间半径) : roomDoorPoint(a, b);
-                    const end = toItem.房间半径 ? 圆缘点(b, a, toItem.房间半径) : roomDoorPoint(b, a);
-                    const key = JSON.stringify([from.ID, to.ID]);
-                    const 相邻 = roomBoxesAdjacent(a, b);
-                    // 不相邻的房间不再画斜穿未知地块的直线：走 L 形折线，拐点避开已探明的房间主体。
-                    const 折线 = 相邻 ? [start, end] : (() => {
-                        const 已探明房间 = flat.filter(item => item.node.层级 === '子地点' && item.node.ID !== from.ID && item.node.ID !== to.ID)
-                            .map(item => item.box);
-                        const 候选拐点 = [
-                            { x: end.x, y: start.y },
-                            { x: start.x, y: end.y }
+                    // 圆形房间：直线被其他房间圆挡住时绕行，通路不穿过任何房间；
+                    // 没有圆信息的旧布局退回「方框边线端点」的直线。
+                    const circles = venue.房间圆;
+                    let points: Array<{ x: number; y: number }>;
+                    if (circles && circles.has(from.ID) && circles.has(to.ID)) {
+                        points = 通路折线(circles.get(from.ID)!, circles.get(to.ID)!, [...circles.values()], venue.inner);
+                    } else {
+                        points = [
+                            { x: fromItem.box.x + fromItem.box.w / 2, y: fromItem.box.y + fromItem.box.h / 2 },
+                            { x: toItem.box.x + toItem.box.w / 2, y: toItem.box.y + toItem.box.h / 2 },
                         ];
-                        const 命中 = (corner: { x: number; y: number }) => 已探明房间.some(box =>
-                            roomLineHitsBox({ x: start.x, y: start.y, w: 0.01, h: 0.01 }, { x: corner.x, y: corner.y, w: 0.01, h: 0.01 }, box)
-                            || roomLineHitsBox({ x: corner.x, y: corner.y, w: 0.01, h: 0.01 }, { x: end.x, y: end.y, w: 0.01, h: 0.01 }, box)
-                        );
-                        const corner = !命中(候选拐点[0]) ? 候选拐点[0] : !命中(候选拐点[1]) ? 候选拐点[1] : 候选拐点[0];
-                        return [start, corner, end];
-                    })();
-                    const 通路线段 = 折线.map((point, index) => (
-                        index === 0 ? null : <line key={`seg-${index}`} x1={折线[index - 1].x} y1={折线[index - 1].y} x2={point.x} y2={point.y}
+                    }
+                    const start = points[0], end = points[points.length - 1];
+                    const key = JSON.stringify([from.ID, to.ID]);
+                    const 通路线段 = points.map((point, index) => (
+                        index === 0 ? null : <line key={`seg-${index}`} x1={points[index - 1].x} y1={points[index - 1].y} x2={point.x} y2={point.y}
                             stroke="var(--mm-passage)" strokeWidth={2.4 * px2world} strokeLinecap="round" strokeLinejoin="round" />
                     ));
                     return <g key={key} data-room-passage={key} pointerEvents="none">
@@ -650,9 +638,12 @@ const RegionMap: React.FC<Props> = ({
                     const markers = 人物映射.get(item.node.ID) || [];
                     if (markers.length === 0) return null;
                     const { x, y, w, h } = item.box;
-                    const 框宽px = w * 画布比例;
-                    const 框高px = h * 画布比例;
-                    if (!可画人物(item.box)) return null;
+                    // 房间里的人物按「房间圆」算空间和落点：圆比方框小，按方框底边放会落到圆外（主角点不在房间圈里）
+                    const 房间圆 = item.房间圆?.get(item.node.ID);
+                    // 注意先 ?? 再乘：`房间圆?.r * 2 ?? w` 在房间圆缺失时是 NaN ?? w = NaN
+                    const 框宽px = (房间圆 ? 房间圆.r * 2 : w) * 画布比例;
+                    const 框高px = (房间圆 ? 房间圆.r * 2 : h) * 画布比例;
+                    if (!可画人物(房间圆 ? { x: 房间圆.cx - 房间圆.r, y: 房间圆.cy - 房间圆.r, w: 房间圆.r * 2, h: 房间圆.r * 2 } : item.box)) return null;
                     const rpx = Math.max(1.6, Math.min(4.6 * Math.min(1.22, 字号倍率), 框宽px * 0.055, 框高px * 0.085));
                     const r = rpx * px2world;
                     const 名字px = Math.min(12 * Math.min(1.75, 字号倍率), 框宽px * 0.2, 21);
@@ -660,37 +651,83 @@ const RegionMap: React.FC<Props> = ({
                     // 避免密集人物把圆点甩到相邻区块上。
                     const 可用宽px = Math.max(1, 框宽px - rpx * 2 - 4);
                     const 单行容量 = Math.max(1, Math.floor(可用宽px / (rpx * 2.8)));
-                    const 绘制标记: (人物点 & { aggregate?: boolean })[] = markers.length > 单行容量
-                        ? [
-                            ...markers.slice(0, 单行容量 - 1).map(marker => ({ ...marker })),
-                            { name: `+${markers.length - 单行容量 + 1}`, player: false, aggregate: true },
-                        ]
-                        : markers.map(marker => ({ ...marker }));
+                    // 聚合时必须保住主角：容量只有 1 时旧写法是 markers.slice(0, 0) 只剩一个「+2」，
+                    // 主角圆点于是从地图上消失（用户截图：主角点不在房间圈里）。规则见 收拢房间人物标记。
+                    const 绘制标记 = 收拢房间人物标记(markers, 单行容量);
                     const gapPx = Math.min(46 * Math.min(1.6, 字号倍率), 可用宽px / Math.max(1, 绘制标记.length));
                     const 画名字 = 显示人物名 && 名字px >= 8
                         && gapPx >= (item.子节点.length > 0 ? 22 : 18)
                         && 框高px > (item.子节点.length > 0 ? 60 : 50);
                     const 房内下边距 = Math.max(h * 0.18, (rpx + (画名字 ? 名字px + 8 : 3)) * px2world);
-                    const cy = item.子节点.length > 0
-                        ? y + Math.min(item.track * 0.55, Math.max(r * 1.25, item.track * 0.42))
-                        : y + h - 房内下边距;
+                    // 圆形房间：人物点排在圆心下方（约 0.42r），圆内左右居中；方框区块仍按底边排
+                    const cy = 房间圆
+                        ? 房间圆.cy + 房间圆.r * 0.42
+                        : item.子节点.length > 0
+                            ? y + Math.min(item.track * 0.55, Math.max(r * 1.25, item.track * 0.42))
+                            : y + h - 房内下边距;
                     return (
                         <g key={`people-${item.node.ID}`} data-people-node={item.node.ID} pointerEvents="none">
-                            {绘制标记.map((marker, index) => {
-                                const cx = x + w / 2 + (index - (绘制标记.length - 1) / 2) * gapPx * px2world;
-                                const 名宽px = Math.max(1, 名字文本(marker.name).length) * 名字px * 0.95;
-                                return (
+                            {(() => {
+                                // 先按理想间距算落点，再逐点钳制进圆内。极小房间（r 只够容一个点）时
+                                // 所有点会被钳到同一圆心、后画的聚合点盖住主角——
+                                // 检测重叠后把非主角点往圆缘推、仍重叠则推到圆外贴边，主角恒留圆内可见。
+                                const 落点列表 = 绘制标记.map((marker, index) => {
+                                    const cx = (房间圆?.cx ?? x + w / 2) + (index - (绘制标记.length - 1) / 2) * gapPx * px2world;
+                                    const 名宽px = Math.max(1, 名字文本(marker.name).length) * 名字px * 0.95;
+                                    // 圆形房间：人物点整体排在圆心下方，并逐个钳制在圆内（点的外缘离圆缘至少留 2px）
+                                    const 圆内 = 房间圆
+                                        ? 钳制到圆内({ x: cx, y: cy }, 房间圆, r + 2 * px2world)
+                                        : null;
+                                    return { marker, 名宽px, 点x: 圆内?.x ?? cx, 点y: 圆内?.y ?? cy };
+                                });
+                                if (房间圆) {
+                                    const 点距 = r * 2.35;
+                                    for (let i = 0; i < 落点列表.length; i += 1) {
+                                        const current = 落点列表[i];
+                                        const 前面重叠 = 落点列表.slice(0, i).some((prev) => Math.hypot(prev.点x - current.点x, prev.点y - current.点y) < 点距);
+                                        if (!前面重叠) continue;
+                                        if (current.marker.player) {
+                                            // 主角被前面的点占了位：把前面非主角的点往外挪，主角回圆心附近
+                                            const 主角落点 = { x: 房间圆.cx, y: 房间圆.cy + 房间圆.r * 0.42 };
+                                            落点列表[i] = { ...current, 点x: 主角落点.x, 点y: 主角落点.y };
+                                            落点列表.forEach((prev, prevIndex) => {
+                                                if (prevIndex >= i || prev.marker.player) return;
+                                                const dx = prev.点x - 主角落点.x, dy = prev.点y - 主角落点.y;
+                                                const dist = Math.hypot(dx, dy) || 1;
+                                                const 挤出距离 = 房间圆.r + r * 0.8;
+                                                落点列表[prevIndex] = {
+                                                    ...prev,
+                                                    点x: 房间圆.cx + (dx / dist) * 挤出距离,
+                                                    点y: 房间圆.cy + (dy / dist) * 挤出距离,
+                                                };
+                                            });
+                                        } else {
+                                            // 非主角重叠：沿圆心方向往圆缘推，推到圆外贴边也不遮住已画的点
+                                            const dx = current.点x - 房间圆.cx, dy = current.点y - 房间圆.cy;
+                                            const dist = Math.hypot(dx, dy) || 1;
+                                            const 推出距离 = 房间圆.r + r * 0.8;
+                                            落点列表[i] = {
+                                                ...current,
+                                                点x: 房间圆.cx + (dx / dist) * 推出距离,
+                                                点y: 房间圆.cy + (dy / dist) * 推出距离,
+                                            };
+                                        }
+                                    }
+                                }
+                                return 落点列表.map(({ marker, 名宽px, 点x, 点y }) => (
                                     <g key={`${item.node.ID}-${marker.name}`}>
-                                        <title>{marker.name}</title>
-                                        <circle cx={cx} cy={cy} r={r + 1.1 * px2world} style={{ fill: 'var(--mm-halo)' }} />
-                                        <circle cx={cx} cy={cy} r={r}
+                                        {/* 聚合点把被收拢的名单也写进 title：标记层 pointer-events:none，
+                                            名单只有从这里能被看到（悬停房间图时浏览器展示 tooltip） */}
+                                        <title>{marker.aggregate && marker.聚合名单?.length ? `${marker.name}：${marker.聚合名单.join('、')}` : marker.name}</title>
+                                        <circle cx={点x} cy={点y} r={r + 1.1 * px2world} style={{ fill: 'var(--mm-halo)' }} />
+                                        <circle cx={点x} cy={点y} r={r}
                                             style={{
                                                 fill: marker.aggregate ? 'var(--mm-marker-aggregate)' : (marker.player ? 'var(--mm-marker-player)' : 'var(--mm-marker-npc)'),
                                                 stroke: 'var(--mm-marker-stroke)',
                                             }}
                                             strokeWidth={1 * px2world} />
                                         {画名字 && !marker.aggregate && gapPx >= 名宽px * 1.05 && (
-                                            <text x={cx} y={cy + r + (3 + 名字px / 2) * px2world}
+                                            <text x={点x} y={点y + r + (3 + 名字px / 2) * px2world}
                                                 textAnchor="middle" dominantBaseline="middle"
                                                 style={{
                                                     fill: marker.player ? 'var(--mm-marker-name-player)' : 'var(--mm-marker-name-npc)',
@@ -702,8 +739,8 @@ const RegionMap: React.FC<Props> = ({
                                             </text>
                                         )}
                                     </g>
-                                );
-                            })}
+                                ));
+                            })()}
                         </g>
                     );
                 })}
@@ -744,8 +781,7 @@ const RegionMap: React.FC<Props> = ({
                                 {层级标签[layer]}
                             </span>
                         ))}
-                    {可见场所.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full" style={{ background: 'repeating-linear-gradient(135deg, var(--mm-fog), var(--mm-fog) 2px, var(--mm-fog-line) 3px)' }} />未探索房间</span>}
-                    {可见场所.some(item => item.passages?.length) && <span className="inline-flex items-center gap-1.5"><i className="w-4 border-t-2 border-dashed" style={{ borderColor: 'var(--mm-passage)' }} />已知通路</span>}
+                    {可见场所.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="w-4 border-t-2 border-dashed" style={{ borderColor: 'var(--mm-passage)' }} />已知通路</span>}
                     {可见人物.player && <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: 'var(--mm-marker-player)', boxShadow: '0 0 0 1px var(--mm-marker-stroke)' }} />玩家</span>}
                     {可见人物.npc && <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: 'var(--mm-marker-npc)', boxShadow: '0 0 0 1px var(--mm-marker-stroke)' }} />NPC</span>}
                 </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { 构建地点树, 补录环境所在房间, 细化环境所在房间 } from '../utils/locationTree';
-import { 构建地图人物标记 } from '../utils/mapNpcLocation';
+import { 构建地图人物标记, 收拢房间人物标记 } from '../utils/mapNpcLocation';
 import { 同步在场NPC当前位置 } from '../hooks/useGame/responseCommandProcessor';
 import { 合并世界基底到开场状态 } from '../hooks/useGame/storyState';
 import { 构建地图地点树文本 } from '../utils/mapPromptText';
@@ -125,5 +125,276 @@ describe('开局和旧档的房间定位', () => {
         const departed = { ...heroine, 是否在场: false, 当前位置: '顾家地牢', 位置路径: '顾家地牢' };
         const departedPeople = 构建地图人物标记([tree.根节点!], tree.当前节点!.ID, [departed], '杨培强');
         expect(departedPeople.get('inn')?.map((item) => item.name) || []).not.toContain('俞月荷');
+    });
+});
+
+describe('不在场的 NPC 不会因为正文里开了口就被画进主角房间（真实 AI 局复现）', () => {
+    // 2026-12-02 真实 AI 开局：主角在「杂役西厢」，周明、赵顺在东厢互相议论，
+    // 变量模型明确写了 是否在场=false、当前位置=东厢。旧逻辑只要 logs 里有某人的对白就判他在场。
+    const response = {
+        logs: [
+            { sender: '周明', content: '走快些吧，这鬼天气冷得邪乎。' },
+            { sender: '赵顺', content: '你小声点，没瞧见陈执事屋里的灯到现在还亮着么？' },
+            { sender: '周明', content: '走吧走吧，赶紧回东厢把门闩紧了睡觉。' }
+        ],
+        正文: '隔壁东厢传来周明与赵顺的低声议论。俞月荷坐在你对面，轻声道：夜深了。'
+    } as any;
+    const 周明 = { 姓名: '周明', 是否在场: false, 当前位置: '东厢', 当前地点: '东厢' };
+    const 赵顺 = { 姓名: '赵顺', 是否在场: false, 当前位置: '东厢', 当前地点: '东厢' };
+    const 俞月荷 = { 姓名: '俞月荷', 是否在场: true, 当前位置: '杂役西厢', 当前地点: '杂役西厢' };
+
+    it('AI 写明不在场、且记在别的房间的人，仅凭对白 sender 不被翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const synced = 同步当前视角在场状态(response, [周明, 赵顺, 俞月荷] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+        expect(synced[1].是否在场).toBe(false);
+        expect(synced[2].是否在场).toBe(true);
+    });
+
+    it('正文明确写他站在主角眼前时，仍以正文为准改成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = { ...response, 正文: '周明站在你面前，低声说道：师弟，执事在找你。' } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('人就记在主角房间时，开口说话仍推定为在场（不因为缺少正面确认句而被误拦）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const 杨青儿 = { 姓名: '杨青儿', 是否在场: false, 当前位置: '杂役西厢', 当前地点: '杂役西厢' };
+        const scene = {
+            logs: [{ sender: '杨青儿', content: '兄长，账册已经带来了。' }],
+            正文: '杨青儿把账册放在桌上。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [杨青儿] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('不知道主角在哪个房间时不拦，保持修复前的行为', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const synced = 同步当前视角在场状态(response, [{ ...周明 }] as any[], '杨培强');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('异地说话只凭「说道」不算现场证据：周明在东厢低声说道，仍不翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢低声说道：夜深了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('正文写明跟着主角走 + 对白：同行证据算现场，翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '师兄慢些，我跟上。' }],
+            正文: '周明跟着你向山门走去。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('「与李四一起用膳」不是跟主角同行：异地 NPC 仍不翻成在场（CodeRabbit round3）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 周明被记在东厢、是否在场=false；正文「与李四一起用膳」命中宽泛同行词「一起」，
+        // 但跟的是李四不是主角——没有主角指向的同行句不足以推翻异地保护。
+        const scene = {
+            logs: [{ sender: '周明', content: '（东厢方向的说话声）' }],
+            正文: '周明在东厢与李四一起用膳。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('「与你一起下山」指向主角：同行证据成立，翻成在场', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '走吧。' }],
+            正文: '周明与你一起下山。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山道');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('「跟着您」同样指向主角：同行证据成立（CodeRabbit round4）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '请小心。' }],
+            正文: '周明跟着您向山门走去，低声说道：请小心。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('「在东厢坐在桌边」是异地动作：现场动词不推翻异地记录（CodeRabbit round4）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 周明记在东厢、不在场；句子里的「坐在」描述的是东厢里的事，
+        // 没有任何主角指向——异地保护不被绕过。
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢坐在桌边，低声说道：夜深了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('对白里的人称不构成主角指向：自称「我」/ 口称「你」都仍按异地处理（CodeRabbit round4 复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「低声说道：我先睡了」的「我」是周明自称、对白喊「师兄你休息吧」的「你」是称呼主角，
+        // 都在冒号后的对白片段里——叙事部分没有任何主角指向，异地保护不被对白人称绕过。
+        for (const 正文 of [
+            '周明在东厢坐在桌边，低声说道：我先睡了。',
+            '周明在东厢坐在桌边，低声说道：师兄你早点歇着。',
+            '周明在东厢坐在桌边，低声说道：我有一事：夜深了。'
+        ]) {
+            const scene = {
+                logs: [{ sender: '周明', content: '夜深了。' }],
+                正文
+            } as any;
+            const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+            expect(synced[0].是否在场, 正文).toBe(false);
+        }
+    });
+
+    it('异地动作句不否决后续明确的现场证据：先在东厢、随后来到你面前 → 翻在场（CodeRabbit round5）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 第一句把人钉在东厢（异地动作），第二句明确写他来到主角面前——
+        // 后者的现场证据应覆盖异地记录；只有异地动作时才维持缺席。
+        const scene = {
+            logs: [{ sender: '周明', content: '来了。' }],
+            正文: '周明在东厢坐在桌边。随后周明来到你面前。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('整段只有异地动作（多句拼出）仍维持缺席（CodeRabbit round5 对照）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢坐在桌边。周明在东厢翻着账册。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('后续句无地名且无主角指向：仍维持缺席（CodeRabbit round6）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明仍坐在桌边翻账册」不含地名、也没有指向主角——现场词路径与同行路径一致，
+        // 都要求主角指向，不能凭「坐在」把异地记录的人翻成在场。
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢坐在桌边。周明仍坐在桌边翻账册。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('引号对白里的动作不是现场证据（CodeRabbit round6）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明隔墙说道「你站在门外等我」」——「站在」在引号对白里，是话术不是动作，
+        // 不解除异地保护；「随后周明来到你面前」这类叙事句仍能翻在场。
+        const scene = {
+            logs: [{ sender: '周明', content: '你站在门外等我。' }],
+            正文: '周明在东厢坐在桌边。周明隔墙说道「你站在门外等我」。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('NPC 明确走进主角房间：到达即现场证据，翻成在场（CodeRabbit round6 复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明走进杂役西厢」没有「你/我」指向词，但句子点名主角房间 + 走进（非说话现场词）
+        // ——到达主角房间本身就是现场证据，异地记录失效。
+        const scene = {
+            logs: [{ sender: '周明', content: '来了。' }],
+            正文: '周明走进杂役西厢。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('点名主角房间的缺席句不算到达（CodeRabbit round6 复查对照）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「周明离开杂役西厢」也点名了主角房间，但它是缺席句——不构成到达证据。
+        const scene = {
+            logs: [{ sender: '周明', content: '先走了。' }],
+            正文: '周明离开杂役西厢，往东厢去了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('主角房间名只在对白里出现时不算到达（CodeRabbit round6 二次复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「低声说道：杂役西厢今晚安静」——房间名在对白里，动作「坐在」在异地叙事里，
+        // 两者不能拼成到达证据；到达判定只在剔除对白后的叙述文本里查房间名与动作。
+        const scene = {
+            logs: [{ sender: '周明', content: '杂役西厢今晚安静。' }],
+            正文: '周明在东厢坐在桌边，低声说道：杂役西厢今晚安静。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '我就送到这了。' }],
+            正文: '周明短暂跟着你走了一段路，便停下了脚步。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
+    it('「站在你面前 … 说道」同时含位置词与说话词：位置词仍算现场证据', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '师弟，执事在找你。' }],
+            正文: '周明站在你面前，低声说道：师弟，执事在找你。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(true);
+    });
+});
+
+describe('房间里人物超出单行容量时的聚合标记', () => {
+    const 主角 = { name: '杨培强', player: true };
+    const 周明 = { name: '周明', player: false };
+    const 赵顺 = { name: '赵顺', player: false };
+    const 铁牛 = { name: '铁牛', player: false };
+
+    it('容量 1 且房内有主角：主角标记保留，另一个 NPC 收进 +1（旧实现主角点会消失）', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明], 1);
+        expect(结果.some(marker => marker.player)).toBe(true);
+        expect(结果.filter(marker => marker.aggregate).map(marker => marker.name)).toEqual(['+1']);
+        expect(结果).toHaveLength(2);
+    });
+
+    it('容量 1、房内没有主角：保留第一个 NPC，其余收进 +N', () => {
+        const 结果 = 收拢房间人物标记([周明, 赵顺], 1);
+        expect(结果.some(marker => marker.player)).toBe(false);
+        expect(结果[0]).toMatchObject({ name: '周明' });
+        expect(结果[1]).toMatchObject({ name: '+1', aggregate: true });
+    });
+
+    it('容量 2、主角 + 2 个 NPC：主角与一个 NPC 保留，另一个收进 +1', () => {
+        const 结果 = 收拢房间人物标记([周明, 主角, 赵顺], 2);
+        expect(结果[0]).toMatchObject({ name: '杨培强', player: true });
+        expect(结果.map(marker => marker.name)).toEqual(['杨培强', '周明', '+1']);
+    });
+
+    it('未超出容量时原样返回，不产生聚合标记', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明], 3);
+        expect(结果.map(marker => marker.name)).toEqual(['杨培强', '周明']);
+        expect(结果.some(marker => marker.aggregate)).toBe(false);
+    });
+
+    it('聚合标记携带被收拢人物的完整名单，供地图 title 展示', () => {
+        const 结果 = 收拢房间人物标记([主角, 周明, 赵顺, 铁牛], 2);
+        const 聚合 = 结果.find(marker => marker.aggregate);
+        expect(聚合?.聚合名单).toEqual(['赵顺', '铁牛']);
+        expect(聚合?.name).toBe('+2');
     });
 });

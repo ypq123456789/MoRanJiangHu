@@ -402,6 +402,32 @@ const 提取对白发送者集合 = (response: GameResponse, playerName?: string
 const 现场缺席事实正则 = /(不在(?:场|此处|现场|身边)|未在(?:场|此处|现场|身边)|离场|离开|退下|退走|散去|走远|远在|留守|待命|守在|守于|驻守|回到|返回|躲在|藏在|被押走|被带走|被拖走|逃走|逃离|不见踪影)/;
 const 现场确认事实正则 = /(在场|在此|现场|身侧|身旁|旁边|面前|眼前|跟前|近前|席间|堂中|厅中|屋内|房内|院中|站在|立在|坐在|跪在|伏在|靠在|走进|进入|赶来|来到|现身|出声|开口|说道|问道|答道|回应|看着|望向|盯着|拔刀|出手|跪下|行礼|沉默|皱眉|冷笑|微笑)/;
 const 同行确认事实正则 = /(同行|随行|随队|随我|随主角|跟随|跟着|一同|一起|同去|同往|同来|带着|领着|率领|听令|听命|出列|列队|编队|队伍|队友|同伴|伴随|护送|压阵|随身|并肩|并行)/;
+// 「一起」「一同」「同伴」这类宽泛同行词本身不指明跟谁走：「周明在东厢与李四一起用膳」
+// 也命中「一起」，但那是和 NPC 李四吃饭，不是跟着主角。要用它推翻「NPC 被记在别的房间」
+// 的保护，句中必须再出现主角指向（你/我/您/主角/随我/随主角/追随主角）。
+const 主角指向词正则 = /(你|我|您|主角|随我|随主角|追随主角)/;
+// NPC 对白里的人称不构成叙事层面的主角指向：「周明在东厢坐在桌边，低声说道：我先睡了」
+// 的对白「我」是周明自称，直接拿整句匹配主角指向词会让异地保护失效（CodeRabbit round4 复查）。
+// 判定主角指向前先剔除引号包裹的对白，以及说话冒号之后的整段内容（冒号在事实句里基本只引出对白/心声，
+// 剔除只会让指向判定更严格，不会误伤「周明站在你面前，低声说道：…」这类叙事部分已含指向词的句子）。
+const 对白引号正则 = /[「『“]([^」』”]*)[」』”]/g;
+const 剔除对白片段 = (sentence: string): string => {
+    let text = (sentence || '').replace(对白引号正则, ' ');
+    // 取第一个冒号（而不是最后一个）：「低声说道：我有一事：夜深了」这类多冒号对白，
+    // 从引出对白的冒号起整段都是对白内容，最后一个冒号会把对白里的「我」留在叙事文本里。
+    const colonIndex = text.indexOf('：') >= 0 ? text.indexOf('：') : text.indexOf(':');
+    if (colonIndex >= 0) text = text.slice(0, colonIndex);
+    return text;
+};
+// 「开口说话」只说明这个人出了声，不代表人在主角房间：隔壁议论、隔墙转述、回忆里的声音都会带说话动词
+// （真实 AI 局：「周明在东厢低声说道」——人明确记在东厢，主角在杂役西厢）。
+// 判断「他是否被钉在主角眼前」时要把这类纯说话动词剔除，只认位置 / 动作 / 视线类的现场词。
+const 纯说话动作正则 = /^(出声|开口|说道|问道|答道|回应)$/;
+const 现场词枚举正则 = new RegExp(现场确认事实正则.source, 'g');
+/** 这句话里除了「说话」之外，是否还有把人物钉在主角眼前的现场词（位置 / 动作 / 视线）。 */
+const 含非说话现场证据 = (sentence: string): boolean => (
+    [...sentence.matchAll(现场词枚举正则)].some((matched) => !纯说话动作正则.test(matched[0]))
+);
 // 入队（是否队友）只认"耐久同伴语义"。旧版把 带着/领着/跟着/跟随/护送/压阵/随身/并肩/并行
 // 等纯叙事移动动词也算入队确认，导致主线人物只要"跟着主角走/带着主角去/护送一程"
 // 就被自动拉进队伍（玩家反馈：只要是主线人物就会自动入队）。现收紧为：
@@ -473,10 +499,11 @@ export const 同步在场NPC当前位置 = (
     });
 };
 
-const 同步当前视角在场状态 = (
+export const 同步当前视角在场状态 = (
     response: GameResponse,
     socialList: any[],
-    playerName?: string
+    playerName?: string,
+    playerLocation?: string
 ): any[] => {
     if (!Array.isArray(socialList) || socialList.length <= 0) return socialList;
     const responseFactText = 提取响应事实文本(response);
@@ -486,6 +513,7 @@ const 同步当前视角在场状态 = (
         现场确认事实正则.test(sentence)
         && !现场缺席事实正则.test(sentence)
     )) || dialogueSenderKeys.size > 0;
+    const 主角房间 = typeof playerLocation === 'string' ? playerLocation.trim() : '';
     return socialList.map((npc: any) => {
         if (!npc || typeof npc !== 'object') return npc;
         if (NPC已死亡(npc)) return { ...npc, 是否在场: false };
@@ -494,8 +522,98 @@ const 同步当前视角在场状态 = (
             if (hasCurrentSceneAnchor && npc.是否在场 === true) return { ...npc, 是否在场: false };
             return npc;
         }
+        // 三个条件同时成立才拦：
+        //   ① 推断依据只有「对白 sender」（正文里没有任何一句把他钉在主角眼前）
+        //   ② AI 明确记了「是否在场=false」
+        //   ③ 这个人被记在与主角不同的房间
+        // 对白发送者只说明这个人开了口，不代表人在主角房间——隔壁议论、转述、回忆里的声音
+        // 都会带 sender。真实 AI 局实测：周明、赵顺位置「东厢」、是否在场=false，主角在
+        // 「杂役西厢」，两人只在正文里议论了几句，就被 sender 规则改成在场，地图上画到了主角房间外。
+        // 三个条件缺一不可：只凭「没有正面确认句」就拦，会把「人在主角跟前说话」的常态
+        // （杨青儿当面递账册）误判成不在场；正文明确写他站到主角面前时，以正文为准。
+        // 反方向（正文写明离场 → 改成不在场）仍然允许，用于兜住 AI 漏改的情况。
+        if (
+            nextPresent === true
+            && npc.是否在场 === false
+            && 对白之外无现场证据(npc, responseFactText, dialogueSenderKeys, 主角房间)
+            && NPC被记在别的房间(npc, 主角房间)
+        ) {
+            return npc;
+        }
         return npc.是否在场 === nextPresent ? npc : { ...npc, 是否在场: nextPresent };
     });
+};
+
+/** 这个人物在正文里除了「开口说话」之外，没有被任何句子钉在主角眼前。 */
+const 对白之外无现场证据 = (
+    npc: any,
+    responseFactText: string,
+    dialogueSenderKeys: Set<string>,
+    playerLocation: string = ''
+): boolean => {
+    const names = 读取NPC名称列表(npc);
+    const isSpeaker = names.some((name) => dialogueSenderKeys.has(归一化文本键(name)));
+    if (!isSpeaker) return false;
+    const related = 拆分事实句(responseFactText).filter((sentence) => names.some((name) => sentence.includes(name)));
+    // 正文写 NPC 进入主角所在房间（「周明走进杂役西厢」）本身就是现场证据（CodeRabbit round6 复查）：
+    // 到达主角房间不依赖「你/我」指向词，句子点名主角房间 + 有非说话现场词（走进/来到都在
+    // 现场确认事实正则里）即可。这句也不能是缺席句（「周明离开杂役西厢」）。异地动作判定
+    // 之前先查：人已经走到主角房间，异地记录自然失效。
+    const 主角房间名 = typeof playerLocation === 'string' ? playerLocation.trim() : '';
+    if (主角房间名 && related.some((sentence) => {
+        // 房间名与动作词都只在叙述文本里查（CodeRabbit round6 二次复查）：
+        // 「低声说道：杂役西厢今晚安静」的房间名在对白里，不能和异地叙事的「坐在」拼成到达证据。
+        const 叙述文本 = 剔除对白片段(sentence);
+        return 叙述文本.includes(主角房间名)
+            && 含非说话现场证据(叙述文本)
+            && !现场缺席事实正则.test(sentence);
+    })) return false;
+    // 正文句子把 NPC 明确钉在他被记录的地点（「周明在东厢坐在桌边…」）时，这句的「坐在」
+    // 只是在描述东厢里的事，不能作为把人钉到主角眼前的证据——异地动作句自身的现场词被排除
+    // （CodeRabbit round4）。但只排除这一句：后续句子若有明确现场证据
+    // （「随后周明来到你面前」），仍应覆盖异地记录把人翻成在场（CodeRabbit round5）；
+    // 整段只有异地动作时继续维持缺席。
+    const 记录地点 = [npc?.当前位置, npc?.当前地点]
+        .map((value: unknown) => (typeof value === 'string' ? value.trim() : ''))
+        .filter(Boolean) as string[];
+    const 是异地动作句 = (sentence: string): boolean => (
+        记录地点.length > 0
+        && 记录地点.some((place) => sentence.includes(place))
+        && 含非说话现场证据(sentence)
+        && !主角指向词正则.test(剔除对白片段(sentence))
+        && !现场缺席事实正则.test(sentence)
+    );
+    // 现场词路径与同行路径同样要求主角指向、同样先剔除对白（CodeRabbit round6）：
+    //   ① 后续句不重复地名时（「周明仍坐在桌边翻账册」）没有主角指向的现场词不足以翻在场；
+    //   ② 引号对白里的动作（「周明隔墙说道「你站在门外等我」」的「站在」）不是 NPC 的现场证据。
+    // 「随后周明来到你面前」（叙事含 你 + 来到）仍能覆盖异地记录。
+    const 异地动作句以外的现场词 = related.some((sentence) => (
+        !是异地动作句(sentence)
+        && 含非说话现场证据(剔除对白片段(sentence))
+        && !现场缺席事实正则.test(sentence)
+        && 主角指向词正则.test(剔除对白片段(sentence))
+    ));
+    if (!异地动作句以外的现场词) {
+        return !related.some((sentence) => (
+            同行确认事实正则.test(sentence)
+            && !是异地动作句(sentence)
+            && 主角指向词正则.test(剔除对白片段(sentence))
+            && !同行临时或否定事实正则.test(sentence)
+            && !同行离队事实正则.test(sentence)
+            && !敌对或阻拦事实正则.test(sentence)
+        ));
+    }
+    return false;
+};
+
+/** AI 把这个人物记在了一个明确存在、且不是主角所在房间的位置。 */
+const NPC被记在别的房间 = (npc: any, playerLocation: string): boolean => {
+    if (!playerLocation) return false;
+    const recorded = [npc?.当前位置, npc?.当前地点]
+        .map((value: unknown) => (typeof value === 'string' ? value.trim() : ''))
+        .filter(Boolean);
+    if (recorded.length <= 0) return false;
+    return recorded.every((place) => place !== playerLocation);
 };
 
 const 提取响应实名 = (response: GameResponse, playerName?: string): string[] => {
@@ -1953,7 +2071,7 @@ export const 执行响应命令处理 = (
             { 合并同名: false }
         );
         socialBuffer = deps.规范化社交列表(
-            同步当前视角在场状态(response, socialBuffer, charBuffer?.姓名),
+            同步当前视角在场状态(response, socialBuffer, charBuffer?.姓名, envBuffer?.具体地点),
             { 合并同名: false }
         );
         socialBuffer = deps.规范化社交列表(
@@ -2100,7 +2218,8 @@ export const 执行响应命令处理 = (
                             { heroinePlanEnabled }
                         )
                     ),
-                    charBuffer?.姓名
+                    charBuffer?.姓名,
+                    envBuffer?.具体地点
                 ),
                 charBuffer?.姓名
             ),

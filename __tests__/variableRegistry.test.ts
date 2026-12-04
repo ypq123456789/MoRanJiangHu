@@ -201,4 +201,57 @@ describe('variableRegistry', () => {
 
         expect(result.world.地图建筑).toEqual([]);
     });
+
+    it('女主规划为空时只写一个键，也从一个完整骨架起步而不是残缺对象（diag_20261202151442 根因）', () => {
+        const result = applyStateCommand(
+            baseState.角色 as any,
+            baseState.环境 as any,
+            baseState.社交 as any,
+            baseState.世界 as any,
+            baseState.战斗 as any,
+            baseState.剧情 as any,
+            baseState.剧情规划 as any,
+            undefined,
+            undefined,
+            undefined,
+            baseState.玩家门派 as any,
+            baseState.任务列表 as any,
+            baseState.约定列表 as any,
+            '女主剧情规划.女主镜头规划',
+            [{ 女主姓名: '顾霜晚', 镜头标题: '檐下初见' }],
+            'set'
+        );
+
+        // 四个顶层键必须齐全：下游导演后处理会对每个键直接 .filter，缺一个就会抛 reading 'filter'
+        expect(Object.keys(result.heroinePlan || {}).sort()).toEqual(['女主互动事件', '女主条目', '女主镜头规划', '阶段推进']);
+        expect(result.heroinePlan?.女主镜头规划).toEqual([{ 女主姓名: '顾霜晚', 镜头标题: '檐下初见' }]);
+        expect(result.heroinePlan?.阶段推进).toEqual([]);
+        expect(result.heroinePlan?.女主条目).toEqual([]);
+        expect(result.heroinePlan?.女主互动事件).toEqual([]);
+    });
+
+    it('固定结构根上的数组路径 push 照常追加（行为不变）', () => {
+        const result = applyStateCommand(
+            baseState.角色 as any,
+            baseState.环境 as any,
+            baseState.社交 as any,
+            baseState.世界 as any,
+            baseState.战斗 as any,
+            baseState.剧情 as any,
+            baseState.剧情规划 as any,
+            undefined,
+            undefined,
+            undefined,
+            baseState.玩家门派 as any,
+            baseState.任务列表 as any,
+            baseState.约定列表 as any,
+            '女主剧情规划.女主条目',
+            { 女主姓名: '顾霜晚', 类型: '红颜' },
+            'push'
+        );
+
+        // 数组路径 push：整条作为元素追加，骨架里的空数组照常接收
+        expect(result.heroinePlan?.女主条目).toEqual([{ 女主姓名: '顾霜晚', 类型: '红颜' }]);
+        expect(Object.keys(result.heroinePlan || {}).sort()).toEqual(['女主互动事件', '女主条目', '女主镜头规划', '阶段推进']);
+    });
 });
