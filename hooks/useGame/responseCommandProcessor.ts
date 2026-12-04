@@ -413,7 +413,9 @@ const 主角指向词正则 = /(你|我|您|主角|随我|随主角|追随主角
 const 对白引号正则 = /[「『“]([^」』”]*)[」』”]/g;
 const 剔除对白片段 = (sentence: string): string => {
     let text = (sentence || '').replace(对白引号正则, ' ');
-    const colonIndex = Math.max(text.lastIndexOf('：'), text.lastIndexOf(':'));
+    // 取第一个冒号（而不是最后一个）：「低声说道：我有一事：夜深了」这类多冒号对白，
+    // 从引出对白的冒号起整段都是对白内容，最后一个冒号会把对白里的「我」留在叙事文本里。
+    const colonIndex = text.indexOf('：') >= 0 ? text.indexOf('：') : text.indexOf(':');
     if (colonIndex >= 0) text = text.slice(0, colonIndex);
     return text;
 };
