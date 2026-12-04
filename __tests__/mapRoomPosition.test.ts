@@ -239,6 +239,23 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         expect(synced[0].是否在场).toBe(false);
     });
 
+    it('对白里的人称不构成主角指向：自称「我」/ 口称「你」都仍按异地处理（CodeRabbit round4 复查）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 「低声说道：我先睡了」的「我」是周明自称、对白喊「师兄你休息吧」的「你」是称呼主角，
+        // 都在冒号后的对白片段里——叙事部分没有任何主角指向，异地保护不被对白人称绕过。
+        for (const 正文 of [
+            '周明在东厢坐在桌边，低声说道：我先睡了。',
+            '周明在东厢坐在桌边，低声说道：师兄你早点歇着。'
+        ]) {
+            const scene = {
+                logs: [{ sender: '周明', content: '夜深了。' }],
+                正文
+            } as any;
+            const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+            expect(synced[0].是否在场, 正文).toBe(false);
+        }
+    });
+
     it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const scene = {

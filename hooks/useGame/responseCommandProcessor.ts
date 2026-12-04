@@ -406,6 +406,17 @@ const 同行确认事实正则 = /(同行|随行|随队|随我|随主角|跟随|
 // 也命中「一起」，但那是和 NPC 李四吃饭，不是跟着主角。要用它推翻「NPC 被记在别的房间」
 // 的保护，句中必须再出现主角指向（你/我/您/主角/随我/随主角/追随主角）。
 const 主角指向词正则 = /(你|我|您|主角|随我|随主角|追随主角)/;
+// NPC 对白里的人称不构成叙事层面的主角指向：「周明在东厢坐在桌边，低声说道：我先睡了」
+// 的对白「我」是周明自称，直接拿整句匹配主角指向词会让异地保护失效（CodeRabbit round4 复查）。
+// 判定主角指向前先剔除引号包裹的对白，以及说话冒号之后的整段内容（冒号在事实句里基本只引出对白/心声，
+// 剔除只会让指向判定更严格，不会误伤「周明站在你面前，低声说道：…」这类叙事部分已含指向词的句子）。
+const 对白引号正则 = /[「『“]([^」』”]*)[」』”]/g;
+const 剔除对白片段 = (sentence: string): string => {
+    let text = (sentence || '').replace(对白引号正则, ' ');
+    const colonIndex = Math.max(text.lastIndexOf('：'), text.lastIndexOf(':'));
+    if (colonIndex >= 0) text = text.slice(0, colonIndex);
+    return text;
+};
 // 「开口说话」只说明这个人出了声，不代表人在主角房间：隔壁议论、隔墙转述、回忆里的声音都会带说话动词
 // （真实 AI 局：「周明在东厢低声说道」——人明确记在东厢，主角在杂役西厢）。
 // 判断「他是否被钉在主角眼前」时要把这类纯说话动词剔除，只认位置 / 动作 / 视线类的现场词。
@@ -550,7 +561,7 @@ const 对白之外无现场证据 = (
     const 有异地动作句 = 记录地点.length > 0 && related.some((sentence) => (
         记录地点.some((place) => sentence.includes(place))
         && 含非说话现场证据(sentence)
-        && !主角指向词正则.test(sentence)
+        && !主角指向词正则.test(剔除对白片段(sentence))
         && !现场缺席事实正则.test(sentence)
     ));
     if (有异地动作句) return true;
@@ -565,7 +576,7 @@ const 对白之外无现场证据 = (
     // 宽泛的「一起」没说跟谁一起；没有主角指向的同行句不足以推翻「他被记在别的房间」。
     const 有同行证据 = related.some((sentence) => (
         同行确认事实正则.test(sentence)
-        && 主角指向词正则.test(sentence)
+        && 主角指向词正则.test(剔除对白片段(sentence))
         && !同行临时或否定事实正则.test(sentence)
         && !同行离队事实正则.test(sentence)
         && !敌对或阻拦事实正则.test(sentence)
