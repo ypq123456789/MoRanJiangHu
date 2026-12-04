@@ -61,13 +61,27 @@ for (let i = 0; i < 6; i += 1) {
 await clickVisible(page, ['开启世界推演']);
 await page.waitForTimeout(700);
 await clickVisible(page, ['开始生成', '继续创建']);
-log('已提交生成，等待真实 AI（6.5 分钟）...');
-await page.waitForTimeout(400000);
-const state = await page.evaluate(() => {
-    const t = document.body.innerText || '';
-    return { generating: /正在生成数据|【生成中】|等待正文输出|已等待\s*\d/.test(t), len: t.length };
+log('已提交生成，只等存档落盘（最长 20 分钟，不依赖页面文本）...');
+const started = Date.now();
+const countSaves = () => page.evaluate(async () => {
+    const req = indexedDB.open('WuxiaGameDB');
+    const db = await new Promise((res, rej) => { req.onerror = () => rej(req.error); req.onsuccess = () => res(req.result); });
+    const saves = await new Promise((res, rej) => {
+        const tx = db.transaction(['saves'], 'readonly');
+        const r = tx.objectStore('saves').getAll();
+        r.onsuccess = () => res(r.result || []);
+        r.onerror = () => rej(r.error);
+    });
+    db.close();
+    return saves.length;
 });
-log('生成结束', { ...state, aiRequests: aiReqs.length });
+let saves = 0;
+for (let i = 0; i < 240; i += 1) {
+    saves = await countSaves().catch(() => 0);
+    if (saves > 0) { await page.waitForTimeout(8000); break; }
+    await page.waitForTimeout(5000);
+}
+log('落盘结果', { aiRequests: aiReqs.length, 存档数: saves, 耗时秒: Math.round((Date.now() - started) / 1000) });
 await page.screenshot({ path: `${OUT}/20-main.png` });
 
 // 读存档
@@ -105,7 +119,9 @@ const 成员 = Array.isArray(门派?.重要成员) ? 门派.重要成员 : [];
 const 社交 = data.raw.社交 || [];
 const 功法 = data.raw.功法 || [];
 const 势力 = Array.isArray(data.raw.世界势力) ? data.raw.世界势力 : [];
-const 关系边数 = 势力.reduce((n, f) => n + (Array.isArray(f?.关系网) ? f.关系网.length : 0), 0);
+// 关系网是 Record<势力ID, 关系标签>，不是数组（用 Array.isArray 会恒为 0）。
+const 关系边数 = 势力.reduce((n, f) => n + Object.keys(f?.关系网 || {}).length, 0);
+const 孤立势力 = 势力.filter((f) => Object.keys(f?.关系网 || {}).length === 0).map((f) => f?.名称);
 
 console.log('=== 断言结果 ===');
 console.log(JSON.stringify({
@@ -125,7 +141,8 @@ console.log(JSON.stringify({
     社交人数: 社交.length,
     社交含组织名: 社交.filter((n) => /金行|商会|镖局|剑宗|剑阁|帮|派|阁$|司$|府$|马帮/.test(String(n?.姓名 || ''))).map((n) => n.姓名),
     势力数: 势力.length,
-    关系边数
+    关系边数,
+    孤立势力
 }, null, 1));
 
 await browser.close();
