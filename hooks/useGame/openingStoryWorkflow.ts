@@ -2748,7 +2748,12 @@ export const 执行开场剧情生成工作流 = async (
                             ? '动态世界初始化完成。'
                             : '动态世界初始化未产生更新。'
                     ),
-                    rawText: worldResult.rawText,
+                    // 玩家反馈：动态世界只有 9 秒且没有「查看原始回复」，分不清是真跑了还是被跳过。
+                    // AI 返回的 rawText 可能为空，此时用实际产出（世界大事 + 命令）兜底，保证能看到证据。
+                    rawText: worldResult.rawText || [
+                        ...openingWorldInitUpdates.map((item) => `· ${item}`),
+                        ...worldInitCommands.map((cmd) => JSON.stringify(cmd))
+                    ].join('\n'),
                     commandTexts: 构建带索引命令文本(worldInitCommands)
                 });
                 if (worldInitCommands.length > 0) {
@@ -3075,7 +3080,11 @@ const 开局规划请求参数 = {
                     text: planningResult.shouldUpdate && planningCommands.length > 0
                         ? '剧情规划初始化完成。'
                         : '剧情规划初始化未产生更新。',
-                    rawText: typeof planningResult?.rawText === 'string' ? planningResult.rawText : '',
+                    // 玩家反馈：规划分析只有 9 秒且没有「查看原始回复」，分不清是否被跳过。
+                    // AI 原文为空时用实际命令兜底，保证队列里能看到本阶段到底产出了什么。
+                    rawText: (typeof planningResult?.rawText === 'string' && planningResult.rawText.trim())
+                        ? planningResult.rawText
+                        : 构建带索引命令文本(planningCommands).join('\n'),
                     commandTexts: 构建带索引命令文本(planningCommands)
                 });
                 if (planningResult.shouldUpdate && planningCommands.length > 0) {
@@ -3116,7 +3125,12 @@ const 开局规划请求参数 = {
                             ? '动态世界初始化完成。'
                             : '动态世界初始化未产生更新。'
                     ),
-                    rawText: worldResult.rawText,
+                    // 玩家反馈：动态世界只有 9 秒且没有「查看原始回复」，分不清是真跑了还是被跳过。
+                    // AI 返回的 rawText 可能为空，此时用实际产出（世界大事 + 命令）兜底，保证能看到证据。
+                    rawText: worldResult.rawText || [
+                        ...openingWorldInitUpdates.map((item) => `· ${item}`),
+                        ...worldInitCommands.map((cmd) => JSON.stringify(cmd))
+                    ].join('\n'),
                     commandTexts: 构建带索引命令文本(worldInitCommands)
                 });
                 if (worldInitCommands.length > 0) {
