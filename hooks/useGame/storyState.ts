@@ -18,7 +18,7 @@ import type {
 import { 补齐世界地图空间字段 } from '../../utils/mapSpatial';
 import { 清洗身份混合分隔 } from '../../utils/identityText';
 import { 是否无门派标识, 职位等级排序 } from '../../models/sect';
-import { 生成开局门派名称 } from '../../utils/openingSectName';
+import { 生成开局门派名称, 是合法组织专名, 派生合法组织专名 } from '../../utils/openingSectName';
 export { 是否无门派标识 } from '../../models/sect';
 import { 读取主角声望 } from '../../models/world';
 import type { 任务结构, 任务状态 } from '../../models/task';
@@ -1770,7 +1770,12 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const sourceName = 取首个已定义值(source, ['名称', 'name', 'Name', '组织名称', '门派名称']);
     const sourcePlayerRank = 取首个已定义值(source, ['玩家职位', '门派职位', '职位', '身份', 'rank']);
     const id = 取文本(sourceId, base.ID);
-    const name = 取文本(sourceName, base.名称);
+    const 原始名称 = 取文本(sourceName, base.名称);
+    // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名，
+    // 避免把读不通的名字展示到门派面板与所有正文引用里。
+    const name = (是否无门派标识(原始名称) || 是合法组织专名(原始名称))
+        ? 原始名称
+        : 派生合法组织专名(原始名称);
     const playerRankSource = 取文本(sourcePlayerRank, base.玩家职位);
     const idInactive = sourceId !== undefined && 是否无门派标识(id);
     const nameInactive = sourceName !== undefined && 是否无门派标识(name);
