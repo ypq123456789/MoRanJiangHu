@@ -217,6 +217,28 @@ describe('不在场的 NPC 不会因为正文里开了口就被画进主角房�
         expect(synced[0].是否在场).toBe(true);
     });
 
+    it('「跟着您」同样指向主角：同行证据成立（CodeRabbit round4）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        const scene = {
+            logs: [{ sender: '周明', content: '请小心。' }],
+            正文: '周明跟着您向山门走去，低声说道：请小心。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '山门');
+        expect(synced[0].是否在场).toBe(true);
+    });
+
+    it('「在东厢坐在桌边」是异地动作：现场动词不推翻异地记录（CodeRabbit round4）', async () => {
+        const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
+        // 周明记在东厢、不在场；句子里的「坐在」描述的是东厢里的事，
+        // 没有任何主角指向——异地保护不被绕过。
+        const scene = {
+            logs: [{ sender: '周明', content: '夜深了。' }],
+            正文: '周明在东厢坐在桌边，低声说道：夜深了。'
+        } as any;
+        const synced = 同步当前视角在场状态(scene, [{ ...周明 }] as any[], '杨培强', '杂役西厢');
+        expect(synced[0].是否在场).toBe(false);
+    });
+
     it('「短暂跟着」这类被否定的同行句不算现场证据', async () => {
         const { 同步当前视角在场状态 } = await import('../hooks/useGame/responseCommandProcessor');
         const scene = {
