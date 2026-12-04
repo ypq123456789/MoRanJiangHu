@@ -18,7 +18,7 @@ import type {
 import { 补齐世界地图空间字段 } from '../../utils/mapSpatial';
 import { 清洗身份混合分隔 } from '../../utils/identityText';
 import { 是否无门派标识, 职位等级排序 } from '../../models/sect';
-import { 生成开局门派名称 } from '../../utils/openingSectName';
+import { 生成开局门派名称, 是合法组织专名, 派生合法组织专名 } from '../../utils/openingSectName';
 export { 是否无门派标识 } from '../../models/sect';
 import { 读取主角声望 } from '../../models/world';
 import type { 任务结构, 任务状态 } from '../../models/task';
@@ -1578,7 +1578,12 @@ const 创建开局门派种子数据 = (
     openingConfig?: OpeningConfig
 ) => {
     const sectName = 生成开局门派名称(charData, openingConfig);
-    const seed = 生成稳定哈希(`${sectName}|${取文本(charData?.姓名)}|${取文本((charData as any)?.出身背景?.名称)}`);
+    // 开局随机种子要混进来：旧版只按「门派名|姓名|出身」算 seed，同一角色档每局宗旨、
+    // 人数、资金、戒律全部固定（玩家反馈「宗旨一直没变过」）。
+    const 开局随机种子 = typeof openingConfig?.开局随机种子 === 'number' && Number.isFinite(openingConfig.开局随机种子)
+        ? Math.trunc(openingConfig.开局随机种子)
+        : '';
+    const seed = 生成稳定哈希(`${sectName}|${取文本(charData?.姓名)}|${取文本((charData as any)?.出身背景?.名称)}|${开局随机种子}`);
     const isXianxia = 是仙侠宗门题材(openingConfig);
     const isApocalypse = 是末日题材(openingConfig);
     const isInfinite = 是无限流题材(openingConfig);
@@ -1595,7 +1600,9 @@ const 创建开局门派种子数据 = (
         : isModern
             ? ['守约履责，信息透明，互相兜底', '按合同做事，按人情留余地', '问题不过夜，资源要留痕', '把事情办成，也把人照顾到']
             : isXianxia
-                ? ['守正炼心，护持一方灵脉', '以剑问道，以戒束身', '扶危济困，斩妖护民', '内修清明，外守山河']
+                ? ['守正炼心，护持一方灵脉', '以剑问道，以戒束身', '扶危济困，斩妖护民', '内修清明，外守山河',
+                    '不争一时长短，只求道统不绝', '以丹火济世，以符箓镇邪', '藏锋守拙，厚积薄发',
+                    '广开山门，有教无类', '以阵法守山，以剑心问道', '宁可慢修，不可妄进']
                 : isFantasy
                     ? ['守护委托契约，尊重公会誓约', '不欺弱旅，不私吞战利品', '调查优先，撤离有序', '同伴互保，风险明示']
                     : ['扶危济困，守信重义', '以武立身，以义束众', '护商路，平乡难，重同门', '练武不欺弱，行事有担当'];
@@ -1763,7 +1770,14 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const sourceName = 取首个已定义值(source, ['名称', 'name', 'Name', '组织名称', '门派名称']);
     const sourcePlayerRank = 取首个已定义值(source, ['玩家职位', '门派职位', '职位', '身份', 'rank']);
     const id = 取文本(sourceId, base.ID);
-    const name = 取文本(sourceName, base.名称);
+    const 原始名称 = 取文本(sourceName, base.名称);
+    // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名。
+    // 只对武侠/仙侠的宗门门派校验——无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，
+    // 套用武侠后缀反而会把合法名字洗成「玄衡堂」（CI 已用第七轮回小队用例卡住这条）。
+    const 是武侠类组织 = organizationKind === '宗门' || organizationKind === '门派';
+    const name = (!是武侠类组织 || 是否无门派标识(原始名称) || 是合法组织专名(原始名称))
+        ? 原始名称
+        : 派生合法组织专名(原始名称);
     const playerRankSource = 取文本(sourcePlayerRank, base.玩家职位);
     const idInactive = sourceId !== undefined && 是否无门派标识(id);
     const nameInactive = sourceName !== undefined && 是否无门派标识(name);

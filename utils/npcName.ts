@@ -86,9 +86,49 @@ export const 是代称式NPC称呼 = (value: unknown): boolean => {
 };
 
 
+/**
+ * 势力 / 门派 / 商号 / 家族等「组织名」的线索后缀。
+ *
+ * 玩家反馈（v2.0.13 真实局）：「四海金行」明明是势力，却被解析成人物进了道友录。
+ * 旧逻辑只按「2-4 字中文 + 无噪声」放行，组织名完全能通过。
+ *
+ * 判定采用后缀分级，真名的误伤面控制到最小：
+ *   - 双字组织后缀（3 字起拦）：金行 / 镖局 / 商会 / 皇室 / 世家 / 宗门 …… 真名几乎不会这样结尾；
+ *   - 三字强后缀（3 字也拦）：派 / 宗 / 教 / 阁 / 殿 / 寺 / 观 / 庵 / 庙 / 祠 / 陵 / 堡 / 寨 / 宫 / 帮 / 盟 / 门；
+ *   - 单字弱后缀（4 字起拦）：行 / 号 / 堂 / 楼 / 会 / 族 / 氏 / 府 / 院 …… 「苏景行」「苏慕堂」这类
+ *     3 字真名不会被误判，而「四海金行」「白沙俞氏」「中衍皇室」都能拦下。
+ *
+ * 误判代价不对称：漏一个组织 = 道友录多一条假 NPC（本次问题）；
+ * 误拦一个 3 字真名 = 该占位不补录（正式档案、有对白 / 主要角色 / 队友标记的条目都不受影响）。
+ */
+const 组织名双字后缀正则 = /(?:金行|银号|商行|商号|钱庄|镖局|镖号|商会|药铺|当铺|酒楼|茶楼|客栈|书院|学宫|世家|皇室|王庭|仙门|宗门|门派|帮派|家族|武馆|马队|船帮|水寨|分舵|总舵|堂口|山庄|钱铺)$/u;
+// 强组织后缀：任何前字都按组织处理（云剑宗 / 玄阴阁 / 青竹帮 / 唐门）
+const 组织名三字后缀正则 = /(?:派|宗|教|阁|殿|寺|观|庵|庙|祠|陵|堡|寨|宫|帮|盟|门)$/u;
+// 弱组织后缀：楼/堂/会既可能是组织（听雨楼 / 聚贤堂 / 同福会）也可能是人名（苏慕堂）。
+// 只有首字是常见组织意象字时才判组织，避免把三字姓名整条删掉（CodeRabbit major）。
+const 弱组织后缀正则 = /(?:楼|堂|会)$/u;
+const 组织意象首字 = new Set('听望醉聚清风雅云月天青翠锦玉宝万德福兴隆盛泰和春明远长乐吉庆祥瑞山海江湖烟雨松竹梅兰'.split(''));
+// 复姓：四字名（欧阳明轩 / 上官婉儿）是人物，不能因弱后缀或末字判组织（CodeRabbit major）。
+const 常见复姓 = ['欧阳', '司马', '上官', '诸葛', '东方', '南宫', '西门', '独孤', '慕容', '皇甫', '尉迟', '长孙', '宇文', '夏侯', '公孙', '令狐', '端木', '轩辕', '司徒', '申屠'];
+const 组织名单字后缀正则 = /(?:行|号|族|氏|府|院|园|斋|轩|局|司|社|团|营|署|衙|栈|驿|塔|岭|洞|窟|城|镇|村|庄|谷|岛|山)$/u;
+
+export const 是否疑似组织名称 = (value: unknown): boolean => {
+    if (typeof value !== 'string') return false;
+    const name = value.trim().replace(/\s+/gu, '');
+    const 长度 = Array.from(name).length;
+    if (长度 < 3 || 长度 > 16) return false;
+    if (/^(?:他们|她们|我们|你们|众人|对方|此人|那人)/u.test(name)) return false;
+    // 「慕容氏守卫」「四海金行掌柜」这类是「组织/家族 + 身份词」的人物称谓，不是组织本体。
+    if (NPC代称身份词列表.some((token) => name.endsWith(token))) return false;
+    if (组织名双字后缀正则.test(name)) return true;
+    if (组织名三字后缀正则.test(name)) return true;
+    if (弱组织后缀正则.test(name) && 组织意象首字.has(Array.from(name)[0])) return true;
+    if (长度 === 4 && 常见复姓.some((姓) => name.startsWith(姓))) return false;
+    return 长度 >= 4 && 组织名单字后缀正则.test(name);
+};
+
 // 外文名需要字母边界，避免 Alex 命中 Alexander；中文保留正文连续书写的匹配方式。
-export const textMentionsNpcName = (text: string, name: string): boolean => {
-    const key = normalizeNpcNameKey(name);
+export const textMentionsNpcName = (text: string, name: string): boolean => {    const key = normalizeNpcNameKey(name);
     if (!key) return false;
     const source = normalizeNpcNameKey(text);
     if (!isMultilingualNpcName(name)) return source.includes(key);
