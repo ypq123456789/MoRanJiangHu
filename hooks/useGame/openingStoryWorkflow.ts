@@ -316,7 +316,7 @@ type 开场剧情生成依赖 = {
     规范化女主剧情规划状态: (raw?: any) => 女主剧情规划结构;
     规范化同人剧情规划状态: (raw?: any) => 同人剧情规划结构 | undefined;
     规范化同人女主剧情规划状态: (raw?: any) => 同人女主剧情规划结构 | undefined;
-    规范化角色物品容器映射: (raw?: any, options?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; 补建缺失装备引用?: boolean }) => 角色数据结构;
+    规范化角色物品容器映射: (raw?: any, options?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; 补建缺失装备引用?: boolean; 补齐开局基础衣着?: boolean }) => 角色数据结构;
     规范化社交列表: (raw?: any[], options?: { 合并同名?: boolean }) => any[];
     规范化世界状态: (raw?: any) => 世界数据结构;
     规范化战斗状态: (raw?: any) => 战斗状态结构;
@@ -933,7 +933,9 @@ export const 执行开场剧情生成工作流 = async (
                 {
                     启用饱腹口渴系统: openingGameConfig.启用饱腹口渴系统,
                     题材模式: options?.开局配置?.题材模式,
-                    补建缺失装备引用: true
+                    补建缺失装备引用: true,
+                    // 开局角色默认有上装 / 下装 / 鞋（凡品）；AI 明确给了衣物时不覆盖。
+                    补齐开局基础衣着: true
                 }
             );
             const v2State: StoryV2EngineState = {

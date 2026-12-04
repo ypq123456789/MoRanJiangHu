@@ -1578,7 +1578,12 @@ const 创建开局门派种子数据 = (
     openingConfig?: OpeningConfig
 ) => {
     const sectName = 生成开局门派名称(charData, openingConfig);
-    const seed = 生成稳定哈希(`${sectName}|${取文本(charData?.姓名)}|${取文本((charData as any)?.出身背景?.名称)}`);
+    // 开局随机种子要混进来：旧版只按「门派名|姓名|出身」算 seed，同一角色档每局宗旨、
+    // 人数、资金、戒律全部固定（玩家反馈「宗旨一直没变过」）。
+    const 开局随机种子 = typeof openingConfig?.开局随机种子 === 'number' && Number.isFinite(openingConfig.开局随机种子)
+        ? Math.trunc(openingConfig.开局随机种子)
+        : '';
+    const seed = 生成稳定哈希(`${sectName}|${取文本(charData?.姓名)}|${取文本((charData as any)?.出身背景?.名称)}|${开局随机种子}`);
     const isXianxia = 是仙侠宗门题材(openingConfig);
     const isApocalypse = 是末日题材(openingConfig);
     const isInfinite = 是无限流题材(openingConfig);
@@ -1595,7 +1600,9 @@ const 创建开局门派种子数据 = (
         : isModern
             ? ['守约履责，信息透明，互相兜底', '按合同做事，按人情留余地', '问题不过夜，资源要留痕', '把事情办成，也把人照顾到']
             : isXianxia
-                ? ['守正炼心，护持一方灵脉', '以剑问道，以戒束身', '扶危济困，斩妖护民', '内修清明，外守山河']
+                ? ['守正炼心，护持一方灵脉', '以剑问道，以戒束身', '扶危济困，斩妖护民', '内修清明，外守山河',
+                    '不争一时长短，只求道统不绝', '以丹火济世，以符箓镇邪', '藏锋守拙，厚积薄发',
+                    '广开山门，有教无类', '以阵法守山，以剑心问道', '宁可慢修，不可妄进']
                 : isFantasy
                     ? ['守护委托契约，尊重公会誓约', '不欺弱旅，不私吞战利品', '调查优先，撤离有序', '同伴互保，风险明示']
                     : ['扶危济困，守信重义', '以武立身，以义束众', '护商路，平乡难，重同门', '练武不欺弱，行事有担当'];
