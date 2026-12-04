@@ -28,4 +28,18 @@ describe('正文物品引用渲染：书名号隐藏（玩家反馈）', () => {
         const { container } = render(<div>{渲染含档案引用文本('夜色笼罩着杂役西厢。', 物品 as any)}</div>);
         expect(container.textContent).toBe('夜色笼罩着杂役西厢。');
     });
+
+    it('未收录的物品引用（尖括号）也去掉括号，只保留名字', () => {
+        // 真实局截图：正文「一块巴掌大小的<焦尾铁牌>」——物品不在背包时旧逻辑原样输出尖括号。
+        const { container } = render(<div>{渲染含档案引用文本('布面上静静躺着一块巴掌大小的<焦尾铁牌>，边缘残留着烟熏火烧的黑灰。', [])}</div>);
+        const text = container.textContent || '';
+        expect(text).toContain('焦尾铁牌');
+        expect(text).not.toContain('<');
+        expect(text).not.toContain('>');
+    });
+
+    it('英文协议标签（<thinking>）保持原样，不被当成物品名', () => {
+        const { container } = render(<div>{渲染含档案引用文本('前文<thinking>后续', [])}</div>);
+        expect(container.textContent).toContain('<thinking>');
+    });
 });
