@@ -422,6 +422,33 @@ describe('开局物品与装备引用', () => {
         expect(role.最大负重).toBe(200);
     });
 
+    it('真实容器删掉容器属性后多轮同步，扩容词条不丢、容量不缩水（CodeRabbit round4 如意囊）', () => {
+        const 建角色 = () => ({
+            姓名: '杨培强',
+            最大负重: 100,
+            物品列表: [{
+                ID: 'C1',
+                名称: '如意囊',
+                类型: '储物',
+                描述: '一只小巧的储物袋，可容纳 80 斤之物。',
+                容器属性: { 容器类型: '储物袋', 最大容量: 80 },
+                堆叠数量: 1
+            }]
+        } as any);
+        // 第一次同步生成扩容词条并删掉 容器属性；第二次同步时名称「如意囊」不在容器词表、
+        // 容器字段已删——若只靠本体判定清理，80 斤词条会被误删、最大负重从 180 缩回 100。
+        const 第一次 = 同步角色储物负重上限(建角色());
+        expect(第一次.最大负重).toBe(180);
+        expect(第一次.物品列表[0].容器属性).toBeUndefined();
+        const 第二次 = 同步角色储物负重上限(JSON.parse(JSON.stringify(第一次)));
+        expect(第二次.物品列表[0].词条列表).toHaveLength(1);
+        expect(第二次.储物负重加成.总计).toBe(80);
+        expect(第二次.最大负重).toBe(180);
+        // 第三轮继续稳定
+        const 第三次 = 同步角色储物负重上限(JSON.parse(JSON.stringify(第二次)));
+        expect(第三次.最大负重).toBe(180);
+    });
+
     it('没有容量字段的普通背包 / 包裹 / 腰袋：归储物类并能挂腰部，但不会被虚构负重加成', () => {
         for (const 名称 of ['背包', '包裹', '腰袋']) {
             const role = 规范化角色物品容器映射({
@@ -478,6 +505,28 @@ describe('开局物品与装备引用', () => {
         expect(role.物品列表.map((item: any) => item.类型)).toEqual(['法器', '法宝', '消耗品']);
         // 护身玉符名字里有「符」，但类型是法宝，不应被当成防具/消耗品穿戴或服用
         expect(Object.values(role.装备).every((ref: any) => ref === '无')).toBe(true);
+    });
+
+    it('泛称「装备」按名称推断子类：铁剑归武器而不是防具（CodeRabbit round4）', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            物品列表: [
+                { ID: 'W1', 名称: '铁剑', 类型: '装备', 描述: '一柄制式铁剑。', 堆叠数量: 1 },
+                { ID: 'A1', 名称: '皮质护甲', 类型: '装备', 描述: '硝好的皮甲。', 堆叠数量: 1 },
+                { ID: 'M1', 名称: '乌石', 类型: '装备', 描述: '一块看不出用途的石头。', 堆叠数量: 1 }
+            ]
+        } as any);
+        const sword = role.物品列表.find((item: any) => item.ID === 'W1');
+        const armor = role.物品列表.find((item: any) => item.ID === 'A1');
+        const stone = role.物品列表.find((item: any) => item.ID === 'M1');
+        // 武器不能因为类型写成「装备」就被归成防具、自动穿上胸部
+        expect(sword.类型).toBe('武器');
+        expect(role.装备.主武器).toBe('W1');
+        expect(role.装备.胸部).not.toBe('W1');
+        expect(armor.类型).toBe('防具');
+        // 名称推不出子类：保持未归类（空串），不会写成防具被自动穿上（CodeRabbit round4 ③）
+        expect(stone.类型).toBe('');
+        expect(Object.values(role.装备).every((ref: any) => ref !== 'M1')).toBe(true);
     });
 
 
