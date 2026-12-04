@@ -71,6 +71,49 @@ const 建档组织名排除词 = new Set([
  */
 const 组织名占位前缀 = /^(?:缺少|缺|没有|没|并无|无|未有|未加入|暂无|暂缺|未知|不详|不明|未定|待定|某个|某一|某|失去|失却|尚无|尚缺|尚未加入)/u;
 
+/**
+ * 组织专名合法性：中文门派 / 帮会 / 商号 / 家族名应该是 2-6 字的专名。
+ *
+ * 玩家实机反馈（v2.0.13）：AI 把宗旨句子截断当门派名，生成了「学与旧交会」这种完全读不通的
+ * 名字。判据不靠语义理解，只拦结构性错误：
+ *   - 含连接/虚词（与、及、或、而、但、却、并、的、了、着、过、是、为、被、把、让、给、比、才、再、又、之、其）
+ *   - 含句读、数字、代词
+ *   - 长度不在 2-6 字、含非汉字
+ * 注意「和」「同」「向」「对」「从」可能是专名用字（和顺镖局、同福客栈），不进黑名单。
+ */
+// 注意：数字/量词字（一、万、千、百、两、全）在专名里很常见（太一剑派、万宝商会、千秋阁），
+// 不能当非法用字，否则会把合法门派名判死。只拦真正的语法虚词与句读、代词。
+const 专名非法用字 = /[与及或而但却并的着了过是为被把让给比才再又之其个第，。！？；：、,.!?;:0-9你我他她它们]/u;
+
+export const 是合法组织专名 = (value: unknown): boolean => {
+    const name = 取文本(value).replace(/\s+/g, '');
+    if (!name) return false;
+    const 长度 = Array.from(name).length;
+    if (长度 < 2 || 长度 > 6) return false;
+    if (!/^[\u4e00-\u9fa5]+$/u.test(name)) return false;
+    if (组织名占位前缀.test(name)) return false;
+    if (专名非法用字.test(name)) return false;
+    // 中段出现介词/动词开头（「以武林」「从江湖」）说明是句子片段，不是专名
+    if (/^[以从由在于当因被把将向着朝给对随经]/u.test(name)) return false;
+    return true;
+};
+
+const 回退专名前缀 = ['青崖', '玄衡', '云岫', '烬霞', '澄霄', '归藏', '天炉', '寒照', '折柳', '听潮', '照影', '归雁', '松风', '问剑'];
+const 回退专名后缀 = ['宗', '门', '派', '阁', '楼', '堂', '山庄', '镖局'];
+
+/**
+ * 给不合法的 AI 名称派生一个稳定的回退专名：同一输入永远得到同一个名字，
+ * 避免每次规范化都把门派名洗成另一个随机名。
+ */
+export const 派生合法组织专名 = (value: unknown): string => {
+    const seedText = 取文本(value) || '无名';
+    let hash = 0;
+    for (let i = 0; i < seedText.length; i += 1) hash = (Math.imul(hash, 31) + seedText.charCodeAt(i)) | 0;
+    const 正 = (hash >>> 0) % 回退专名前缀.length;
+    const 余 = Math.floor((hash >>> 0) / 回退专名前缀.length) % 回退专名后缀.length;
+    return `${回退专名前缀[正]}${回退专名后缀[余]}`;
+};
+
 export const 是占位组织名称 = (value: unknown): boolean => {
     const 名称 = 取文本(value).replace(/\s+/g, '');
     if (!名称) return true;
