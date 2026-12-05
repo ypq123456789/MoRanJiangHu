@@ -1,4 +1,5 @@
-import { 细化环境所在房间 } from '../../utils/locationTree';
+import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
+import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
 import { 同步在场NPC当前位置 } from './responseCommandProcessor';
 import * as dbService from '../../services/dbService';
 import { 后台同步存档到云端 } from '../../services/cloudPlayService';
@@ -986,8 +987,10 @@ export const 执行读取存档 = async (
     if (layers.length > 0 && !layers.some((l: any) => l?.层级 === '寰宇')) {
         (rawWorld as any).地图层级 = [];
     }
-    const normalizedWorld = deps.规范化世界状态(rawWorld);
+    let normalizedWorld = deps.规范化世界状态(rawWorld);
     ['地图', '建筑', '地图建筑', '地图道路', '地图人物'].forEach(k => { if (k in (normalizedWorld as any)) (normalizedWorld as any)[k] = []; });
+    normalizedWorld = 补录环境所在房间(normalizedWorld, normalizedEnv);
+    normalizedWorld = 同步地图节点人物列表(normalizedWorld, normalizedEnv, loadedSocial, loadedRole?.姓名 || '');
     deps.设置世界(normalizedWorld);
     trace('world.set.done', {
         layers: Array.isArray((normalizedWorld as any)?.地图层级) ? (normalizedWorld as any).地图层级.length : 0

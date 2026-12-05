@@ -1,4 +1,6 @@
-import { 地点路径匹配分支, type 地点树节点 } from './locationTree';
+import { 构建地点树, 地点路径匹配分支, type 地点树节点 } from './locationTree';
+import type { 世界数据结构 } from '../models/world';
+import type { 环境信息结构 } from '../models/environment';
 
 export type NPC地图环境 = {
     大地点?: string;
@@ -346,5 +348,47 @@ export const NPC属于地图视图 = (
 
     if (npc?.是否在场 !== true) return false;
     return viewNames.length === 0 || viewNames.some((name) => currentNames.some((current) => 地图文本相互命中(name, current)));
+};
+
+/**
+ * 将社交档案的人物落点同步回写到 世界.地图层级[].人物ID列表：
+ * 与 LocationBrowser / RegionMap 共用同一套 构建地点树 + 构建地图人物标记，
+ * 确保在场角色（如女主/同伴）与已知位置 NPC 都能落入最末级房间/节点的人物列表，且离场后同步移除。
+ */
+export const 同步地图节点人物列表 = (
+    world: 世界数据结构,
+    env?: Partial<环境信息结构> | null,
+    socialList?: any[],
+    playerName = ''
+): 世界数据结构 => {
+    if (!world || !Array.isArray(world.地图层级) || world.地图层级.length === 0) return world;
+    const social = Array.isArray(socialList) ? socialList : [];
+    const tree = 构建地点树(world, (env || null) as any, social);
+    const roots = tree.根节点 ? [tree.根节点] : [];
+    if (roots.length === 0) return world;
+    const markers = 构建地图人物标记(roots, tree.当前节点?.ID || '', social, playerName);
+    const idByName = new Map<string, string>();
+    social.forEach((npc: any) => {
+        const name = 取文本(npc?.姓名) || 取文本(npc?.名称);
+        const id = 取文本(npc?.ID) || name;
+        if (name && id) idByName.set(name, id);
+    });
+    let changed = false;
+    const nextLayers = world.地图层级.map((node: any) => {
+        const list = markers.get(node?.ID) || [];
+        const nextIds = Array.from(new Set(
+            list
+                .filter((marker) => !marker.player)
+                .map((marker) => idByName.get(marker.name) || marker.name)
+                .filter(Boolean)
+        ));
+        const prevIds = Array.isArray(node?.人物ID列表) ? node.人物ID列表 : [];
+        if (prevIds.length === nextIds.length && prevIds.every((val: string, idx: number) => val === nextIds[idx])) {
+            return node;
+        }
+        changed = true;
+        return { ...node, 人物ID列表: nextIds };
+    });
+    return changed ? { ...world, 地图层级: nextLayers } : world;
 };
 

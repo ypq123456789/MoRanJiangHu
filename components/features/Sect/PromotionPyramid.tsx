@@ -13,6 +13,27 @@ export interface 金字塔层级 {
     lvl: number;
 }
 
+const 职级同义词映射表: Array<{ pattern: RegExp; candidates: string[] }> = [
+    { pattern: /副掌门|副宗主|副门主|副帮主|副阁主|副庄主|副教主|少掌门|少宗主|少庄主|少主/u, candidates: ['副掌门', '长老'] },
+    { pattern: /掌门|宗主|门主|帮主|庄主|阁主|谷主|教主|岛主|盟主|家主|掌教|观主|方丈|住持/u, candidates: ['掌门'] },
+    { pattern: /太上|长老|首座|护法|堂主|峰主|院主|掌事师[叔伯]|传功师[叔伯]|师叔祖|师伯|师叔/u, candidates: ['长老', '执事'] },
+    { pattern: /执事|管事|掌事|教习|总管|司务|值守|巡守|典座|知客/u, candidates: ['执事', '内门弟子', '外门弟子'] },
+    { pattern: /真传|亲传|嫡传|首席弟子|大师兄|大师姐/u, candidates: ['真传弟子', '内门弟子'] },
+    { pattern: /内门/u, candidates: ['内门弟子', '弟子'] },
+    { pattern: /外门/u, candidates: ['外门弟子', '弟子'] },
+    { pattern: /杂役|记名|挂名|仆役|洒扫|火工|药童|书童|门丁/u, candidates: ['杂役弟子', '外门弟子'] },
+];
+
+const 推断同义职级 = (身份: string, 可选职级: Set<string>): string | null => {
+    for (const rule of 职级同义词映射表) {
+        if (!rule.pattern.test(身份)) continue;
+        for (const candidate of rule.candidates) {
+            if (可选职级.has(candidate)) return candidate;
+        }
+    }
+    return null;
+};
+
 export const 按职级分组 = (
     ladder: 金字塔层级[],
     members: Array<{ 姓名?: string; 身份?: string; 头像图片URL?: string }>,
@@ -23,19 +44,24 @@ export const 按职级分组 = (
         const 职级 = 规范化(rank);
         if (职级) 分组.set(职级, []);
     }
+    const 可选职级 = new Set(分组.keys());
     for (const mem of members) {
         const 身份 = String(mem?.身份 || '').trim();
         if (!身份) continue;
-        // 命中哪个职级就挂哪一层；身份里的具体职责保留为「职务」，不当成职级。
-        const 命中 = ladder
+        // 优先精确子串命中职级；未命中时按宗门常见称谓（如内门师姐/掌事师叔/藏经阁值守）映射到对应职级层，原称谓保留为具体职务。
+        const 直接命中 = ladder
             .map(({ rank }) => ({ rank: 规范化(rank), 原始: rank }))
             .filter(({ rank }) => rank && 身份.includes(rank))
             .sort((a, b) => b.原始.length - a.原始.length)[0];
-        if (!命中) continue;
-        const 桶 = 分组.get(命中.rank);
+        const 同义职级 = 直接命中 ? null : 推断同义职级(身份, 可选职级);
+        const 目标职级 = 直接命中?.rank || 同义职级;
+        if (!目标职级) continue;
+        const 桶 = 分组.get(目标职级);
         if (!桶) continue;
-        const 职务 = 身份.replace(命中.rank, '').replace(/^[·：:／/\s-]+|[·：:／/\s-]+$/g, '').trim();
-        桶.push({ 姓名: String(mem?.姓名 || '').trim(), 职务: 职务 === 命中.rank ? '' : 职务, 头像: mem?.头像图片URL || undefined });
+        const 职务 = 直接命中
+            ? 身份.replace(直接命中.rank, '').replace(/^[·：:／/\s-]+|[·：:／/\s-]+$/g, '').trim()
+            : 身份.replace(/^[·：:／/\s-]+|[·：:／/\s-]+$/g, '').trim();
+        桶.push({ 姓名: String(mem?.姓名 || '').trim(), 职务: 职务 === 目标职级 ? '' : 职务, 头像: mem?.头像图片URL || undefined });
     }
     return 分组;
 };

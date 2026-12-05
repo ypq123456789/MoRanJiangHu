@@ -1854,9 +1854,9 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const id = 取文本(sourceId, base.ID);
     const 原始名称 = 取文本(sourceName, base.名称);
     // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名。
-    // 只对武侠/仙侠的宗门门派校验——无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，
-    // 套用武侠后缀反而会把合法名字洗成「玄衡堂」（CI 已用第七轮回小队用例卡住这条）。
-    const 是武侠类组织 = organizationKind === '宗门' || organizationKind === '门派';
+    // 只对武侠/仙侠的宗门门派校验（推导组织语义对未显式标注的武侠门派返回 ''）——
+    // 无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，不能套用古风专名校验。
+    const 是武侠类组织 = !isApocalypseOrganization && !isInfiniteOrganization && !isModernOrganization;
     const name = (!是武侠类组织 || 是否无门派标识(原始名称) || 是合法组织专名(原始名称))
         ? 原始名称
         : 派生合法组织专名(原始名称);
@@ -1876,6 +1876,28 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const isActiveSect = hasActiveMarker && !hasExplicitInactiveMarker;
     if (!isActiveSect) return base;
     const displayName = isActiveSect && name === base.名称 ? (id === 'none' ? '青云山庄' : id) : name;
+    const 需替换脏门派名 = Boolean(
+        原始名称
+        && displayName
+        && 原始名称 !== displayName
+        && !是否无门派标识(原始名称)
+        && 原始名称.length >= 2
+    );
+    const 替换门派脏名引用 = (text: string): string => {
+        if (!text) return text;
+        let next = 需替换脏门派名 ? text.split(原始名称).join(displayName) : text;
+        if (是武侠类组织 && displayName && !是否无门派标识(displayName)) {
+            next = next.replace(
+                /^([\u4e00-\u9fa5]{2,8}?)(?=(?:立于山城要道|据守旧岭山门|传承数代|近年声势渐起)，宗旨是)/u,
+                (m) => (是合法组织专名(m) ? m : displayName)
+            );
+            next = next.replace(
+                /^([\u4e00-\u9fa5]{2,8}?)(?=(?:掌门|副掌门|长老|掌事师叔|外务执事|藏经阁值守|内门师兄|内门师姐|内门弟子|外门弟子|杂役弟子|当前门派成员)[，,])/u,
+                (m) => (是合法组织专名(m) ? m : displayName)
+            );
+        }
+        return next;
+    };
     const sourceExchange = Array.isArray(source?.兑换列表)
         ? source.兑换列表
         : Array.isArray(source?.商城)
@@ -1915,7 +1937,7 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
                 : undefined;
     const rawLibrary = sourceLibrary;
     const shouldReplaceLibrary = 题材资料库是否违和(rawLibrary, organizationKind);
-    const sourceIntro = 取文本(source?.简介 || source?.描述 || source?.intro);
+    const sourceIntro = 替换门派脏名引用(取文本(source?.简介 || source?.描述 || source?.intro));
     const safeIntro = sourceIntro && !含幕后生成占位文本(sourceIntro)
         ? sourceIntro
         : isApocalypseOrganization
@@ -1926,10 +1948,31 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
                 ? `${displayName}在现代城市中维持一组可承接的现实关系，围绕工作、合作、资源、人情和城市事务运转。`
                 : `${displayName}立足一方，门中事务围绕修行、贡献、同门互助与外务历练展开。`;
     const safeRules = Array.isArray(source?.门规) && source.门规.length > 0
-        ? source.门规.map((item: any) => 取文本(item)).filter((item: string) => item && !含幕后生成占位文本(item))
+        ? source.门规.map((item: any) => 替换门派脏名引用(取文本(item))).filter((item: string) => item && !含幕后生成占位文本(item))
         : [];
     const safeTasks = Array.isArray(source?.任务列表)
-        ? source.任务列表.filter((item: any) => !含幕后生成占位文本(item?.标题) && !含幕后生成占位文本(item?.描述))
+        ? source.任务列表
+            .filter((item: any) => !含幕后生成占位文本(item?.标题) && !含幕后生成占位文本(item?.描述))
+            .map((item: any) => (
+                item && typeof item === 'object'
+                    ? {
+                        ...item,
+                        ...(typeof item.标题 === 'string' ? { 标题: 替换门派脏名引用(item.标题) } : {}),
+                        ...(typeof item.描述 === 'string' ? { 描述: 替换门派脏名引用(item.描述) } : {}),
+                    }
+                    : item
+            ))
+        : [];
+    const normalizedMembers = isActiveSect
+        ? 补齐门派重要成员(sourceMembers).map((mem: any) => (
+            mem && typeof mem === 'object'
+                ? {
+                    ...mem,
+                    ...(typeof mem.简介 === 'string' ? { 简介: 替换门派脏名引用(mem.简介) } : {}),
+                    ...(typeof mem.身份 === 'string' ? { 身份: 替换门派脏名引用(mem.身份) } : {}),
+                }
+                : mem
+        ))
         : [];
     return {
         ID: id,
@@ -1959,7 +2002,7 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
         藏经阁列表: sourceLibrary.length > 0
             ? (shouldReplaceLibrary ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : sourceLibrary)
             : (isActiveSect ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : []),
-        重要成员: isActiveSect ? 补齐门派重要成员(sourceMembers) : []
+        重要成员: normalizedMembers
     };
 };
 

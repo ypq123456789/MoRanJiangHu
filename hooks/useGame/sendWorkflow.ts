@@ -42,6 +42,7 @@ import { 按世界演变分流净化响应 } from './storyResponseGuards';
 import type { 响应命令处理状态 } from './responseCommandProcessor';
 import { 同步在场NPC当前位置 } from './responseCommandProcessor';
 import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
+import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
 import { 执行变量模型校准工作流 } from './variableModelWorkflow';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './variableCalibrationMerge';
@@ -2625,9 +2626,15 @@ export const 执行主剧情发送工作流 = async (
                         latestRole: deps.获取最新角色Snapshot?.(), preTurnRole: v2State.角色,
                         postTurnRole: finalRoleV2, openingConfig: currentState.开局配置
                     });
+                    finalWorldV2 = 补录环境所在房间(finalWorldV2, finalEnvV2);
                     finalEnvV2 = 细化环境所在房间(finalWorldV2, finalEnvV2, finalSocialV2);
                     finalSocialV2 = 同步在场NPC当前位置(finalSocialV2, finalEnvV2, finalWorldV2);
-                    finalWorldV2 = 补录环境所在房间(finalWorldV2, finalEnvV2);
+                    finalWorldV2 = 同步地图节点人物列表(
+                        finalWorldV2,
+                        finalEnvV2,
+                        finalSocialV2,
+                        finalRoleV2?.姓名 || ''
+                    );
                     const finalGameTimeV2 = 环境时间转标准串(finalEnvV2) || currentGameTime;
 
                     deps.设置角色?.(finalRoleV2);

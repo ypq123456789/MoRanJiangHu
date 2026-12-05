@@ -1,5 +1,6 @@
 import { naturalProseSettingsService } from '../../services/naturalProseSettingsService';
-import { 补录环境所在房间, 细化环境所在房间, 构建地点树 } from '../../utils/locationTree';
+import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
+import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
 import { 补齐开局基础衣着 } from './stateTransforms';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { 校验响应未命中模板姓名黑名单 } from './sendWorkflow';
@@ -1539,32 +1540,16 @@ export const 执行开场剧情生成工作流 = async (
                 finalRole?.姓名 || normalizedOpeningRole?.姓名,
                 finalEnv?.具体地点 || finalEnv?.小地点 || ''
             );
-            // 所有开局阶段落盘后统一同步在场 NPC 的当前位置到最底层子地点/房间
+            // 所有开局阶段落盘后先补录未登记房间、再细化房间并同步在场 NPC 位置与地图节点人物列表
+            finalWorld = 补录环境所在房间(finalWorld, finalEnv);
             finalEnv = 细化环境所在房间(finalWorld, finalEnv, finalSocial);
             finalSocial = 同步在场NPC当前位置(finalSocial, finalEnv, finalWorld);
-            finalWorld = 补录环境所在房间(finalWorld, finalEnv);
-            // 玩家反馈：女主跟主角同场、档案里也在场，地图上却看不到人。
-            // 位置同步只改了 NPC 档案的 当前位置/位置路径，地图节点的 人物ID列表 仍是空的，
-            // GridMapScene 只按这个列表显示「人物 N」。这里把在场 NPC 落到当前最深层节点上。
-            // finalEnv.具体地点 可能是 AI 自由文本（「落枫镇药铺」），不一定等于地图节点名；
-            // 用同一套地点树定位当前节点，按 ID 写入，避免名称匹配失败。
-            const 当前节点 = 构建地点树(finalWorld, finalEnv as any, finalSocial as any)?.当前节点;
-            if (当前节点?.ID && Array.isArray(finalWorld?.地图层级)) {
-                const 在场ID = finalSocial
-                    .filter((npc: any) => npc?.是否在场 === true)
-                    .map((npc: any) => String(npc?.ID || npc?.姓名 || '').trim())
-                    .filter(Boolean);
-                if (在场ID.length) {
-                    finalWorld = {
-                        ...finalWorld,
-                        地图层级: finalWorld.地图层级.map((node: any) => (
-                            node?.ID === 当前节点.ID
-                                ? { ...node, 人物ID列表: Array.from(new Set([...(node.人物ID列表 || []), ...在场ID])) }
-                                : node
-                        ))
-                    };
-                }
-            }
+            finalWorld = 同步地图节点人物列表(
+                finalWorld,
+                finalEnv,
+                finalSocial,
+                finalRole?.姓名 || normalizedOpeningRole?.姓名 || ''
+            );
             // 全部开局阶段（主剧情 / 导演推演 / 变量生成 / 地图）此时才落盘完毕，衣着保险只能放在这里：
             // 提前到 AI 数据落地之前会先占住槽位，把 AI 生成的衣物挤成背包里的重复件。
             finalRole = deps.规范化角色物品容器映射(
