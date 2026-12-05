@@ -101,6 +101,7 @@ export const PromotionPyramid: React.FC<{
                             key={`${rank}-${lvl}`}
                             data-rank={职级}
                             data-current={是当前 ? 'true' : undefined}
+                            title={[职级, Array.isArray(perks) && perks.length ? `特权：${perks.join(' · ')}` : ''].filter(Boolean).join('｜')}
                             className={`flex min-h-0 items-center gap-2 rounded-md border px-2 py-1 transition-all ${
                                 是当前
                                     ? 'border-wuxia-gold bg-wuxia-gold/15'
@@ -137,9 +138,20 @@ export const PromotionPyramid: React.FC<{
                             {/* 晋升条件：原来单独一份「晋升条件」列表，现在并进同一行 */}
                             <div className="flex shrink-0 items-center gap-2 text-[10px] leading-4">
                                 {Array.isArray(perks) && perks.length > 0 && (
-                                    <span className="hidden max-w-[15rem] truncate text-gray-400 xl:inline" title={perks.join(' · ')}>
-                                        {perks.join(' · ')}
-                                    </span>
+                                    <>
+                                        <span className="hidden max-w-[15rem] truncate text-gray-400 xl:inline" title={perks.join(' · ')}>
+                                            {perks.join(' · ')}
+                                        </span>
+                                        {/* 窄屏不能把特权整块隐藏掉，至少露出第一条（点按看全文）。 */}
+                                        <span
+                                            className="max-w-[7rem] truncate text-gray-500 xl:hidden"
+                                            title={perks.join(' · ')}
+                                            aria-label={`特权：${perks.join('、')}`}
+                                            onClick={(event) => event.stopPropagation()}
+                                        >
+                                            {perks[0]}
+                                        </span>
+                                    </>
                                 )}
                                 {门槛 !== null && (
                                     <span className={`whitespace-nowrap font-mono ${达标 || 已越过 ? 'text-emerald-300' : 'text-gray-400'}`}>

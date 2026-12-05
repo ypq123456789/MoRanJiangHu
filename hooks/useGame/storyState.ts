@@ -1152,6 +1152,8 @@ const 是秘籍类兑换条目 = (item: any): boolean => {
     if (!名称) return false;
     // 实物一律留在聚宝阁：哪怕名字里带「法」「符」，只要是丹药/符箓/装备就是可消耗的货品
     if (/符箓|丹药|装备|防具|饰品|材料|消耗|补给|食物|干粮|酒|工具/u.test(类型)) return false;
+    // 任务道具只是「长得像秘籍」的剧情物件（商队账目手札 / 长老遗书残卷），搬去藏经阁玩家就再也拿不到
+    if (/任务道具|任务物品|剧情道具|任务物件|信物/u.test(类型)) return false;
     if (/秘籍|秘典|功法|心法|身法|剑法|刀法|拳法|掌法|指法|棍法|枪法|武学|典籍|法门|真解|真经|吐纳|秘术|残卷/u.test(类型)) return true;
     return /(?:秘籍|秘典|真经|真解|心法|剑诀|刀诀|剑法|刀法|拳谱|身法|吐纳|残卷|图录|功法|秘术|手札)$/u.test(名称);
 };
@@ -1171,8 +1173,10 @@ const 拆分秘籍类兑换条目 = (items: any[]): { 商品: any[]; 秘籍: any
 
 const 秘籍条目转藏经条目 = (items: any[], sectName: string): any[] => (
     (Array.isArray(items) ? items : []).map((item, index) => {
-        const 名称 = 取文本(item?.物品名称 || item?.名称, '无名秘籍');
-        const 原始类型 = 取文本(item?.类型, '功法');
+        // 旧档 / 不同模型写出的字段别名都要认，否则一条 title+category 的老记录会变成「无名秘籍」，
+        // 随后被 合并藏经条目 按名字去重直接吃掉（CodeRabbit 反馈）。
+        const 名称 = 取文本(item?.物品名称 || item?.名称 || item?.title, '无名秘籍');
+        const 原始类型 = 取文本(item?.类型 || item?.分类 || item?.category, '功法');
         const 类型 = /剑/u.test(名称)
             ? '剑法'
             : /身法|步法|遁法/u.test(名称)
@@ -1180,16 +1184,19 @@ const 秘籍条目转藏经条目 = (items: any[], sectName: string): any[] => (
                 : /心法|内功|吐纳|真经/u.test(`${名称}${原始类型}`)
                     ? '心法'
                     : 原始类型;
-        const 价格 = Math.max(0, 取数字(item?.兑换价格 ?? item?.价格, 0));
+        // 兑换价可能是 兑换价格/价格/消耗/奖励点（无限流用奖励点结算）
+        const 价格 = Math.max(0, 取数字(item?.兑换价格 ?? item?.价格 ?? item?.消耗 ?? item?.奖励点 ?? item?.cost, 0));
         return {
             id: `sect_lib_moved_${生成稳定哈希(`${sectName}|${名称}|${index}`).toString(36)}`,
             名称,
             类型,
-            品阶: 取文本(item?.品质 || item?.品阶, '良品'),
-            简介: 取文本(item?.描述 || item?.简介, `${sectName}藏经阁收录的${名称}，须先在藏经阁登记方可修习。`),
-            要求职位: 取文本(item?.要求职位, '外门弟子'),
+            品阶: 取文本(item?.品质 || item?.品阶 || item?.quality, '良品'),
+            简介: 取文本(item?.描述 || item?.简介 || item?.description, `${sectName}藏经阁收录的${名称}，须先在藏经阁登记方可修习。`),
+            要求职位: 取文本(item?.要求职位 || item?.要求身份 || item?.门槛 || item?.requiredRank, '外门弟子'),
             // 原本的兑换价就是「换到手要付的贡献」，改投藏经阁后按同一量级折算成累计贡献门槛
-            要求累计贡献: 价格
+            要求累计贡献: 价格,
+            // 迁移标记：让「题材资料库是否违和」跳过这些条目，避免下次规范化把整库换成默认藏经阁
+            迁自兑换列表: true
         };
     })
 );
@@ -1420,10 +1427,15 @@ export const 从藏经阁条目创建功法 = (book: any, sectName: string, open
     const isXianxia = /仙侠|玄幻|修仙/u.test(String(openingConfig?.题材模式 || ''));
     // 「秘籍/秘典/吐纳/真经」是笼统写法：按内修法门处理。
     // 否则「吐纳心法（类型=秘籍）」会被当成外功，推导出的加成与实际功法对不上（玩家反馈：秘籍没有任何属性）。
+    // 但名称后缀不能盖掉明确分类：「八卦掌法秘籍」仍是外功、「流云身法秘典」「追风真经」仍是轻功，
+    // 而 纠正功法标准类型 对内功输入直接返回，不会回头纠正，所以必须在归一前先保留这些信号。
     // 泛化的「功法/武学」不在这里归一，仍交给 纠正功法标准类型 按名称词根（剑诀/掌法…）判定。
-    const 归一功法类型 = /心法|内功|吐纳|真经|秘籍|秘典|法诀/u.test(`${inferredType}${bookName}`)
-        ? '心法'
-        : inferredType;
+    const 明确外功或身法词根 = /身法|步法|轻功|遁法|腿法|拳法|掌法|剑法|刀法|枪法|棍法|指法|爪功|戟法|鞭法|锤法|斧法|剑诀|刀诀|拳谱|剑谱/u.test(bookName);
+    const 归一功法类型 = inferredType === '身法' || 明确外功或身法词根
+        ? inferredType
+        : /心法|内功|吐纳|真经|秘籍|秘典|法诀/u.test(`${inferredType}${bookName}`)
+            ? '心法'
+            : inferredType;
     const rawMappedType = 归一功法类型 === '身法'
         ? (isXianxia ? '遁法' : '轻功')
         : 归一功法类型 === '心法'
@@ -1858,7 +1870,11 @@ const 创建默认同门名录 = (sectName: string, openingConfig?: OpeningConfi
 
 const 题材资料库是否违和 = (items: any[], organizationKind: 组织题材): boolean => {
     if (!Array.isArray(items) || items.length === 0) return false;
-    const text = JSON.stringify(items);
+    // 由聚宝阁迁入的秘籍带「迁自兑换列表」标记：它们本来就是玩家存档里的条目，
+    // 拿去判违和会让组织/营地题材在第二次规范化时把整座藏经阁换成默认库（CodeRabbit 反馈）。
+    const 判定对象 = items.filter((item) => item?.迁自兑换列表 !== true);
+    if (判定对象.length === 0) return false;
+    const text = JSON.stringify(判定对象);
     if (organizationKind === '营地') {
         return /藏经阁|功法|心法|身法|剑法|刀法|拳谱|掌法|弟子|宗门|门派|吐纳|丹田|内功|轻功/u.test(text);
     }

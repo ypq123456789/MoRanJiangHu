@@ -542,7 +542,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                             ladder={文案.rankLadder}
                                             members={展示成员列表}
                                             规范化={显示职位}
-                                            当前职级={显示职位(sectData.玩家职位)}
+                                            当前职级={当前职位名称}
                                             当前累计贡献={累计贡献}
                                         />
                                      </div>

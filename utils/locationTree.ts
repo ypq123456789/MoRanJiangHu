@@ -37,6 +37,44 @@ const 取文本 = (v: unknown, fallback = ''): string => {
 
 const 归一化地图文本 = (value: unknown): string => String(value || '').trim().replace(/\s+/g, '').toLowerCase();
 
+// 「东厢客房」和「西厢客房」字面 3/4 相同，但显然是两间房；方向/序号冲突时必须判为不同房间。
+const 房间方位词 = ['东北', '东南', '西北', '西南', '东', '西', '南', '北', '中', '左', '右', '前', '后', '上', '下'];
+const 提取房间方位 = (text: string): string[] => {
+    const found: string[] = [];
+    let rest = text;
+    for (const word of 房间方位词) {
+        if (rest.includes(word)) {
+            found.push(word);
+            rest = rest.split(word).join('\u3000');
+        }
+    }
+    return found;
+};
+const 提取房间序号 = (text: string): string[] => {
+    const 数字 = '[0-9]+|[一二三四五六七八九十百千零〇甲乙丙丁戊]';
+    const 模式 = new RegExp(`第(${数字})|(${数字})(?=号|房|间|室|楼|层|厢)`, 'gu');
+    const found: string[] = [];
+    let matched: RegExpExecArray | null;
+    while ((matched = 模式.exec(text)) !== null) {
+        const value = matched[1] || matched[2];
+        if (value) found.push(value);
+    }
+    return found;
+};
+
+/** 两侧各有方位/序号且完全不重叠 → 一定不是同一处（东厢 ≠ 西厢、二号房 ≠ 三号房）。 */
+const 房间标识冲突 = (a: string, b: string): boolean => {
+    const 方位冲突 = (() => {
+        const 左 = 提取房间方位(a);
+        const 右 = 提取房间方位(b);
+        return 左.length > 0 && 右.length > 0 && !左.some((word) => 右.includes(word));
+    })();
+    if (方位冲突) return true;
+    const 左序号 = 提取房间序号(a);
+    const 右序号 = 提取房间序号(b);
+    return 左序号.length > 0 && 右序号.length > 0 && !左序号.some((word) => 右序号.includes(word));
+};
+
 /** 依次剥离名称开头粘连的已知上级祖先地名（如在「破瓦巷」下将「破瓦巷杨家旧屋正堂」还原为「杨家旧屋正堂」）。 */
 export const 剥离祖先地名前缀 = (rawName: string, ancestorNames: string[]): string => {
     let cur = 取文本(rawName);
@@ -371,20 +409,24 @@ export const 构建地点树 = (
                 if (local.length === 1) {
                     currentNode = local[0];
                     if (isLastPart) 末段已定位 = true;
-                } else if (local.length === 0 && !(field === '具体地点' && parent?.层级 === '区地点')) {
+                } else if (local.length === 0 && !(field === '具体地点' && parent?.层级 === '区地点') && !祖先断链) {
                     // AI 常把上级地名写短、写别名或写错层级（真实开局：「大地点」写「江南」，
                     // 地图里叫「江南烟雨洲」；把「吴江镇」当成中地点，地图里是小地点）。
                     // 精确同名匹配失败就会整条路径断链，主角被画在寰宇/城镇层——这正是玩家反复反馈的现象。
                     // 这里只在「已定位父节点的子树内」按包含关系找唯一最优候选，跨层级也接受，绝不猜分支。
                     // 场所下的具体地点交给下面的「近似房间 / 补录房间」处理，不能被这里抢走。
+                    // 祖先已经断链时不能再做模糊匹配（parent 可能只是根节点，scope 就是全图），
+                    // 否则「大地点=赛博朋克市」失败后「中地点=洛京」会把位置钉到地图另一端的分支上。
                     const key = 归一化地图文本(strippedName || name);
                     if (key.length >= 2) {
                         const scope = parent ? nodes.filter(isDescendantOfParent) : nodes;
                         const 相似度 = (n: 地点树节点): number => {
                             const nk = 归一化地图文本(n.名称);
                             if (nk.length < 2) return 0;
-                            if (!nk.includes(key) && !key.includes(nk)) return 0;
-                            return Math.min(nk.length, key.length) / Math.max(nk.length, key.length);
+                            // 只接受「地图节点名比环境值更长」的缩写（江南 → 江南烟雨洲）。
+                            // 反过来（青羊县外荒野 vs 青羊县）是没登记的子地点，当成县城会画错位置。
+                            if (!nk.includes(key)) return 0;
+                            return key.length / nk.length;
                         };
                         const 排序 = (list: 地点树节点[]) => list
                             .map((n) => ({ n, s: 相似度(n) }))
@@ -412,6 +454,8 @@ export const 构建地点树 = (
                             .map((child) => {
                                 const childKey = 归一化地图文本(child.名称);
                                 if (!childKey) return { child, score: 0 };
+                                // 方位/序号对不上的直接出局，避免「东厢客房」被并进地图里的「西厢客房」。
+                                if (房间标识冲突(key, childKey)) return { child, score: 0 };
                                 const 包含 = childKey.includes(key) || key.includes(childKey);
                                 const common = [...new Set(key)].filter((ch) => childKey.includes(ch)).length;
                                 const score = 包含 ? 1 : common / Math.max(1, Math.min(key.length, childKey.length));
