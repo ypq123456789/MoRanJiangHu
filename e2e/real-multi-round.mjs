@@ -39,7 +39,7 @@ for (let round = 1; round <= 2; round += 1) {
 
     try {
         await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
-        const cred = await page.evaluate(async (syncUser) => {
+        const cred = await page.evaluate(async ({ syncUser, overrideModel }) => {
             const cloud = await import('/services/cloudPlayService.ts');
             const sync = await import('/services/cloudSettingsSync.ts');
             const db = await import('/services/dbService.ts');
@@ -47,9 +47,14 @@ for (let round = 1; round <= 2; round += 1) {
             await sync.拉取云端设置(undefined, { silent: true });
             const raw = await db.读取设置('api_settings');
             const s = raw ? (raw.值 ?? raw.value ?? raw) : null;
+            // E2E 临时覆盖模型（不写回云端设置）：原模型被渠道限流时用备用模型完成验证。
+            if (s && overrideModel && s.configs?.[0]) {
+                s.configs[0].model = overrideModel;
+                if (Array.isArray(s.modelList)) s.modelList = [overrideModel];
+            }
             if (s) localStorage.setItem('moranjianghu.apiConfig.localMirror.v1', JSON.stringify(s));
             return { channel: s?.configs?.[0]?.名称, model: s?.configs?.[0]?.model };
-        }, USER).catch(() => null);
+        }, { syncUser: USER, overrideModel: process.env.E2E_MODEL || '' }).catch(() => null);
         log('配置', cred);
 
         await page.reload({ waitUntil: 'domcontentloaded' });

@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 const BASE = 'http://127.0.0.1:4173';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--disable-web-security'] });
+const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--disable-web-security'] }, process.env.E2E_MODEL || '');
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await ctx.addInitScript(([u, p]) => {
     window.__E2E_SYNC_USER__ = u; window.__E2E_SYNC_PASSWORD__ = p;
@@ -27,7 +27,7 @@ const click = async (list) => {
     return null;
 };
 await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
-await page.evaluate(async () => {
+await page.evaluate(async (overrideModel) => {
     const cloud = await import('/services/cloudPlayService.ts');
     const sync = await import('/services/cloudSettingsSync.ts');
     const db = await import('/services/dbService.ts');
@@ -35,6 +35,7 @@ await page.evaluate(async () => {
     await sync.拉取云端设置(undefined, { silent: true });
     const raw = await db.读取设置('api_settings');
     const s = raw ? (raw.值 ?? raw.value ?? raw) : null;
+    if (s && overrideModel && s.configs?.[0]) s.configs[0].model = overrideModel;
     if (s) localStorage.setItem('moranjianghu.apiConfig.localMirror.v1', JSON.stringify(s));
 });
 await page.reload({ waitUntil: 'domcontentloaded' });
