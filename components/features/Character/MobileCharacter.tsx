@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useMemo, useState } from 'react';
 import {
     角色数据结构,
@@ -308,7 +309,7 @@ const MobileCharacter: React.FC<Props> = ({
         const idOrName = character.装备[key];
         if (idOrName === '无') return '无';
         const item = character.物品列表.find(i => i.ID === idOrName || i.名称 === idOrName);
-        return item ? item.名称 : idOrName;
+        return 去除展示引用括号(item ? item.名称 : idOrName);
     };
 
     const runAction = async (key: string, action?: () => Promise<void> | void) => {

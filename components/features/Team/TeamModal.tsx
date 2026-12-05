@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useState } from 'react';
 import { OpeningConfig, 角色数据结构, NPC结构 } from '../../../types';
 import { 获取题材界面文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
@@ -170,7 +171,7 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
         if (!v || v === '无') return v || '无';
         if (!/^Item\d+$/i.test(v) || !Array.isArray(items)) return v;
         const found = items.find((it: any) => it?.ID === v || it?.id === v);
-        return found?.名称 || found?.name || v;
+        return 去除展示引用括号(found?.名称 || found?.name || v);
     };
     const EquipItem: React.FC<{ label: string; value?: string; highlight?: boolean }> = ({ label, value, highlight }) => {
         const displayValue = 解析装备名称(value, (character as any).物品列表);
@@ -280,7 +281,7 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 {Array.isArray((character as any).物品列表) && (character as any).物品列表.length > 0 ? (
                                     (character as any).物品列表.slice(0, 18).map((item: any, i: number) => (
                                         <span key={`${item?.ID || item?.名称 || i}`} className="rounded border border-gray-700 bg-black/60 px-3 py-1.5 text-xs text-gray-300">
-                                            {typeof item === 'string' ? item : item?.名称 || '未命名物品'}
+                                            {去除展示引用括号(typeof item === 'string' ? item : item?.名称 || '未命名物品')}
                                         </span>
                                     ))
                                 ) : (
@@ -448,7 +449,7 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 {npc.背包 && npc.背包.length > 0 ? (
                                     npc.背包.map((item, i) => (
                                         <span key={i} className="text-xs bg-gradient-to-b from-black/60 to-black/80 border border-gray-700 hover:border-wuxia-gold/40 hover:text-wuxia-gold transition-colors px-3 py-1.5 rounded shadow-sm text-gray-300 font-serif">
-                                            {typeof item === 'string' ? item : item?.名称 || '未命名物品'}
+                                            {去除展示引用括号(typeof item === 'string' ? item : item?.名称 || '未命名物品')}
                                         </span>
                                     ))
                                 ) : (

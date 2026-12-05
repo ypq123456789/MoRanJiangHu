@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { JudgmentThoughtBlock, NPC结构, 视觉设置结构 } from '../../../types';
@@ -1310,7 +1311,7 @@ export const RewardRenderer: React.FC<{ text: string; visualConfig?: 视觉设�
                             </span>
                             <div className="min-w-0">
                                 <div className="text-[11px] font-black tracking-[0.18em] text-amber-800/80">任务完成</div>
-                                <div className="truncate text-base font-black text-stone-950 sm:text-lg">{parsed.taskTitle}</div>
+                                <div className="truncate text-base font-black text-stone-950 sm:text-lg">{去除展示引用括号(parsed.taskTitle)}</div>
                             </div>
                         </div>
                         <div className="max-w-full rounded-lg border border-stone-300 bg-white/70 px-3 py-1.5 text-[12px] font-bold text-stone-800 shadow-sm">
@@ -1324,9 +1325,9 @@ export const RewardRenderer: React.FC<{ text: string; visualConfig?: 视觉设�
                                 <span
                                     key={`${reward}-${index}`}
                                     className={`max-w-full rounded-lg border px-2.5 py-1.5 text-[12px] font-black leading-relaxed shadow-sm ${奖励标签样式(reward)}`}
-                                    title={reward}
+                                    title={去除展示引用括号(reward)}
                                 >
-                                    {reward}
+                                    {去除展示引用括号(reward)}
                                 </span>
                             ))}
                         </div>

@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useMemo, useState } from 'react';
 import { 详细门派结构, 职位等级排序 } from '../../../models/sect';
 import { 门派位置文案, type 门派所在状态 } from '../../../utils/sectLibrary';
@@ -546,7 +547,7 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
                                 const canExchange = 职位可达(good.要求职位) && sectData.玩家贡献 >= discountedPrice && good.库存 > 0;
                                 return (
                                     <div key={good.id} className="bg-black/40 border border-gray-800 rounded-xl p-3 space-y-2">
-                                        <div className={`text-sm text-gray-200 font-bold ${String(good?.品质 || '').trim() ? getRarityNameClass(String(good.品质).trim()) : ''}`}>{good.物品名称}</div>
+                                        <div className={`text-sm text-gray-200 font-bold ${String(good?.品质 || '').trim() ? getRarityNameClass(String(good.品质).trim()) : ''}`}>{去除展示引用括号(good.物品名称)}</div>
                                         <兑换物品属性区 good={good} />
                                         <div className="text-[10px] text-gray-500">要求 {显示职位(good.要求职位)}</div>
                                         <div className="flex items-center justify-between text-[10px]">

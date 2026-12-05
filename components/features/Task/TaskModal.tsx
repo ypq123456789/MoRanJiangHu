@@ -162,7 +162,7 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                         <div className="flex justify-between items-start mb-1 w-full gap-2 relative z-10">
                                             <div className="flex-1 min-w-0">
                                                 <div className={`font-serif text-lg truncate ${isSelected ? 'text-wuxia-gold font-bold drop-shadow-sm' : 'text-gray-200'}`}>
-                                                    {task.标题}
+                                                    {去除展示引用括号(task.标题)}
                                                 </div>
                                             </div>
                                             <div className={`shrink-0 text-[10px] px-2 py-0.5 rounded font-serif shadow-inner border ${statusTheme.text} ${statusTheme.bg} ${statusTheme.border}`}>
@@ -224,7 +224,7 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                         <div className="w-5 h-5 bg-gradient-to-br from-red-600 to-red-900 rounded-sm shadow-[0_0_15px_rgba(220,38,38,0.5)] border border-red-400/50 rotate-45 flex items-center justify-center">
                                             <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
                                         </div>
-                                        <h2 className="text-4xl font-black font-serif text-gray-100 tracking-wider drop-shadow-lg">{currentTask.标题}</h2>
+                                        <h2 className="text-4xl font-black font-serif text-gray-100 tracking-wider drop-shadow-lg">{去除展示引用括号(currentTask.标题)}</h2>
                                     </div>
                                     
                                     <div className="flex flex-wrap gap-4 text-sm font-serif mt-6">
@@ -331,7 +331,7 @@ const TaskModal: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect, 
                                         {currentRewards.map((reward, i) => (
                                             <div key={i} className="flex items-center gap-2 bg-gradient-to-r from-wuxia-gold/20 to-wuxia-gold/5 border border-wuxia-gold/30 px-4 py-2 rounded-lg text-wuxia-gold text-sm font-serif shadow-sm hover:border-wuxia-gold/60 transition-colors">
                                                 <span className="w-1.5 h-1.5 bg-wuxia-gold rounded-sm rotate-45 shadow-[0_0_5px_rgba(212,175,55,0.8)]"></span>
-                                                {reward}
+                                                {去除展示引用括号(reward)}
                                             </div>
                                         ))}
                                         {currentRewards.length === 0 && (

@@ -3,6 +3,7 @@ import { 剧情系统结构 } from '../../../models/story';
 import { 剧情规划结构 } from '../../../models/storyPlan';
 import { 同人剧情规划结构 } from '../../../models/fandomPlanning/story';
 import type { DirectorWorldBible } from '../../../models/directorBible';
+import { 构建换章规则展示行 } from '../../../utils/storyRuleDisplay';
 
 interface Props {
     story: 剧情系统结构;
@@ -91,6 +92,20 @@ const MobileStory: React.FC<Props> = ({ story, storyPlan, directorBible, worldEv
                                     <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
                                         <div className="text-[10px] text-wuxia-gold/70 tracking-[0.3em] mb-2">当前章目标</div>
                                         <div className="text-[11px] text-gray-300 leading-6">{取数组((storyPlan as any)?.当前章目标).join('；') || '暂无目标'}</div>
+                                    </div>
+                                )}
+
+                                {storyPlan && (
+                                    <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
+                                        <div className="text-[10px] text-wuxia-gold/70 tracking-[0.3em] mb-2">{isFandomMode ? '换组规则' : '换章规则'}</div>
+                                        <div className="space-y-1.5">
+                                            {构建换章规则展示行(
+                                                isFandomMode ? (storyPlan as any)?.换组规则 : (storyPlan as any)?.换章规则,
+                                                isFandomMode
+                                            ).map((line) => (
+                                                <div key={line.slice(0, line.indexOf('：'))} className="text-[11px] text-gray-300 leading-6 border-l border-gray-700 pl-2">{line}</div>
+                                            ))}
+                                        </div>
                                     </div>
                                 )}
 

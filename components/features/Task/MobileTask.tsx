@@ -116,7 +116,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                         <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-3">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <div className="text-lg text-wuxia-gold font-serif font-bold">{currentTask.标题}</div>
+                                    <div className="text-lg text-wuxia-gold font-serif font-bold">{去除展示引用括号(currentTask.标题)}</div>
                                     <div className="text-[10px] text-gray-500 mt-1">{文案?.任务发布字段 || '发布人'} {currentTask.发布人} · {getLocationDisplay(currentTask)}</div>
                                 </div>
                                 <div className="flex items-start gap-2">
@@ -194,7 +194,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                                 >
                                     <div className="flex justify-between items-start mb-1">
                                         <span className={`font-bold font-serif text-sm ${isSelected ? 'text-wuxia-gold' : 'text-gray-300'}`}>
-                                            {task.标题}
+                                            {去除展示引用括号(task.标题)}
                                         </span>
                                         <span className={`text-[10px] ${getStatusColor(task.当前状态)}`}>{task.当前状态}</span>
                                     </div>

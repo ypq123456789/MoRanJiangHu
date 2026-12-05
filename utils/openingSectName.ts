@@ -105,10 +105,23 @@ const 回退专名后缀 = ['宗', '门', '派', '阁', '楼', '堂', '山庄', 
  * 给不合法的 AI 名称派生一个稳定的回退专名：同一输入永远得到同一个名字，
  * 避免每次规范化都把门派名洗成另一个随机名。
  */
-export const 派生合法组织专名 = (value: unknown): string => {
-    const seedText = 取文本(value) || '无名';
+export const 派生合法组织专名 = (value: unknown, seedText = ''): string => {
+    const seed = 取文本(value) || '无名';
+    // 治本（三局实跑全叫「玄衡山庄」）：旧版无条件用词池哈希派生，AI 连续几局给出
+    // 结构相似的句子片段名（含「与/的/以」）时哈希落同一格，三局洗出同一个死名字。
+    // 先从 AI 原名里剥掉虚词与句读，保留它真正想表达的实义字——这既保留剧情语义，
+    // 又天然逐局不同；只有剥完不成词时才退回词池。
+    const 剥虚词 = seed
+        .replace(/[，。！？；：、,.!?;:0-9〇零一二三四五六七八九十百千万]/gu, '')
+        .replace(/[与及或而但却并的着了过是为被把让给比才再又之其个第]/gu, '')
+        .replace(/^[以从由在于当因被把将向着朝给对随经]/u, '');
+    if (剥虚词.length >= 2 && 剥虚词.length <= 6 && /^[\u4e00-\u9fa5]+$/u.test(剥虚词) && 是合法组织专名(剥虚词)) {
+        return 剥虚词;
+    }
+    // 词池兜底时把额外种子混进去（调用方可传角色名/开局种子），避免同类输入恒定一格。
+    const hashSeed = `${seed}|${seedText}`;
     let hash = 0;
-    for (let i = 0; i < seedText.length; i += 1) hash = (Math.imul(hash, 31) + seedText.charCodeAt(i)) | 0;
+    for (let i = 0; i < hashSeed.length; i += 1) hash = (Math.imul(hash, 31) + hashSeed.charCodeAt(i)) | 0;
     const 正 = (hash >>> 0) % 回退专名前缀.length;
     const 余 = Math.floor((hash >>> 0) / 回退专名前缀.length) % 回退专名后缀.length;
     return `${回退专名前缀[正]}${回退专名后缀[余]}`;

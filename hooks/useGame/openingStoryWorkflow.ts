@@ -1,5 +1,6 @@
 import { naturalProseSettingsService } from '../../services/naturalProseSettingsService';
 import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
+import { 补齐开局基础衣着 } from './stateTransforms';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { 校验响应未命中模板姓名黑名单 } from './sendWorkflow';
 import * as textAIService from '../../services/ai/text';
@@ -141,6 +142,9 @@ export const 修补并回写开局主角角色 = (
     }
 ): 开场命令基态 => {
     修补开局角色姓名占位(openingStateAfterCommands.角色, fallbackRole);
+    // 全部开局阶段（主剧情 / 变量生成 / 世界 / 规划 / 地图）此时才落盘完毕，衣着保险只能放在这里：
+    // 提前到 AI 数据落地之前会先占住槽位，把 AI 生成的衣物挤成背包里的重复件。
+    补齐开局基础衣着(openingStateAfterCommands.角色, { 题材模式: options?.题材模式 });
     deps.设置角色(deps.规范化角色物品容器映射(openingStateAfterCommands.角色, {
         启用饱腹口渴系统: options?.启用饱腹口渴系统,
         题材模式: options?.题材模式
@@ -316,7 +320,7 @@ type 开场剧情生成依赖 = {
     规范化女主剧情规划状态: (raw?: any) => 女主剧情规划结构;
     规范化同人剧情规划状态: (raw?: any) => 同人剧情规划结构 | undefined;
     规范化同人女主剧情规划状态: (raw?: any) => 同人女主剧情规划结构 | undefined;
-    规范化角色物品容器映射: (raw?: any, options?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; 补建缺失装备引用?: boolean; 补齐开局基础衣着?: boolean }) => 角色数据结构;
+    规范化角色物品容器映射: (raw?: any, options?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; 补建缺失装备引用?: boolean }) => 角色数据结构;
     规范化社交列表: (raw?: any[], options?: { 合并同名?: boolean }) => any[];
     规范化世界状态: (raw?: any) => 世界数据结构;
     规范化战斗状态: (raw?: any) => 战斗状态结构;
@@ -933,9 +937,7 @@ export const 执行开场剧情生成工作流 = async (
                 {
                     启用饱腹口渴系统: openingGameConfig.启用饱腹口渴系统,
                     题材模式: options?.开局配置?.题材模式,
-                    补建缺失装备引用: true,
-                    // 开局角色默认有上装 / 下装 / 鞋（凡品）；AI 明确给了衣物时不覆盖。
-                    补齐开局基础衣着: true
+                    补建缺失装备引用: true
                 }
             );
             const v2State: StoryV2EngineState = {
@@ -1532,6 +1534,15 @@ export const 执行开场剧情生成工作流 = async (
             finalEnv = 细化环境所在房间(finalWorld, finalEnv, finalSocial);
             finalSocial = 同步在场NPC当前位置(finalSocial, finalEnv, finalWorld);
             finalWorld = 补录环境所在房间(finalWorld, finalEnv);
+            // 全部开局阶段（主剧情 / 导演推演 / 变量生成 / 地图）此时才落盘完毕，衣着保险只能放在这里：
+            // 提前到 AI 数据落地之前会先占住槽位，把 AI 生成的衣物挤成背包里的重复件。
+            finalRole = deps.规范化角色物品容器映射(
+                补齐开局基础衣着(finalRole, { 题材模式: options?.开局配置?.题材模式 }),
+                {
+                    启用饱腹口渴系统: openingGameConfig.启用饱腹口渴系统,
+                    题材模式: options?.开局配置?.题材模式
+                }
+            );
             修补开局角色姓名占位(finalRole, normalizedOpeningRole);
             const finalGameTime = 环境时间转标准串(finalEnv) || initialGameTime;
             finalStory = deps.规范化剧情状态(finalStory, finalEnv);

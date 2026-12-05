@@ -1,4 +1,5 @@
 
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { 详细门派结构, 职位等级排序 } from '../../../models/sect';
 import { 门派位置文案, type 门派所在状态 } from '../../../utils/sectLibrary';
@@ -690,7 +691,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                          return (
                                              <div key={good.id} className="bg-black/40 border border-gray-700 p-4 rounded-lg flex flex-col gap-3 group hover:border-wuxia-gold/50 transition-colors">
                                                  <div className="flex justify-between items-start">
-                                                     <div className={`font-bold text-gray-100 ${品质文本 ? getRarityNameClass(品质文本) : ''}`}>{good.物品名称}</div>
+                                                     <div className={`font-bold text-gray-100 ${品质文本 ? getRarityNameClass(品质文本) : ''}`}>{去除展示引用括号(good.物品名称)}</div>
                                                      <span className="text-xs bg-gray-800 text-gray-100 px-1.5 py-0.5 rounded">{good.类型}</span>
                                                  </div>
                                                  <兑换物品属性区 good={good} />
