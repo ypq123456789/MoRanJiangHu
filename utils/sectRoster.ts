@@ -33,6 +33,19 @@ export const 读取同门名录 = (sect: 详细门派结构, { socialList, world
     const add = (m: 成员, realName = m.姓名) => {
         const key = normalizeNpcNameKey(realName);
         if (!key || names.has(key) || (m.id && ids.has(m.id))) return;
+        // 人物画像：成员简报本身可能没写这三项，但同名 NPC 的社交档案里就有
+        // 外貌描写 / 身材描写 / 核心性格特征。在名录数据层统一映射一次，桌面/手机都受益。
+        if (!m.外貌 || !m.体态 || !m.性格) {
+            const 同档 = (socialList || []).find((npc: any) => normalizeNpcNameKey(npc?.姓名) === key);
+            if (同档) {
+                m = {
+                    ...m,
+                    外貌: m.外貌 || String(同档.外貌描写 || '').trim() || undefined,
+                    体态: m.体态 || String(同档.身材描写 || '').trim() || undefined,
+                    性格: m.性格 || String(同档.核心性格特征 || '').trim() || undefined
+                };
+            }
+        }
         result.push(m);
         names.add(key);
         if (m.id) ids.add(m.id);
