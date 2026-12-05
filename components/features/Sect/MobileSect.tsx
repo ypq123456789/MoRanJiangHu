@@ -630,6 +630,13 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
                                             <span className="text-[9px] text-wuxia-gold bg-wuxia-gold/10 px-2 py-0.5 rounded border border-wuxia-gold/20">{mem.身份}</span>
                                         </div>
                                         <div className="text-[10px] text-gray-500 mt-1">{[mem.性别, mem.年龄 != null ? mem.年龄 + '岁' : '', mem.境界].filter(Boolean).join(' · ')}</div>
+                                        {(mem.外貌 || mem.体态 || mem.性格) && (
+                                            <div className="flex flex-wrap gap-1 mt-1 text-[9px]">
+                                                {mem.外貌 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">长相：{mem.外貌}</span>}
+                                                {mem.体态 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">体态：{mem.体态}</span>}
+                                                {mem.性格 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">性情：{mem.性格}</span>}
+                                            </div>
+                                        )}
                                         {mem.简介 && <p className="text-[11px] text-gray-400 mt-2">{mem.简介}</p>}
                                     </div>
                                 </button>

@@ -800,6 +800,13 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                     <span>{mem.年龄 != null ? mem.年龄 + '岁' : ''}</span>
                                                     <span className="text-wuxia-cyan">{mem.境界}</span>
                                                 </div>
+                                                {(mem.外貌 || mem.体态 || mem.性格) && (
+                                                    <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
+                                                        {mem.外貌 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">长相：{mem.外貌}</span>}
+                                                        {mem.体态 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">体态：{mem.体态}</span>}
+                                                        {mem.性格 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">性情：{mem.性格}</span>}
+                                                    </div>
+                                                )}
                                                 <p className={`text-sm font-serif border-t border-gray-800/50 pt-2 ${mem.简介 ? 'text-gray-200' : 'text-gray-600 italic'}`}>
                                                     "{mem.简介 || '暂无详细档案'}"
                                                 </p>
