@@ -33,6 +33,7 @@ import {
 import type { Instruct格式化消息 } from '../../utils/tavernTemplateEngine';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
 import { 提取响应规划文本 } from './thinkingContext';
+import { 提取最新历史剧情规划 } from './historyUtils';
 import { 变量命令提示词ID集合 } from '../../prompts/runtime/promptOwnership';
 
 type 消息角色 = 'system' | 'user' | 'assistant';
@@ -279,8 +280,10 @@ const 匹配酒馆COT占位符 = (content: string): boolean => (
 const 构建酒馆动态状态后缀 = (
     contextPieces: 酒馆上下文结构['contextPieces'],
     shortMemoryContext: string,
-    storyAppend: string
+    storyAppend: string,
+    latestPlanAppend = ''
 ): string => [
+    latestPlanAppend,
     contextPieces.离场NPC档案,
     contextPieces.剧情安排,
     storyAppend,
@@ -407,12 +410,16 @@ const 提取酒馆聊天记录内容 = (
 };
 
 const 构建酒馆聊天历史消息 = (
-    chatHistory: 聊天记录结构[]
+    chatHistory: 聊天记录结构[],
+    options?: { includeLastPlan?: boolean }
 ): Array<{ role: 'user' | 'assistant'; content: string }> => {
     const history = Array.isArray(chatHistory) ? chatHistory : [];
-    const lastPlannableIndex = history.reduce((lastIndex, item, index) => (
-        item?.role === 'assistant' && item?.structuredResponse ? index : lastIndex
-    ), -1);
+    const includeLastPlan = options?.includeLastPlan !== false;
+    const lastPlannableIndex = includeLastPlan
+        ? history.reduce((lastIndex, item, index) => (
+            item?.role === 'assistant' && item?.structuredResponse ? index : lastIndex
+        ), -1)
+        : -1;
     const messages: Array<{ role: 'user' | 'assistant'; content: string }> = [];
 
     history.forEach((item, index) => {
@@ -841,7 +848,8 @@ export const 构建酒馆预设消息链 = (params: {
         ? 构建酒馆动态状态后缀(
             params.context.contextPieces,
             params.context.shortMemoryContext,
-            typeof params.overrideStoryAppendPrompt === 'string' ? params.overrideStoryAppendPrompt.trim() : ''
+            typeof params.overrideStoryAppendPrompt === 'string' ? params.overrideStoryAppendPrompt.trim() : '',
+            提取最新历史剧情规划(params.chatHistory)
         )
         : '';
     const combinedWorldbookText = [
@@ -865,7 +873,9 @@ export const 构建酒馆预设消息链 = (params: {
             : dynamicTurnStateRaw)
         : '';
 
-    const historyMessages = 构建酒馆聊天历史消息(params.chatHistory);
+    const historyMessages = 构建酒馆聊天历史消息(params.chatHistory, {
+        includeLastPlan: !prefixCacheEnabled
+    });
     const rawLatestInput = (params.latestUserInput || '').trim();
     const regexEnabledLatestInput = classifiedRegexScripts.length > 0 && rawLatestInput
         ? 对用户输入执行酒馆正则(rawLatestInput, preset.extensions as Record<string, unknown> | undefined)

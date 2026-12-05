@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { 提取响应Token用量 } from '../services/ai/chatCompletionClient';
 import { 构建主剧情请求参数 } from '../hooks/useGame/mainStoryRequest';
+import { formatHistoryToScript, 提取最新历史剧情规划 } from '../hooks/useGame/historyUtils';
 import { 默认游戏设置 } from '../utils/gameSettings';
+import {
+    分析上下文分块缓存状态,
+    更新并对比上下文分块基线,
+    __测试__清空上下文哈希基线
+} from '../utils/promptBlockHash';
 
 describe('Prompt 前缀缓存统计与静态前缀拆分', () => {
     it('支持解析 OpenAI、DeepSeek、Claude 与 Gemini 的缓存命中用量', () => {
@@ -142,5 +148,75 @@ describe('Prompt 前缀缓存统计与静态前缀拆分', () => {
         expect(dynamicEntry1?.content).toContain('主角气血:100');
         expect(dynamicEntry2?.content).toContain('主角气血:85');
         expect(dynamicEntry2?.content).toContain('当前时间:巳时');
+    });
+
+    it('开启前缀缓存优化后，历史剧情规划从 script 剥离并后置，保持 script 严格追加不变', () => {
+        const turn1History: any[] = [
+            { role: 'user', content: '推开房门', gameTime: '辰时' },
+            {
+                role: 'assistant',
+                content: '',
+                gameTime: '辰时',
+                structuredResponse: {
+                    logs: [{ sender: '旁白', text: '晨雾微凉。' }],
+                    t_plan: '第1回合规划内容'
+                }
+            }
+        ];
+        const turn2History: any[] = [
+            ...turn1History,
+            { role: 'user', content: '走入庭院', gameTime: '巳时' },
+            {
+                role: 'assistant',
+                content: '',
+                gameTime: '巳时',
+                structuredResponse: {
+                    logs: [{ sender: '旁白', text: '石阶潮湿。' }],
+                    t_plan: '第2回合规划内容'
+                }
+            }
+        ];
+
+        const script1 = formatHistoryToScript(turn1History, { includeLastPlan: false });
+        const script2 = formatHistoryToScript(turn2History, { includeLastPlan: false });
+        expect(script1).not.toContain('第1回合规划内容');
+        expect(script2.startsWith(script1)).toBe(true);
+        expect(提取最新历史剧情规划(turn2History)).toContain('第2回合规划内容');
+        expect(提取最新历史剧情规划(turn2History)).not.toContain('第1回合规划内容');
+    });
+
+    it('支持分块短哈希对比并计算连续稳定前缀占比', () => {
+        __测试__清空上下文哈希基线();
+        const turn1Sections = [
+            { id: 'world_prompt', content: '固定世界观', uploadTokens: 1000 },
+            { id: 'rules', content: '固定规则', uploadTokens: 500 },
+            { id: 'dynamic_turn_state', content: '气血:100', uploadTokens: 500 }
+        ];
+        const baseline = 更新并对比上下文分块基线('main', turn1Sections);
+        expect(baseline.hasBaseline).toBe(false);
+
+        const turn2Sections = [
+            { id: 'world_prompt', content: '固定世界观', uploadTokens: 1000 },
+            { id: 'rules', content: '固定规则', uploadTokens: 500 },
+            { id: 'dynamic_turn_state', content: '气血:80', uploadTokens: 500 }
+        ];
+        const diff = 更新并对比上下文分块基线('main', turn2Sections);
+        expect(diff.hasBaseline).toBe(true);
+        expect(diff.stablePrefixCount).toBe(2);
+        expect(diff.stablePrefixTokens).toBe(1500);
+        expect(diff.stablePrefixPercent).toBe(75);
+        expect(diff.firstChangedId).toBe('dynamic_turn_state');
+        expect(diff.items.map((item) => item.status)).toEqual(['unchanged', 'unchanged', 'changed']);
+
+        // 同回合再次打开（快照未变）仍保留本回合相比上回合的对比状态
+        const reopened = 更新并对比上下文分块基线('main', turn2Sections);
+        expect(reopened.stablePrefixCount).toBe(2);
+        expect(reopened.items.map((item) => item.status)).toEqual(['unchanged', 'unchanged', 'changed']);
+
+        const pureAnalysis = 分析上下文分块缓存状态(
+            [...turn2Sections, { id: 'extra', content: '新增块', uploadTokens: 200 }],
+            { world_prompt: diff.items[0].hash, rules: diff.items[1].hash, dynamic_turn_state: diff.items[2].hash }
+        );
+        expect(pureAnalysis.items[3].status).toBe('added');
     });
 });

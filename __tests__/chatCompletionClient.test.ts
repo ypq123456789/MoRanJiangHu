@@ -268,11 +268,13 @@ describe('chatCompletionClient Claude compatible message normalization', () => {
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
             const requestBody = JSON.parse(String((init as RequestInit).body));
             const systemContent = requestBody.messages.find((message: 通用消息) => message.role === 'system')?.content || '';
-            const marker = systemContent.match(/\[CTXCHK:\w+\]/)?.[0];
+            const userContent = requestBody.messages.find((message: 通用消息) => message.role === 'user')?.content || '';
+            expect(systemContent).not.toContain('[CTXCHK:');
+            const marker = userContent.match(/\[CTXCHK:\w+\]/)?.[0];
             expect(marker).toBeTruthy();
-            expect(systemContent).toContain('最终响应末尾');
-            expect(systemContent).toContain('原样输出');
-            expect(systemContent).not.toContain('请忽略此标记');
+            expect(userContent).toContain('最终响应末尾');
+            expect(userContent).toContain('原样输出');
+            expect(userContent).not.toContain('请忽略此标记');
 
             return new Response(JSON.stringify({
                 choices: [{ message: { content: `正文内容\n${marker}` } }]
