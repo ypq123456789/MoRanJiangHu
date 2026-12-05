@@ -11,6 +11,7 @@ import { 补全门派商品实体字段, 获取物品明细分组 } from '../../
 import { 计算功法数值明细 } from '../../../utils/cultivationSystem';
 import { 从藏经阁条目创建功法 } from '../../../hooks/useGame/storyState';
 import type { OpeningConfig } from '../../../models/system';
+import { PromotionPyramid } from './PromotionPyramid';
 
 interface Props extends 同门资料来源 {
     sectData: 详细门派结构;
@@ -537,6 +538,13 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                 <div className="grid grid-cols-2 gap-6">
                                      <div className="bg-black/30 border border-gray-700 p-6 rounded-lg">
                                         <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{文案.rankPath}</h4>
+                                        <PromotionPyramid
+                                            ladder={文案.rankLadder}
+                                            members={展示成员列表}
+                                            规范化={显示职位}
+                                            当前职级={显示职位(sectData.玩家职位)}
+                                            标题="同门晋升之路"
+                                        />
                                         <div className="space-y-4 relative">
                                             {文案.rankLadder.map(({ rank, lvl, required, perks }) => {
                                                 const currentLvl = 当前职位步骤?.lvl || 0;

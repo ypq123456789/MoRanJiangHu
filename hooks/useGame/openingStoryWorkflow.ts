@@ -88,7 +88,7 @@ import { 保护开局生成门派状态 } from './storyState';
 import { 修复开局伙伴社交列表 } from '../../utils/openingCompanion';
 import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
-import { 同步在场NPC当前位置 } from './responseCommandProcessor';
+import { 同步在场NPC当前位置, 同步当前视角在场状态 } from './responseCommandProcessor';
 import { 生成地图更新 } from './mapUpdateWorkflow';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
 import { 渲染开局回合V2 } from '../../engine/storyV2/storyTurnRenderer';
@@ -1530,6 +1530,15 @@ export const 执行开场剧情生成工作流 = async (
                 }
             }
 
+            // 玩家反馈：女主跟主角同场，却没有出现在地图上。
+            // 根因：回合流程会调「同步当前视角在场状态」按对白发送者标记在场，开局流程漏了这一步，
+            // 于是女主虽然在正文开口说话、档案里也在社交列表，是否在场却仍是 false → 位置同步跳过她。
+            finalSocial = 同步当前视角在场状态(
+                displayAiData,
+                finalSocial,
+                finalRole?.姓名 || normalizedOpeningRole?.姓名,
+                finalEnv?.具体地点 || finalEnv?.小地点 || ''
+            );
             // 所有开局阶段落盘后统一同步在场 NPC 的当前位置到最底层子地点/房间
             finalEnv = 细化环境所在房间(finalWorld, finalEnv, finalSocial);
             finalSocial = 同步在场NPC当前位置(finalSocial, finalEnv, finalWorld);
