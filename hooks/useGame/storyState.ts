@@ -364,13 +364,19 @@ export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数
     }
     const currentWorld = openingBase.世界 || 创建开场空白世界();
     const currentEnv = openingBase.环境;
-    const initialLoc = mapLayers.length > 0 && !取文本(currentEnv?.具体地点) ? 提取世界基底初始落点(mapLayers, currentEnv) : null;
-    let nextEnv = initialLoc && currentEnv && !取文本(currentEnv.具体地点)
+    const 当前具体地点 = 取文本(currentEnv?.具体地点);
+    const initialLoc = mapLayers.length > 0 ? 提取世界基底初始落点(mapLayers, currentEnv) : null;
+    // 玩家反馈：主角又出生在城镇层而不是房间层。
+    // 旧版只在「具体地点为空」时才用最深层落点——AI 一旦写了城镇名就不再下沉。
+    // 现在只要最深层落点包含当前地点（说明当前只是上层节点），就继续下沉到地图树最底的房间；
+    // 若 AI 写的是一个不在最深路径上的特殊地点，则保留它，避免剧情语义冲突。
+    const 可下沉 = Boolean(initialLoc && (!当前具体地点 || initialLoc.具体地点.includes(当前具体地点)));
+    let nextEnv = initialLoc && currentEnv && 可下沉
         ? {
             ...currentEnv,
-            大地点: 取文本(currentEnv.大地点) || initialLoc.大地点,
-            中地点: 取文本(currentEnv.中地点) || initialLoc.中地点,
-            小地点: 取文本(currentEnv.小地点) || initialLoc.小地点,
+            大地点: initialLoc.大地点 || 取文本(currentEnv.大地点),
+            中地点: initialLoc.中地点 || 取文本(currentEnv.中地点),
+            小地点: initialLoc.小地点 || 取文本(currentEnv.小地点),
             具体地点: initialLoc.具体地点
         }
         : currentEnv && 细化环境所在房间({ ...currentWorld, 地图层级: mapLayers as any }, currentEnv);
@@ -973,6 +979,54 @@ const 去重开局任务列表 = (tasks: 任务结构[]): 任务结构[] => {
     return 规范化任务列表自动结算(exactDeduped) as 任务结构[];
 };
 
+/**
+ * 聚宝阁默认符箓。名称取自带预设立绘的成品符（兑换后背包里直接有图），
+ * 效果落在本作战斗体系实际使用的数值上（杀伤力 / 身法 / 防御），一次性消耗。
+ * 以前默认列表硬编码「符纸一沓」——那是一沓白纸，不是能用的符（玩家反馈：符纸一沓并没有修复）。
+ */
+const 仙侠符箓表: Array<{ 名称: string; 品质: string; 描述: string; 使用效果: Array<{ 目标属性: string; 数值: number; 依据: string }> }> = [
+    {
+        名称: '火球符', 品质: '凡品',
+        描述: '激发后掷出，火球炸裂灼伤单体，是入门弟子防身的常备符。',
+        使用效果: [{ 目标属性: '杀伤力', 数值: 6, 依据: '火球炸裂：对敌方造成火属性伤害。' }]
+    },
+    {
+        名称: '冰锥符', 品质: '凡品',
+        描述: '激发后射出一枚冰锥，冻伤单体，寒气还会拖慢对方身法。',
+        使用效果: [
+            { 目标属性: '杀伤力', 数值: 4, 依据: '冰锥穿刺：对敌方造成冰属性伤害。' },
+            { 目标属性: '敌方身法', 数值: -3, 依据: '寒气入体：目标身法下降。' }
+        ]
+    },
+    {
+        名称: '雷光符', 品质: '良品',
+        描述: '激发后引落一道雷光重创单体，对身着金属甲胄者尤为克制。',
+        使用效果: [{ 目标属性: '杀伤力', 数值: 12, 依据: '雷光贯体：对敌方造成雷属性伤害。' }]
+    },
+    {
+        名称: '金刚符', 品质: '良品',
+        描述: '贴身激发后真气护体，三息之内刀剑难伤。',
+        使用效果: [{ 目标属性: '防御', 数值: 5, 依据: '金光护体：自身防御提升。' }]
+    },
+    {
+        名称: '神行符', 品质: '良品',
+        描述: '贴于腿上激发，身轻如燕，三息之内步法远胜平时。',
+        使用效果: [{ 目标属性: '身法', 数值: 4, 依据: '御风而行：自身身法提升。' }]
+    }
+];
+
+const 构建符箓商品 = (id: string, 符: (typeof 仙侠符箓表)[number], 兑换价格: number, 库存: number, 要求职位: string) => ({
+    id,
+    物品名称: 符.名称,
+    类型: '符箓',
+    品质: 符.品质,
+    兑换价格,
+    库存,
+    要求职位,
+    描述: 符.描述,
+    使用效果: 符.使用效果
+});
+
 const 创建默认兑换列表 = (sectName = '本门', openingConfig?: OpeningConfig): 详细门派结构['兑换列表'] => {
     const seed = 生成稳定哈希(`${sectName}|${openingConfig?.题材模式 || ''}|exchange`);
     if (是无限流题材(openingConfig)) {
@@ -998,16 +1052,19 @@ const 创建默认兑换列表 = (sectName = '本门', openingConfig?: OpeningCo
         ] as any;
     }
     if (是仙侠宗门题材(openingConfig)) {
+        const 入门符 = 按种子取项(仙侠符箓表.filter((符) => 符.品质 === '凡品'), seed, 17);
+        const 进阶符 = 按种子取项(仙侠符箓表.filter((符) => 符.品质 === '良品'), seed, 5);
         return [
-            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|dan`).toString(36)}`, 物品名称: '回气丹', 类型: '丹药', 兑换价格: 45, 库存: 5, 要求职位: '杂役弟子' },
-            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|paper`).toString(36)}`, 物品名称: '符纸一沓', 类型: '材料', 兑换价格: 35, 库存: 6, 要求职位: '杂役弟子' },
-            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|jade`).toString(36)}`, 物品名称: '聚灵玉佩', 类型: '饰品', 兑换价格: 180, 库存: 1, 要求职位: '外门弟子' }
+            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|dan`).toString(36)}`, 物品名称: '回气丹', 类型: '丹药', 品质: '凡品', 兑换价格: 45, 库存: 5, 要求职位: '杂役弟子', 描述: '服下后丹田温热、气力回涌，回复内力 30 点，是弟子历练归来的常备丹。', 使用效果: [{ 目标属性: '当前内力', 数值: 30, 依据: '回气丹：服下后回复内力。' }] },
+            构建符箓商品(`xianxia_shop_${生成稳定哈希(`${sectName}|paper`).toString(36)}`, 入门符, 35, 6, '杂役弟子'),
+            构建符箓商品(`xianxia_shop_${生成稳定哈希(`${sectName}|talisman`).toString(36)}`, 进阶符, 90, 3, '外门弟子'),
+            { id: `xianxia_shop_${生成稳定哈希(`${sectName}|jade`).toString(36)}`, 物品名称: '聚灵玉佩', 类型: '饰品', 品质: '良品', 兑换价格: 180, 库存: 1, 要求职位: '外门弟子', 描述: '温养在身侧能缓缓聚拢灵气，佩着打坐事半功倍。' }
         ] as any;
     }
     return [
-        { id: `sect_shop_${生成稳定哈希(`${sectName}|medicine`).toString(36)}`, 物品名称: '金疮药', 类型: '丹药', 兑换价格: 30, 库存: 6, 要求职位: '杂役弟子' },
-        { id: `sect_shop_${生成稳定哈希(`${sectName}|guard`).toString(36)}`, 物品名称: '软皮护腕', 类型: '防具', 兑换价格: 80, 库存: 3, 要求职位: '杂役弟子' },
-        { id: `sect_shop_${生成稳定哈希(`${sectName}|manual`).toString(36)}`, 物品名称: `${提取门派典籍前缀(sectName)}入门手札`, 类型: '武学', 兑换价格: 150, 库存: 2, 要求职位: '外门弟子' }
+        { id: `sect_shop_${生成稳定哈希(`${sectName}|medicine`).toString(36)}`, 物品名称: '金创药', 类型: '丹药', 品质: '凡品', 兑换价格: 30, 库存: 6, 要求职位: '杂役弟子', 描述: '敷在伤口上止血生肌，回复全身血量 25 点，行走江湖的常备药。', 使用效果: [{ 目标属性: '全身血量', 数值: 25, 依据: '金创药：外敷后回复血量。' }] },
+        { id: `sect_shop_${生成稳定哈希(`${sectName}|guard`).toString(36)}`, 物品名称: '软皮护腕', 类型: '防具', 品质: '凡品', 兑换价格: 80, 库存: 3, 要求职位: '杂役弟子', 描述: '硝制软革缝成的护腕，挡得住寻常刀擦。', 装备位置: '手部', 覆盖部位: ['左手', '右手'], 物理防御: 2, 内功防御: 0 },
+        { id: `sect_shop_${生成稳定哈希(`${sectName}|manual`).toString(36)}`, 物品名称: `${提取门派典籍前缀(sectName)}入门手札`, 类型: '武学', 品质: '良品', 兑换价格: 150, 库存: 2, 要求职位: '外门弟子', 描述: '门中前辈整理的入门要诀，记着本门功法的口诀与练法。' }
     ];
 };
 
@@ -1023,8 +1080,33 @@ const 规范化兑换列表 = (items: any[], fallbackName: string, openingConfig
             // 聚宝阁卡片复用物品栏展示：透传 AI 生成的描述/品质/重量，缺失时保持 undefined，由展示层决定兜底
             ...(取文本(item?.描述) ? { 描述: 取文本(item?.描述) } : {}),
             ...(取文本(item?.品质) ? { 品质: 取文本(item?.品质) } : {}),
-            ...(取数字(item?.重量) > 0 ? { 重量: 取数字(item?.重量) } : {})
+            ...(取数字(item?.重量) > 0 ? { 重量: 取数字(item?.重量) } : {}),
+            // 数值字段同样透传：默认列表与 AI 写明的使用效果、攻防数值要在兑换落袋后原样生效，
+            // 补全函数只填缺失字段——这里若先把它们丢掉，成品符就只剩「按丹药兜底」的精力恢复。
+            ...(Array.isArray(item?.使用效果) && item.使用效果.length > 0 ? { 使用效果: item.使用效果 } : {}),
+            ...(取数字(item?.毒性) > 0 ? { 毒性: 取数字(item?.毒性) } : {}),
+            ...(取文本(item?.装备位置) ? { 装备位置: 取文本(item?.装备位置) } : {}),
+            ...(Array.isArray(item?.覆盖部位) && item.覆盖部位.length > 0 ? { 覆盖部位: item.覆盖部位 } : {}),
+            ...(取数字(item?.物理防御) > 0 ? { 物理防御: 取数字(item?.物理防御) } : {}),
+            ...(取数字(item?.内功防御) > 0 ? { 内功防御: 取数字(item?.内功防御) } : {}),
+            ...(取文本(item?.武器子类) ? { 武器子类: 取文本(item?.武器子类) } : {}),
+            ...(取数字(item?.最小攻击) > 0 ? { 最小攻击: 取数字(item?.最小攻击) } : {}),
+            ...(取数字(item?.最大攻击) > 0 ? { 最大攻击: 取数字(item?.最大攻击) } : {})
         }))
+        .map((item) => {
+            // 「符纸一沓 / 空白符纸 / 一叠符纸」是没有用途的半成品（玩家反馈：聚宝阁至今还有）。
+            // 换成成品符时连描述、使用效果一起换：旧描述写的是「一沓白纸」，挂在新名字下会对不上。
+            if (!/符纸|空白符|一沓符|一叠符|符箓材料/u.test(item.物品名称)) return item;
+            const 成品符 = 按种子取项(仙侠符箓表, Math.abs(生成稳定哈希(item.物品名称)), 0);
+            return {
+                ...item,
+                物品名称: 成品符.名称,
+                类型: '符箓',
+                品质: 成品符.品质,
+                描述: 成品符.描述,
+                使用效果: 成品符.使用效果
+            };
+        })
         .filter((item) => item.物品名称 && !含幕后生成占位文本(item.物品名称));
     return normalized.length > 0 ? normalized : 创建默认兑换列表(fallbackName, openingConfig);
 };
@@ -1772,9 +1854,9 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const id = 取文本(sourceId, base.ID);
     const 原始名称 = 取文本(sourceName, base.名称);
     // AI 常把宗旨句子截断当门派名（真实局「学与旧交会」）：不合专名规范就派生成稳定专名。
-    // 只对武侠/仙侠的宗门门派校验——无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，
-    // 套用武侠后缀反而会把合法名字洗成「玄衡堂」（CI 已用第七轮回小队用例卡住这条）。
-    const 是武侠类组织 = organizationKind === '宗门' || organizationKind === '门派';
+    // 只对武侠/仙侠的宗门门派校验（推导组织语义对未显式标注的武侠门派返回 ''）——
+    // 无限流「第七轮回小队」、末日营地、现代公司有自己的命名习惯，不能套用古风专名校验。
+    const 是武侠类组织 = !isApocalypseOrganization && !isInfiniteOrganization && !isModernOrganization;
     const name = (!是武侠类组织 || 是否无门派标识(原始名称) || 是合法组织专名(原始名称))
         ? 原始名称
         : 派生合法组织专名(原始名称);
@@ -1794,6 +1876,28 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
     const isActiveSect = hasActiveMarker && !hasExplicitInactiveMarker;
     if (!isActiveSect) return base;
     const displayName = isActiveSect && name === base.名称 ? (id === 'none' ? '青云山庄' : id) : name;
+    const 需替换脏门派名 = Boolean(
+        原始名称
+        && displayName
+        && 原始名称 !== displayName
+        && !是否无门派标识(原始名称)
+        && 原始名称.length >= 2
+    );
+    const 替换门派脏名引用 = (text: string): string => {
+        if (!text) return text;
+        let next = 需替换脏门派名 ? text.split(原始名称).join(displayName) : text;
+        if (是武侠类组织 && displayName && !是否无门派标识(displayName)) {
+            next = next.replace(
+                /^([\u4e00-\u9fa5]{2,8}?)(?=(?:立于山城要道|据守旧岭山门|传承数代|近年声势渐起)，宗旨是)/u,
+                (m) => (是合法组织专名(m) ? m : displayName)
+            );
+            next = next.replace(
+                /^([\u4e00-\u9fa5]{2,8}?)(?=(?:掌门|副掌门|长老|掌事师叔|外务执事|藏经阁值守|内门师兄|内门师姐|内门弟子|外门弟子|杂役弟子|当前门派成员)[，,])/u,
+                (m) => (是合法组织专名(m) ? m : displayName)
+            );
+        }
+        return next;
+    };
     const sourceExchange = Array.isArray(source?.兑换列表)
         ? source.兑换列表
         : Array.isArray(source?.商城)
@@ -1833,7 +1937,7 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
                 : undefined;
     const rawLibrary = sourceLibrary;
     const shouldReplaceLibrary = 题材资料库是否违和(rawLibrary, organizationKind);
-    const sourceIntro = 取文本(source?.简介 || source?.描述 || source?.intro);
+    const sourceIntro = 替换门派脏名引用(取文本(source?.简介 || source?.描述 || source?.intro));
     const safeIntro = sourceIntro && !含幕后生成占位文本(sourceIntro)
         ? sourceIntro
         : isApocalypseOrganization
@@ -1844,10 +1948,31 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
                 ? `${displayName}在现代城市中维持一组可承接的现实关系，围绕工作、合作、资源、人情和城市事务运转。`
                 : `${displayName}立足一方，门中事务围绕修行、贡献、同门互助与外务历练展开。`;
     const safeRules = Array.isArray(source?.门规) && source.门规.length > 0
-        ? source.门规.map((item: any) => 取文本(item)).filter((item: string) => item && !含幕后生成占位文本(item))
+        ? source.门规.map((item: any) => 替换门派脏名引用(取文本(item))).filter((item: string) => item && !含幕后生成占位文本(item))
         : [];
     const safeTasks = Array.isArray(source?.任务列表)
-        ? source.任务列表.filter((item: any) => !含幕后生成占位文本(item?.标题) && !含幕后生成占位文本(item?.描述))
+        ? source.任务列表
+            .filter((item: any) => !含幕后生成占位文本(item?.标题) && !含幕后生成占位文本(item?.描述))
+            .map((item: any) => (
+                item && typeof item === 'object'
+                    ? {
+                        ...item,
+                        ...(typeof item.标题 === 'string' ? { 标题: 替换门派脏名引用(item.标题) } : {}),
+                        ...(typeof item.描述 === 'string' ? { 描述: 替换门派脏名引用(item.描述) } : {}),
+                    }
+                    : item
+            ))
+        : [];
+    const normalizedMembers = isActiveSect
+        ? 补齐门派重要成员(sourceMembers).map((mem: any) => (
+            mem && typeof mem === 'object'
+                ? {
+                    ...mem,
+                    ...(typeof mem.简介 === 'string' ? { 简介: 替换门派脏名引用(mem.简介) } : {}),
+                    ...(typeof mem.身份 === 'string' ? { 身份: 替换门派脏名引用(mem.身份) } : {}),
+                }
+                : mem
+        ))
         : [];
     return {
         ID: id,
@@ -1877,7 +2002,7 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
         藏经阁列表: sourceLibrary.length > 0
             ? (shouldReplaceLibrary ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : sourceLibrary)
             : (isActiveSect ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : []),
-        重要成员: isActiveSect ? 补齐门派重要成员(sourceMembers) : []
+        重要成员: normalizedMembers
     };
 };
 

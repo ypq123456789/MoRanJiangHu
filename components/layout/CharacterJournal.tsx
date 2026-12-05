@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../utils/displayText';
 import React from 'react';
 import { 装备槽位列表 } from '../../utils/equipmentActions';
 import type { 角色数据结构, 装备槽位 } from '../../types';
@@ -115,7 +116,7 @@ function OutfitJournal({ character }: { character: 角色数据结构 }) {
         const value = typeof ref === 'string' ? ref.trim() : '';
         if (!value || value === '无') return { key, label, path, name: null };
         const item = character.物品列表?.find(item => item.ID === value || item.名称 === value);
-        return { key, label, path, name: item?.名称 || value };
+        return { key, label, path, name: 去除展示引用括号(item?.名称 || value) };
     });
     const worn = slots.filter(slot => slot.name);
     return (

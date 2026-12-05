@@ -9,7 +9,8 @@ import {
     获取物品可装备槽位,
     获取装备槽位标签
 } from '../../../utils/equipmentActions';
-import { 获取物品已选图标地址, 获取物品已选图标记录, 物品已在图库中, 提取图库物品名称, 查询用户图库图片 } from '../../../utils/itemImage';
+import { 获取物品已选图标地址, 获取物品候选图标地址列表, 获取物品已选图标记录, 物品已在图库中, 提取图库物品名称, 查询用户图库图片 } from '../../../utils/itemImage';
+import { ItemIconImage } from '../../ui/ItemIconImage';
 import type { 用户图库条目 } from '../../../services/dbService';
 import { 获取物品明细分组 } from '../../../utils/rulebook';
 import { 是否杂物类物品, 是否装备类物品 } from '../../../utils/inventoryActions';
@@ -330,27 +331,6 @@ const InventoryModal: React.FC<Props> = ({ character, openingConfig, onClose, on
                 : null;
             if (nextItem) setSelectedItem(nextItem);
     }
-};
-
-const ItemIconImage: React.FC<{
-    src: string;
-    alt: string;
-    fallback: React.ReactNode;
-    className?: string;
-    onClick?: React.MouseEventHandler<HTMLImageElement>;
-}> = ({ src, alt, fallback, className = 'h-full w-full object-cover', onClick }) => {
-    const [failed, setFailed] = useState(false);
-    if (!src || failed) return <>{fallback}</>;
-    return (
-        <img
-            src={src}
-            alt={alt}
-            className={className}
-            loading="lazy"
-            onError={() => setFailed(true)}
-            onClick={onClick}
-        />
-    );
 };
 
 const DetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupTitle, entry }) => (
@@ -709,7 +689,8 @@ const DetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupT
                                         const isEquipped = Boolean(item?.当前装备部位);
                                         const isSelected = selectedItem?.ID === item?.ID;
                                         const key = String(item?.ID ?? `${name}-${index}`);
-                                        const itemIconImage = 获取物品已选图标地址(item);
+                                        const itemIconCandidates = 获取物品候选图标地址列表(item, { preferThumb: true });
+                                        const itemIconImage = itemIconCandidates[0] || '';
 
                                         return (
                                             <button
@@ -738,12 +719,12 @@ const DetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupT
                                                     <div className={`flex h-full w-full items-center justify-center overflow-hidden ${styles.text}`}>
                                                         {itemIconImage ? (
                                                             <ItemIconImage
-                                                                src={itemIconImage}
+                                                                candidates={itemIconCandidates}
                                                                 alt={name}
                                                                 fallback={renderItemIcon(getSafeText(item?.类型), 'h-8 w-8 opacity-90 drop-shadow-md group-hover:opacity-100')}
-                                                                onClick={(event) => {
+                                                                onClick={(event, activeSrc) => {
                                                                     event.stopPropagation();
-                                                                    setImageViewer({ src: itemIconImage, alt: name });
+                                                                    setImageViewer({ src: activeSrc || itemIconImage, alt: name });
                                                                 }}
                                                             />
                                                         ) : (
@@ -772,7 +753,8 @@ const DetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupT
 
                         {selectedItem ? (
                             (() => {
-                                const selectedIconImage = 获取物品已选图标地址(selectedItem);
+                                const selectedIconCandidates = 获取物品候选图标地址列表(selectedItem, { preferThumb: false });
+                                const selectedIconImage = selectedIconCandidates[0] || 获取物品已选图标地址(selectedItem);
                                 return (
                             <div className="shrink-0 border-t border-wuxia-gold/20 bg-gradient-to-r from-black/95 via-[#08090b]/95 to-black/95 p-3 shadow-[0_-18px_45px_rgba(0,0,0,0.65)] backdrop-blur-md animate-fadeIn">
                                 <div className="grid min-w-0 items-start grid-cols-[minmax(300px,0.9fr)_minmax(460px,1.35fr)] gap-3">
@@ -789,7 +771,7 @@ const DetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupT
                                                     aria-label={`放大查看${getSafeText(selectedItem?.名称, '物品图标')}`}
                                                 >
                                                     <ItemIconImage
-                                                        src={selectedIconImage}
+                                                        candidates={selectedIconCandidates}
                                                         alt={getSafeText(selectedItem?.名称, '物品图标')}
                                                         fallback={renderItemIcon(getSafeText(selectedItem?.类型), `h-6 w-6 drop-shadow-md ${getRarityStyles(getSafeText(selectedItem?.品质)).text}`)}
                                                     />

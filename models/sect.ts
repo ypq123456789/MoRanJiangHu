@@ -63,6 +63,10 @@ export interface 门派成员简报 {
     境界: string;
     身份: string;
     简介: string; // 极短的简介
+    // 人物画像：从同名社交档案映射（外貌描写/身材描写/核心性格特征），供同门名录卡片展示
+    外貌?: string;
+    体态?: string;
+    性格?: string;
 }
 
 export interface 门派战力分布 {

@@ -3,6 +3,7 @@ import { 剧情系统结构 } from '../../../models/story';
 import { 剧情规划结构 } from '../../../models/storyPlan';
 import { 同人剧情规划结构 } from '../../../models/fandomPlanning/story';
 import { 净化玩家可见圣经文案, type DirectorWorldBible } from '../../../models/directorBible';
+import { 构建换章规则展示行 } from '../../../utils/storyRuleDisplay';
 
 interface Props {
     story: 剧情系统结构;
@@ -185,21 +186,19 @@ const StoryModal: React.FC<Props> = ({ story, storyPlan, directorBible, worldEve
                     {storyPlan && (
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                             <字段块 标题="当前章目标" 内容={取数组((storyPlan as any)?.当前章目标)} />
+                            {isFandomMode && (
+                                <字段块
+                                    标题="同人对齐信息"
+                                    内容={[
+                                        `章节范围：${对齐信息?.当前章节范围 || '未记录'}`,
+                                        `承接方式：${对齐信息?.当前承接方式 || '未记录'}`,
+                                        `已形成偏转：${取数组(对齐信息?.当前已形成偏转).join('；') || '暂无'}`
+                                    ]}
+                                />
+                            )}
                             <字段块
-                                标题={isFandomMode ? '同人对齐信息' : '换章规则'}
-                                内容={
-                                    isFandomMode
-                                        ? [
-                                            `章节范围：${对齐信息?.当前章节范围 || '未记录'}`,
-                                            `承接方式：${对齐信息?.当前承接方式 || '未记录'}`,
-                                            `已形成偏转：${取数组(对齐信息?.当前已形成偏转).join('；') || '暂无'}`
-                                        ]
-                                        : [
-                                            `本章完成判定：${取数组((换章规则 as any)?.本章完成判定).join('；') || '未设定'}`,
-                                            `允许切章条件：${取数组((换章规则 as any)?.允许切章条件).join('；') || '未设定'}`,
-                                            `禁止切章条件：${取数组((换章规则 as any)?.禁止切章条件).join('；') || '未设定'}`
-                                        ]
-                                }
+                                标题={isFandomMode ? '换组规则' : '换章规则'}
+                                内容={构建换章规则展示行(换章规则, isFandomMode)}
                             />
                         </div>
                     )}

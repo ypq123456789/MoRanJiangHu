@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useMemo, useState } from 'react';
 import { 详细门派结构, 职位等级排序 } from '../../../models/sect';
 import { 门派位置文案, type 门派所在状态 } from '../../../utils/sectLibrary';
@@ -9,6 +10,7 @@ import { 补全门派商品实体字段, 获取物品明细分组 } from '../../
 import { 计算功法数值明细 } from '../../../utils/cultivationSystem';
 import { 从藏经阁条目创建功法 } from '../../../hooks/useGame/storyState';
 import type { OpeningConfig } from '../../../models/system';
+import { PromotionPyramid } from './PromotionPyramid';
 
 interface Props extends 同门资料来源 {
     sectData: 详细门派结构;
@@ -502,7 +504,14 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
 
                             <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
                                 <div className="text-[10px] text-wuxia-gold/70 tracking-[0.3em] mb-2">{文案.rankPath}</div>
-                                <div className="space-y-2">
+                                <PromotionPyramid
+                                    ladder={文案.rankLadder}
+                                    members={展示成员列表}
+                                    规范化={显示职位}
+                                    当前职级={显示职位(sectData.玩家职位)}
+                                    标题="同门晋升之路"
+                                />
+                                <div className="mt-3 space-y-2">
                                     {文案.rankLadder
                                         .map(({ rank, lvl }) => {
                                             const currentLvl = 当前职位步骤?.lvl || 0;
@@ -546,7 +555,7 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
                                 const canExchange = 职位可达(good.要求职位) && sectData.玩家贡献 >= discountedPrice && good.库存 > 0;
                                 return (
                                     <div key={good.id} className="bg-black/40 border border-gray-800 rounded-xl p-3 space-y-2">
-                                        <div className={`text-sm text-gray-200 font-bold ${String(good?.品质 || '').trim() ? getRarityNameClass(String(good.品质).trim()) : ''}`}>{good.物品名称}</div>
+                                        <div className={`text-sm text-gray-200 font-bold ${String(good?.品质 || '').trim() ? getRarityNameClass(String(good.品质).trim()) : ''}`}>{去除展示引用括号(good.物品名称)}</div>
                                         <兑换物品属性区 good={good} />
                                         <div className="text-[10px] text-gray-500">要求 {显示职位(good.要求职位)}</div>
                                         <div className="flex items-center justify-between text-[10px]">
@@ -629,6 +638,13 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
                                             <span className="text-[9px] text-wuxia-gold bg-wuxia-gold/10 px-2 py-0.5 rounded border border-wuxia-gold/20">{mem.身份}</span>
                                         </div>
                                         <div className="text-[10px] text-gray-500 mt-1">{[mem.性别, mem.年龄 != null ? mem.年龄 + '岁' : '', mem.境界].filter(Boolean).join(' · ')}</div>
+                                        {(mem.外貌 || mem.体态 || mem.性格) && (
+                                            <div className="flex flex-wrap gap-1 mt-1 text-[9px]">
+                                                {mem.外貌 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">长相：{mem.外貌}</span>}
+                                                {mem.体态 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">体态：{mem.体态}</span>}
+                                                {mem.性格 && <span className="rounded bg-slate-800/50 px-1 text-slate-300">性情：{mem.性格}</span>}
+                                            </div>
+                                        )}
                                         {mem.简介 && <p className="text-[11px] text-gray-400 mt-2">{mem.简介}</p>}
                                     </div>
                                 </button>

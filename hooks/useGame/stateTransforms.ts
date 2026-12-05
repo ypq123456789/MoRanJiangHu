@@ -492,8 +492,6 @@ type 玩家BUFF规范化选项 = {
     题材模式?: unknown;
     /** 仅开局首轮初始化使用：装备槽位引用缺失物品时补建一条最小可用物品，而不是清成「无」。 */
     补建缺失装备引用?: boolean;
-    /** 仅开局建档使用：上装 / 下装 / 鞋 槽位为空时补一套凡品衣物（玩家反馈角色缺衣少鞋很奇怪）。 */
-    补齐开局基础衣着?: boolean;
 };
 
 const 读取BUFF规范化当前时间 = (value: unknown): string => {
@@ -794,8 +792,24 @@ const 应用出身天赋技艺推断 = (
         skill.描述 = `${params.reasonLabel || '因天赋与出身经历'}形成的${skill.名称}基础。`;
     });
 };
+/**
+ * 正文协议把物品引用写成《名称》或 <名称>。名称进入状态时去掉这层引用括号：
+ * 界面用按钮 / 卡片突出显示物品，书名号不该再出现在背包、装备栏、提示气泡这些地方。
+ * 只去「整条名字被一对括号包住」的情况，名字内部的括号保持原样。
+ */
+const 去除物品名引用括号 = (name: string): string => {
+    const trimmed = name.trim();
+    const wrapped = /^[《<＜]\s*(.+?)\s*[》>＞]$/u.exec(trimmed);
+    return wrapped ? wrapped[1].trim() : trimmed;
+};
+/** 物品引用是否指向同一件：忽略正文协议加在名字外层的引用括号。 */
+const 物品引用名相同 = (left: unknown, right: unknown): boolean => {
+    const l = 去除物品名引用括号(规范化文本(left));
+    const r = 去除物品名引用括号(规范化文本(right));
+    return l !== '' && l === r;
+};
 const 生成物品名称 = (item: any): string => {
-    const rawName = 规范化文本(item?.名称);
+    const rawName = 去除物品名引用括号(规范化文本(item?.名称));
     if (rawName && !未命名物品正则.test(rawName)) return rawName;
     const desc = 规范化文本(item?.描述);
     if (!desc) return '';
@@ -1925,51 +1939,105 @@ const 合并角色图片档案对象 = (leftRaw: any, rightRaw: any): any | unde
     };
 };
 
+type 开局基础衣着槽位 = {
+    槽位: '胸部' | '腿部' | '足部';
+    部位: '上装' | '下装' | '鞋';
+    类别: RegExp;
+    古风: { 名称: string; 描述: string };
+    现代: { 名称: string; 描述: string };
+};
+
+// 名称全部取自预置物品图片库的凡品防具（data/presetItemImages.ts），补出来的衣物自带立绘。
+const 开局基础衣着槽位表: 开局基础衣着槽位[] = [
+    {
+        槽位: '胸部',
+        部位: '上装',
+        类别: /衣|袍|衫|褂|袄|襖|甲|褙|夹克|外套|卫衣|衬衫|上衣/,
+        古风: { 名称: '布衣', 描述: '粗布缝成的日常上衣，浆洗得发白，遮体御寒而已。' },
+        现代: { 名称: '轻便夹克', 描述: '一件寻常的日常外套，耐磨耐脏，出门穿着。' }
+    },
+    {
+        槽位: '腿部',
+        部位: '下装',
+        类别: /裤|袴|裙|裳/,
+        古风: { 名称: '粗布长裤', 描述: '粗布长裤，裤脚磨得起毛，不碍行动。' },
+        现代: { 名称: '布长裤', 描述: '一条普通的长裤，穿着舒适，适合日常奔波。' }
+    },
+    {
+        槽位: '足部',
+        部位: '鞋',
+        类别: /鞋|靴|履/,
+        古风: { 名称: '布鞋', 描述: '千层底布鞋，走了不少路，鞋底已磨薄。' },
+        现代: { 名称: '运动鞋', 描述: '一双旧运动鞋，穿着随便走动不磨脚。' }
+    }
+];
+
+const 开局兜底衣着已清理标记 = '开局兜底衣着已清理';
+
 /**
- * 开局基础衣着：正常角色都有上装 / 下装 / 鞋（凡品、属性平平）。
+ * 开局衣着的第一来源是 AI：提示词要求建档时直接给每个角色生成上装 / 下装 / 鞋。
+ * 这里只是全部开局 AI 阶段落盘**之后**的最后一道保险，不是主路径。
  *
- * 玩家反馈（v2.0.13 真实局）：开局角色只有一件袍子，缺上装 / 下装 / 鞋，看着很奇怪。
- * 只在开局窗口调用（`补建缺失装备引用`），且只在对应槽位为空时补——
- * AI 明确写了不穿（槽位已被占用）或背包里已有同类衣物时不动。
+ * 只能在开局收尾处调用（见 `openingStoryWorkflow` 的两个终点）。
+ * v2.0.14–v2.0.16 把它挂在「应用开场基态 / 2.0 开局角色规范化」这两个 AI 数据落地之前的时点：
+ * 那时背包是空的，它先塞进一套硬编码衣物并占住槽位，AI 随后生成的衣物反而成了重复、鞋也穿不上去——
+ * 玩家看到的「粗布长裤 ×2」全部来自这里，不是 AI 重复生成。
+ *
+ * 逐槽位判断：槽位已有可解析的衣物 → 不动；背包里有同类衣物 → 直接穿上；确实没有才补一件。
  */
-const 补齐开局基础衣着 = (role: any): void => {
-    if (!role || typeof role !== 'object') return;
+export const 补齐开局基础衣着 = (role: any, options?: { 题材模式?: unknown }): any => {
+    if (!role || typeof role !== 'object') return role;
     const 装备 = role?.装备 && typeof role.装备 === 'object' && !Array.isArray(role.装备) ? role.装备 : null;
-    if (!装备) return;
+    if (!装备) return role;
     const 物品列表: any[] = Array.isArray(role?.物品列表) ? role.物品列表 : (role.物品列表 = []);
-    const 部位识别: Record<string, RegExp> = {
-        上装: /衣|袍|衫|褂|袄|甲|褙/,
-        下装: /裤|裙/,
-        鞋: /鞋|靴|履/
-    };
-    const 待补: Array<{ 槽位: string; 名称: string; 部位: string; 描述: string }> = [
-        { 槽位: '胸部', 名称: '青布短褂', 部位: '上装', 描述: '门下发的基础上装，粗布缝制，遮体御寒而已。' },
-        { 槽位: '腿部', 名称: '粗布长裤', 部位: '下装', 描述: '门下发的基础下装，耐磨耐脏，不碍行动。' },
-        { 槽位: '足部', 名称: '麻鞋', 部位: '鞋', 描述: '一双打了补丁的麻鞋，走山路勉强够用。' }
-    ];
-    for (const { 槽位, 名称, 部位, 描述 } of 待补) {
+    const group = 获取题材模式配置(options?.题材模式).group;
+    const 现代题材 = group === 'modern' || group === 'apocalypse';
+    for (const { 槽位, 部位, 类别, 古风, 现代 } of 开局基础衣着槽位表) {
         if (!(槽位 in 装备)) continue;
         const 现引用 = 规范化文本(装备[槽位]);
-        if (现引用 && 现引用 !== '无') continue;
-        const 已有 = 物品列表.find((item) => 部位识别[部位].test(规范化文本(item?.名称)));
+        if (现引用 && 现引用 !== '无' && 物品列表.some((item) => [规范化文本(item?.ID), 规范化文本(item?.名称)].includes(现引用))) {
+            continue;
+        }
+        const 已有 = 物品列表.find((item) => 类别.test(规范化文本(item?.名称)));
         if (已有) {
             装备[槽位] = 规范化文本(已有.ID) || 规范化文本(已有.名称);
+            已有.当前装备部位 = 槽位;
             continue;
         }
         const ID = `itm_base_${部位}`;
+        const { 名称, 描述 } = 现代题材 ? 现代 : 古风;
         if (!物品列表.some((item) => 规范化文本(item?.ID) === ID)) {
-            物品列表.push({
-                ID,
-                名称,
-                类型: '防具',
-                品质: '凡品',
-                描述,
-                堆叠数量: 1,
-                当前装备部位: 槽位
-            });
+            物品列表.push({ ID, 名称, 类型: '防具', 品质: '凡品', 描述, 堆叠数量: 1, 当前装备部位: 槽位 });
         }
         装备[槽位] = ID;
     }
+    return role;
+};
+
+/**
+ * v2.0.14–v2.0.16 开局存档修复（每个角色只执行一次）。
+ *
+ * 那几版的兜底衣着在 AI 数据落地前就被写进背包，AI 的衣物随后占了槽位，
+ * 兜底那几件（`itm_base_上装/下装/鞋`）成了没人穿的孤儿——这就是玩家截图里的「粗布长裤 ×2」。
+ * 判定条件收得很窄：只清「兜底前缀 + 同一槽位已经被别的衣物穿住」的条目。
+ * 玩家自己把这件衣服脱下来收进背包（槽位为空）不会被清。
+ */
+const 清理开局兜底衣着孤儿 = (role: any): void => {
+    if (!role || (role as any)[开局兜底衣着已清理标记] === true) return;
+    (role as any)[开局兜底衣着已清理标记] = true;
+    const 装备 = role?.装备 && typeof role.装备 === 'object' && !Array.isArray(role.装备) ? role.装备 : null;
+    if (!装备 || !Array.isArray(role?.物品列表) || role.物品列表.length === 0) return;
+    const 槽位按部位: Record<string, '胸部' | '腿部' | '足部'> = { 上装: '胸部', 下装: '腿部', 鞋: '足部' };
+    const 已被别的衣物穿住 = (item: any): boolean => {
+        const 部位 = /^itm_base_(上装|下装|鞋)$/.exec(规范化文本(item?.ID))?.[1];
+        if (!部位) return false;
+        const 槽位 = 槽位按部位[部位];
+        if (!(槽位 in 装备)) return false;
+        const 引用 = 规范化文本(装备[槽位]);
+        return Boolean(引用) && 引用 !== '无' && 引用 !== 规范化文本(item.ID) && 引用 !== 规范化文本(item.名称);
+    };
+    if (!role.物品列表.some(已被别的衣物穿住)) return;
+    role.物品列表 = role.物品列表.filter((item: any) => !已被别的衣物穿住(item));
 };
 
 const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF规范化选项): 角色数据结构 => {
@@ -2177,7 +2245,7 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
             const 引用 = item.待补装备引用;
             const 按ID = 正式物品.find(entry => entry.ID === 引用 || entry.ID === item.ID);
             const 同名候选 = !按ID && options?.补建缺失装备引用
-                ? 正式物品.filter(entry => entry.名称 === 引用 && (!entry.当前装备部位 || entry.当前装备部位 === item.当前装备部位))
+                ? 正式物品.filter(entry => 物品引用名相同(entry.名称, 引用) && (!entry.当前装备部位 || entry.当前装备部位 === item.当前装备部位))
                 : [];
             const 正式 = 按ID || (同名候选.length === 1 ? 同名候选[0] : undefined);
             if (正式) {
@@ -2207,7 +2275,7 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         const 解析ID = 旧名称到物品ID.get(ref);
         const 引用键 = new Set([ref, ...(解析ID ? [解析ID] : [])]);
         for (const item of deduped) {
-            if (引用键.has(规范化文本(item?.ID)) || 规范化文本(item?.名称) === ref) {
+            if (引用键.has(规范化文本(item?.ID)) || 物品引用名相同(item?.名称, ref)) {
                 首次合并装备引用集合.add(item);
             }
         }
@@ -2273,6 +2341,9 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         if (byId) return byId;
         const byName = deduped.find((item) => item?.名称 === idOrName);
         if (byName) return byName;
+        // AI 仍可能按正文协议把装备引用写成《粗布青衫》；档案里的名称已去掉引用括号，按去括号后的名字再找一次。
+        const byStrippedName = deduped.find((item) => 物品引用名相同(item?.名称, idOrName));
+        if (byStrippedName) return byStrippedName;
         // 名称迁移兜底：历史补建物品的旧 ID 名仍可能被装备栏引用。
         const 迁移ID = 旧名称到物品ID.get(idOrName);
         if (迁移ID) return itemById.get(迁移ID);
@@ -2577,8 +2648,9 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     }
     // 占位数值收口：归并完成后统一补耐久/价值，避免把 AI 给出的真实数值顶成默认值
     if (Array.isArray(role.物品列表)) role.物品列表.forEach((item: any) => 补足物品占位数值(item));
-    // 开局基础衣着：上装 / 下装 / 鞋（玩家反馈：开局角色缺上衣下装和鞋会很奇怪）。
-    if (options?.补齐开局基础衣着 === true) 补齐开局基础衣着(role);
+    // 衣物不再在这里补：AI 建档时直接生成，兜底只在开局全部阶段落盘后由 `补齐开局基础衣着` 收尾。
+    // 这里只修复 v2.0.14–v2.0.16 留下的兜底孤儿衣物（每个角色一次）。
+    清理开局兜底衣着孤儿(role);
     role.当前负重 = 清理旧储物字段并重算负重(role.物品列表);
     同步角色储物负重上限(role);
     // 多货币汇率系统：迁移旧单位名到新 ID

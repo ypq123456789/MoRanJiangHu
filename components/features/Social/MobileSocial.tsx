@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useEffect, useState } from 'react';
 import { NPC结构 } from '../../../models/social';
 import type { 香闺秘档部位类型 } from '../../../models/imageGeneration';
@@ -1498,7 +1499,7 @@ const MobileSocial: React.FC<Props> = ({
                                             <div className="flex flex-wrap gap-1.5">
                                                 {读取NPC背包(currentNPC).length > 0 ? 读取NPC背包(currentNPC).map((item, idx) => (
                                                     <span key={`${item.名称}-${idx}`} className="rounded border border-gray-700 bg-black/40 px-2 py-1 text-[9px] text-gray-300">
-                                                        {item.名称}{item.数量 && item.数量 > 1 ? ` x${item.数量}` : ''}
+                                                        {去除展示引用括号(item.名称)}{item.数量 && item.数量 > 1 ? ` x${item.数量}` : ''}
                                                     </span>
                                                 )) : <span className="text-[10px] text-gray-600">暂无物品</span>}
                                             </div>

@@ -1,4 +1,5 @@
 
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NPC结构 } from '../../../models/social';
@@ -1226,7 +1227,7 @@ const SocialModal: React.FC<Props> = ({
                                                     <div className="mb-2 text-[10px] tracking-[0.2em] text-wuxia-gold/70">装备</div>
                                                     <div className="space-y-1 text-xs text-gray-300">
                                                         {Object.entries((currentNPC as any).当前装备 || {}).length > 0 ? Object.entries((currentNPC as any).当前装备 || {}).map(([key, value]) => (
-                                                            <div key={key} className="flex justify-between gap-3"><span className="text-gray-500">{key}</span><span>{String(value || '无')}</span></div>
+                                                            <div key={key} className="flex justify-between gap-3"><span className="text-gray-500">{key}</span><span>{去除展示引用括号(String(value || '无'))}</span></div>
                                                         )) : <span className="text-xs text-gray-600">暂无装备</span>}
                                                     </div>
                                                 </div>
@@ -1235,7 +1236,7 @@ const SocialModal: React.FC<Props> = ({
                                                     <div className="flex flex-wrap gap-1.5">
                                                         {读取NPC背包(currentNPC).length > 0 ? 读取NPC背包(currentNPC).map((item, idx) => (
                                                             <span key={`${item.名称}-${idx}`} className="rounded border border-gray-700 bg-black/40 px-2 py-1 text-[10px] text-gray-300">
-                                                                {item.名称}{item.数量 && item.数量 > 1 ? ` x${item.数量}` : ''}
+                                                                {去除展示引用括号(item.名称)}{item.数量 && item.数量 > 1 ? ` x${item.数量}` : ''}
                                                             </span>
                                                         )) : <span className="text-xs text-gray-600">暂无物品</span>}
                                                     </div>

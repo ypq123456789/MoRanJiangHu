@@ -9,7 +9,8 @@ import {
     获取物品可装备槽位,
     获取装备槽位标签
 } from '../../../utils/equipmentActions';
-import { 获取物品已选图标地址, 物品已在图库中, 提取图库物品名称, 查询用户图库图片 } from '../../../utils/itemImage';
+import { 获取物品已选图标地址, 获取物品候选图标地址列表, 物品已在图库中, 提取图库物品名称, 查询用户图库图片 } from '../../../utils/itemImage';
+import { ItemIconImage } from '../../ui/ItemIconImage';
 import type { 用户图库条目 } from '../../../services/dbService';
 import { 获取物品明细分组 } from '../../../utils/rulebook';
 import { 是否杂物类物品, 是否装备类物品 } from '../../../utils/inventoryActions';
@@ -76,27 +77,6 @@ const renderItemIcon = (type: string, className: string) => {
         default:
             return <svg {...props}><path d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z" /></svg>;
     }
-};
-
-const ItemIconImage: React.FC<{
-    src: string;
-    alt: string;
-    fallback: React.ReactNode;
-    className?: string;
-    onClick?: React.MouseEventHandler<HTMLImageElement>;
-}> = ({ src, alt, fallback, className = 'h-full w-full object-cover', onClick }) => {
-    const [failed, setFailed] = useState(false);
-    if (!src || failed) return <>{fallback}</>;
-    return (
-        <img
-            src={src}
-            alt={alt}
-            className={className}
-            loading="lazy"
-            onError={() => setFailed(true)}
-            onClick={onClick}
-        />
-    );
 };
 
 const MobileDetailMetricCard: React.FC<{ groupTitle: string; entry: any }> = ({ groupTitle, entry }) => (
@@ -470,7 +450,8 @@ const MobileInventoryModal: React.FC<Props> = ({ character, openingConfig, onClo
                         const description = getSafeText(item?.描述);
                         const isEquipped = Boolean(item?.当前装备部位);
                         const key = String(item?.ID ?? `${name}-${index}`);
-                        const itemIconImage = 获取物品已选图标地址(item);
+                        const itemIconCandidates = 获取物品候选图标地址列表(item, { preferThumb: true });
+                        const itemIconImage = itemIconCandidates[0] || '';
 
                         return (
                             <button
@@ -483,12 +464,12 @@ const MobileInventoryModal: React.FC<Props> = ({ character, openingConfig, onClo
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded border border-gray-800 bg-black/60">
                                     {itemIconImage ? (
                                         <ItemIconImage
-                                            src={itemIconImage}
+                                            candidates={itemIconCandidates}
                                             alt={name}
                                             fallback={renderItemIcon(getSafeText(item?.类型), `w-6 h-6 opacity-80 ${styles.text}`)}
-                                            onClick={(event) => {
+                                            onClick={(event, activeSrc) => {
                                                 event.stopPropagation();
-                                                setImageViewer({ src: itemIconImage, alt: name });
+                                                setImageViewer({ src: activeSrc || itemIconImage, alt: name });
                                             }}
                                         />
                                     ) : (
@@ -526,12 +507,12 @@ const MobileInventoryModal: React.FC<Props> = ({ character, openingConfig, onClo
                                 {获取物品已选图标地址(selectedItem) ? (
                                     <button
                                         type="button"
-                                        onClick={() => setImageViewer({ src: 获取物品已选图标地址(selectedItem), alt: getSafeText(selectedItem?.名称, '物品图标') })}
+                                        onClick={() => setImageViewer({ src: 获取物品候选图标地址列表(selectedItem, { preferThumb: false })[0] || 获取物品已选图标地址(selectedItem), alt: getSafeText(selectedItem?.名称, '物品图标') })}
                                         className="h-8 w-8 shrink-0 overflow-hidden rounded border border-gray-700"
                                         aria-label={`放大查看${getSafeText(selectedItem?.名称, '物品图标')}`}
                                     >
                                         <ItemIconImage
-                                            src={获取物品已选图标地址(selectedItem)}
+                                            candidates={获取物品候选图标地址列表(selectedItem, { preferThumb: false })}
                                             alt={getSafeText(selectedItem?.名称, '物品图标')}
                                             fallback={renderItemIcon(getSafeText(selectedItem?.类型), 'w-5 h-5 opacity-80 text-gray-300')}
                                         />

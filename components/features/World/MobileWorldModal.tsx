@@ -12,6 +12,7 @@ interface Props {
     world: 世界数据结构;
     playerFactionId?: string;
     playerSect?: { ID?: string; 名称?: string };
+    playerContribution?: number;
     worldPrompt?: string;
     realmPrompt?: string;
     worldOverview?: 玩家可见世界圣经概览 | null;
@@ -152,6 +153,7 @@ const MobileWorldModal: React.FC<Props> = ({
     world,
     playerFactionId,
     playerSect,
+    playerContribution,
     worldPrompt = '',
     realmPrompt = '',
     worldOverview = null,
@@ -429,7 +431,7 @@ const MobileWorldModal: React.FC<Props> = ({
                         <div className="space-y-3">
                             <div className="px-2 pb-1 text-[11px] font-bold text-orange-300 tracking-widest">江湖势力</div>
                             <移动势力关系图 nodes={势力关系图数据.nodes} edges={势力关系图数据.edges} />
-                            <FactionReputationChart nodes={势力关系图数据.nodes} />
+                            <FactionReputationChart nodes={势力关系图数据.nodes} playerContribution={playerContribution} />
                             {势力列表.map((faction, idx) => {
                                 const factionId = typeof faction?.ID === 'string' ? faction.ID.trim() : '';
                                 const factionName = typeof faction?.名称 === 'string' ? faction.名称.trim() : '';

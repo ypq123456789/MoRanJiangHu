@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import WorldModal from '../components/features/World/WorldModal';
 import MobileWorldModal from '../components/features/World/MobileWorldModal';
+import { FactionReputationChart } from '../components/features/World/FactionReputationChart';
 import { 规范化世界状态 } from '../hooks/useGame/storyState';
 import { 校验变量命令是否登记 } from '../utils/variableRegistry';
 import { 构建势力关系图数据 } from '../utils/worldFactionRelations';
@@ -33,8 +34,19 @@ describe('势力声望', () => {
         const view = render(<Modal world={world} playerFactionId="A" onClose={() => {}} />);
         fireEvent.click(view.getByText(tab));
         const chart = within(view.getByRole('figure', { name: '主角势力声望' }));
-        for (const label of ['+27', '−49', '0', '未记录']) expect(chart.getAllByText(label).length).toBeGreaterThan(0);
+        // 玩家反馈（v2.0.16）：主角在自己所属势力里看的是「贡献」，不是声望。
+        expect(chart.getByText(/^贡献\s/)).toBeTruthy();
+        expect(chart.queryByText('+27')).toBeNull();
+        for (const label of ['−49', '0', '未记录']) expect(chart.getAllByText(label).length).toBeGreaterThan(0);
         expect(chart.getByText('江南水陆三十六舵船帮')).toBeTruthy();
         expect(view.getAllByText('主角所属')).toHaveLength(2);
+    });
+
+    it('传入门派贡献时显示具体数值，并说明所属势力按贡献衡量', () => {
+        const nodes = 构建势力关系图数据(world.势力列表, 'A').nodes;
+        const view = render(<FactionReputationChart nodes={nodes} playerContribution={30} />);
+        expect(view.getByText('贡献 30')).toBeTruthy();
+        expect(view.getByText(/所属势力以「贡献」衡量身份/)).toBeTruthy();
+        expect(view.queryByText('+27')).toBeNull();
     });
 });

@@ -114,6 +114,7 @@ const data = await page.evaluate(async () => {
             角色装备: (st?.角色 || last?.角色数据)?.装备 || null,
             社交: (st?.社交 || last?.社交 || []).map((n) => ({ 姓名: n?.姓名, 身份: n?.身份, 关系: n?.关系状态 || n?.关系 })),
             功法: ((st?.角色 || last?.角色数据)?.功法列表 || []).map((g) => ({ 名称: g?.名称, 类型: g?.类型, 武器限制: g?.武器限制 })),
+            物品: ((st?.角色 || last?.角色数据)?.物品列表 || []).map((x) => ({ 名称: x?.名称, 类型: x?.类型, 品质: x?.品质 })).slice(0, 30),
             世界势力: (st?.世界 || last?.世界)?.势力列表 || null
         }
     };
@@ -131,6 +132,7 @@ const 势力 = Array.isArray(data.raw.世界势力) ? data.raw.世界势力 : []
 const 关系边数 = 势力.reduce((n, f) => n + Object.keys(f?.关系网 || {}).length, 0);
 const 孤立势力 = 势力.filter((f) => Object.keys(f?.关系网 || {}).length === 0).map((f) => f?.名称);
 
+const 预设图名 = new Set((data.raw.物品 || []).map((x) => x?.名称).filter(Boolean));
 console.log('=== 断言结果 ===');
 console.log(JSON.stringify({
     存档数: data.saveCount,
@@ -148,6 +150,7 @@ console.log(JSON.stringify({
     功法类型: 功法.map((g) => `${g?.名称}(${g?.类型}/${g?.武器限制 || '-'})`).slice(0, 8),
     社交人数: 社交.length,
     社交含组织名: 社交.filter((n) => /金行|商会|镖局|剑宗|剑阁|帮|派|阁$|司$|府$|马帮/.test(String(n?.姓名 || ''))).map((n) => n.姓名),
+    物品名称: (data.raw.物品 || []).map((x) => `${x?.名称}(${x?.品质 || '-'})`).slice(0, 12),
     势力数: 势力.length,
     关系边数,
     孤立势力

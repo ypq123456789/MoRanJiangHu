@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { JudgmentThoughtBlock, NPC结构, 视觉设置结构 } from '../../../types';
@@ -7,7 +8,8 @@ import { use图片资源回源预取 } from '../../../hooks/useImageAssetPrefetc
 import { 构建区域文字样式 } from '../../../utils/visualSettings';
 import { 获取图片展示地址, 获取图片资源文本地址 } from '../../../utils/imageAssets';
 import { 根据差额校正判定结果 } from '../../../utils/judgmentFormat';
-import { 获取物品已选图标地址 } from '../../../utils/itemImage';
+import { 获取物品已选图标地址, 获取物品候选图标地址列表 } from '../../../utils/itemImage';
+import { ItemIconImage } from '../../ui/ItemIconImage';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { IconHeart, IconEye, IconBattery, IconShield, IconCompass, IconExplosion, IconDice, IconCoins } from '../../ui/Icons';
 
@@ -570,7 +572,8 @@ const ItemReferenceButton: React.FC<{
 }> = ({ name, item, onOpenInventoryItem }) => {
     const itemName = typeof item?.名称 === 'string' && item.名称.trim() ? item.名称.trim() : name;
     const itemRef = (typeof item?.ID === 'string' && item.ID.trim()) || itemName;
-    const iconUrl = 获取物品已选图标地址(item);
+    const iconCandidates = 获取物品候选图标地址列表(item, { preferThumb: true });
+    const iconUrl = iconCandidates[0] || 获取物品已选图标地址(item);
     const quality = typeof item?.品质 === 'string' ? item.品质.trim() : '';
     const type = typeof item?.类型 === 'string' ? item.类型.trim() : '';
     const count = Number(item?.堆叠数量);
@@ -601,7 +604,12 @@ const ItemReferenceButton: React.FC<{
                 <span className="mb-2 flex items-center gap-3">
                     <span className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border ${styles.border} ${styles.bg}`}>
                         {iconUrl ? (
-                            <img src={iconUrl} alt={itemName} className="h-full w-full object-cover" loading="lazy" />
+                            <ItemIconImage
+                                candidates={iconCandidates}
+                                alt={itemName}
+                                className="h-full w-full object-cover"
+                                fallback={<span className={`text-lg font-black ${styles.text}`}>{itemName.slice(0, 1) || '物'}</span>}
+                            />
                         ) : (
                             <span className={`text-lg font-black ${styles.text}`}>{itemName.slice(0, 1) || '物'}</span>
                         )}
@@ -1310,7 +1318,7 @@ export const RewardRenderer: React.FC<{ text: string; visualConfig?: 视觉设�
                             </span>
                             <div className="min-w-0">
                                 <div className="text-[11px] font-black tracking-[0.18em] text-amber-800/80">任务完成</div>
-                                <div className="truncate text-base font-black text-stone-950 sm:text-lg">{parsed.taskTitle}</div>
+                                <div className="truncate text-base font-black text-stone-950 sm:text-lg">{去除展示引用括号(parsed.taskTitle)}</div>
                             </div>
                         </div>
                         <div className="max-w-full rounded-lg border border-stone-300 bg-white/70 px-3 py-1.5 text-[12px] font-bold text-stone-800 shadow-sm">
@@ -1324,9 +1332,9 @@ export const RewardRenderer: React.FC<{ text: string; visualConfig?: 视觉设�
                                 <span
                                     key={`${reward}-${index}`}
                                     className={`max-w-full rounded-lg border px-2.5 py-1.5 text-[12px] font-black leading-relaxed shadow-sm ${奖励标签样式(reward)}`}
-                                    title={reward}
+                                    title={去除展示引用括号(reward)}
                                 >
-                                    {reward}
+                                    {去除展示引用括号(reward)}
                                 </span>
                             ))}
                         </div>

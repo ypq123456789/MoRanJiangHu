@@ -4,7 +4,8 @@ import { 角色数据结构, 装备槽位 } from '../../../types';
 import { 游戏物品 } from '../../../models/item';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { 获取图片展示地址, 获取图片资源文本地址 } from '../../../utils/imageAssets';
-import { 获取物品已选图标地址 } from '../../../utils/itemImage';
+import { 获取物品已选图标地址, 获取物品候选图标地址列表 } from '../../../utils/itemImage';
+import { ItemIconImage } from '../../ui/ItemIconImage';
 import { IconSwords, IconDagger, IconShield, IconArmor, IconBackpack, IconRing, IconBelt, IconHelmet, IconBoot, IconPants, IconGlove, IconHorse, ItemTypeIcon } from '../../ui/Icons';
 import { 获取物品可装备槽位, 计算装备评分, 装备物品到角色, 卸下角色装备 } from '../../../utils/equipmentActions';
 import { 格式化世界观BaseAmount, 获取世界观货币卡片信息, 获取货币完整单位标签, 获取货币显示模式 } from '../../../utils/currencyDisplay';
@@ -55,24 +56,6 @@ const 读取有效词条列表 = (item: any): any[] => {
         const value = Number(mod?.数值);
         return Boolean(name || attr || (Number.isFinite(value) && value !== 0));
     });
-};
-
-const ItemIconImage: React.FC<{
-    src: string;
-    alt: string;
-    fallback: React.ReactNode;
-}> = ({ src, alt, fallback }) => {
-    const [failed, setFailed] = useState(false);
-    if (!src || failed) return <>{fallback}</>;
-    return (
-        <img
-            src={src}
-            alt={alt}
-            className="h-full w-full rounded-lg object-cover"
-            loading="lazy"
-            onError={() => setFailed(true)}
-        />
-    );
 };
 
 const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, onCharacterChange }) => {
@@ -176,7 +159,8 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
     const renderSlot = (slot: { key: keyof typeof character.装备, label: string, icon: React.ReactNode }) => {
         const itemRef = character.装备[slot.key];
         const item = getItem(itemRef);
-        const itemIconImage = item ? 获取物品已选图标地址(item) : '';
+        const itemIconCandidates = item ? 获取物品候选图标地址列表(item, { preferThumb: true }) : [];
+        const itemIconImage = itemIconCandidates[0] || '';
         const qualityClass = item
             ? `${getRarityStyles(item.品质).border} ${getRarityStyles(item.品质).text} ${getRarityStyles(item.品质).bg} shadow-inner bg-opacity-10 border-opacity-50 hover:bg-opacity-20`
             : 'border-wuxia-gold/15 text-gray-400 border-dashed bg-black/30 hover:bg-black/50 hover:border-wuxia-gold/35';
@@ -193,8 +177,10 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
                 <div className={`w-9 h-9 md:w-12 md:h-12 shrink-0 rounded-lg md:rounded-xl flex items-center justify-center border ${item ? 'bg-black/50 border-white/10 shadow-lg text-wuxia-gold/90' : 'bg-black/60 border-gray-700/60 text-gray-400'}`}>
                     {itemIconImage ? (
                         <ItemIconImage
-                            src={itemIconImage}
+                            candidates={itemIconCandidates}
                             alt={item?.名称 || slot.label}
+                            className="h-full w-full rounded-lg object-cover"
+                            loading="eager"
                             fallback={<span className="scale-90 opacity-85 transition-opacity duration-300 group-hover:scale-110 group-hover:opacity-100 md:scale-100">{slot.icon}</span>}
                         />
                     ) : (
@@ -225,7 +211,8 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
         );
     };
 
-    const selectedItemIconImage = 获取物品已选图标地址(selectedItem);
+    const selectedItemIconCandidates = 获取物品候选图标地址列表(selectedItem, { preferThumb: false });
+    const selectedItemIconImage = selectedItemIconCandidates[0] || 获取物品已选图标地址(selectedItem);
 
     return (
         <>
@@ -375,7 +362,13 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
                                         aria-label={selectedItemIconImage ? `放大查看${selectedItem.名称}` : undefined}
                                     >
                                         {selectedItemIconImage ? (
-                                            <img src={selectedItemIconImage} alt={selectedItem.名称 || '装备图标'} className="h-full w-full object-cover" />
+                                            <ItemIconImage
+                                                candidates={selectedItemIconCandidates}
+                                                alt={selectedItem.名称 || '装备图标'}
+                                                className="h-full w-full object-cover"
+                                                loading="eager"
+                                                fallback={<span className="drop-shadow-md"><ItemTypeIcon type={selectedItem.类型} size={36} /></span>}
+                                            />
                                         ) : (
                                             <span className="drop-shadow-md">
                                                 <ItemTypeIcon type={selectedItem.类型} size={36} />

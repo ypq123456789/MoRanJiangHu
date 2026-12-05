@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { 任务分类列表, 任务结构, 任务类型 } from '../../../models/task';
 import { 提取任务世界, 规范化任务列表自动结算 } from '../../../utils/taskCompat';
 import type { 题材界面文案 } from '../../../utils/resourceLabels';
+import { 去除展示引用括号 } from '../../../utils/displayText';
 
 interface Props {
     tasks: 任务结构[];
@@ -115,7 +116,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                         <div className="bg-black/40 border border-gray-800 rounded-xl p-4 space-y-3">
                             <div className="flex items-start justify-between gap-3">
                                 <div>
-                                    <div className="text-lg text-wuxia-gold font-serif font-bold">{currentTask.标题}</div>
+                                    <div className="text-lg text-wuxia-gold font-serif font-bold">{去除展示引用括号(currentTask.标题)}</div>
                                     <div className="text-[10px] text-gray-500 mt-1">{文案?.任务发布字段 || '发布人'} {currentTask.发布人} · {getLocationDisplay(currentTask)}</div>
                                 </div>
                                 <div className="flex items-start gap-2">
@@ -140,7 +141,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                             <div className="text-[10px] text-gray-500">
                                 {文案?.任务推荐字段 || '推荐境界'} <span className="text-wuxia-cyan">{currentTask.推荐境界}</span>
                             </div>
-                            <p className="text-sm text-gray-300 font-serif leading-relaxed">“{currentTask.描述}”</p>
+                            <p className="text-sm text-gray-300 font-serif leading-relaxed">“{去除展示引用括号(currentTask.描述)}”</p>
                             <div className="flex gap-2 flex-wrap">
                                 {getTaskLabels(currentTask).slice(0, 4).map((label) => (
                                     <span key={label} className={`text-[9px] px-2 py-0.5 rounded border ${getTypeLabelColor(label === '营地' ? '门派' : label)}`}>{label}</span>
@@ -163,7 +164,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                                     </div>
                                     <div className="flex-1">
                                         <div className={`text-[11px] ${obj.完成状态 ? 'text-gray-500 line-through' : 'text-gray-200'}`}>
-                                            {obj.描述}
+                                            {去除展示引用括号(obj.描述)}
                                         </div>
                                         <div className="mt-1 h-1.5 w-full bg-gray-900 rounded-full overflow-hidden">
                                             <div
@@ -193,7 +194,7 @@ const MobileTask: React.FC<Props> = ({ tasks, onDeleteTask, onClose, playerSect,
                                 >
                                     <div className="flex justify-between items-start mb-1">
                                         <span className={`font-bold font-serif text-sm ${isSelected ? 'text-wuxia-gold' : 'text-gray-300'}`}>
-                                            {task.标题}
+                                            {去除展示引用括号(task.标题)}
                                         </span>
                                         <span className={`text-[10px] ${getStatusColor(task.当前状态)}`}>{task.当前状态}</span>
                                     </div>

@@ -1,3 +1,4 @@
+import { 去除展示引用括号 } from './utils/displayText';
 import React from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import TopBar from './components/layout/TopBar';
@@ -3491,8 +3492,8 @@ const App: React.FC = () => {
                                             </div>
                                         )}
                                         <div className="min-w-0 flex-1">
-                                            <div className="font-semibold" style={{ fontSize: 'var(--ui-compact-font-size, 14px)' }}>{toast.title}</div>
-                                            <div className="mt-1 opacity-90" style={{ fontSize: 'var(--ui-compact-font-size, 14px)', lineHeight: '1.55' }}>{toast.message}</div>
+                                            <div className="font-semibold" style={{ fontSize: 'var(--ui-compact-font-size, 14px)' }}>{去除展示引用括号(toast.title)}</div>
+                                            <div className="mt-1 opacity-90" style={{ fontSize: 'var(--ui-compact-font-size, 14px)', lineHeight: '1.55' }}>{去除展示引用括号(toast.message)}</div>
                                         </div>
                                         <button
                                             type="button"
@@ -4349,6 +4350,7 @@ const App: React.FC = () => {
                                     world={state.世界}
                                     playerFactionId={state.角色?.所属门派ID}
                                     playerSect={state.玩家门派}
+                                    playerContribution={Number(state.玩家门派?.玩家贡献 || 0)}
                                     worldPrompt={currentWorldPrompt}
                                     realmPrompt={启用修炼体系 ? currentRealmPrompt : ''}
                                     worldOverview={currentWorldOverview}
@@ -4368,6 +4370,7 @@ const App: React.FC = () => {
                                     world={state.世界}
                                     playerFactionId={state.角色?.所属门派ID}
                                     playerSect={state.玩家门派}
+                                    playerContribution={Number(state.玩家门派?.玩家贡献 || 0)}
                                     worldPrompt={currentWorldPrompt}
                                     realmPrompt={启用修炼体系 ? currentRealmPrompt : ''}
                                     worldOverview={currentWorldOverview}

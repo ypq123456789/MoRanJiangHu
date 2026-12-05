@@ -12,6 +12,7 @@ interface Props {
     world: 世界数据结构;
     playerFactionId?: string;
     playerSect?: { ID?: string; 名称?: string };
+    playerContribution?: number;
     worldPrompt?: string;
     realmPrompt?: string;
     worldOverview?: 玩家可见世界圣经概览 | null;
@@ -156,6 +157,7 @@ const WorldModal: React.FC<Props> = ({
     world,
     playerFactionId,
     playerSect,
+    playerContribution,
     worldPrompt = '',
     realmPrompt = '',
     worldOverview = null,
@@ -479,7 +481,7 @@ const WorldModal: React.FC<Props> = ({
                                         <div className="text-[10px] text-gray-500">共 {势力关系图数据.nodes.length} 方</div>
                                     </div>
                                     <势力关系图 nodes={势力关系图数据.nodes} edges={势力关系图数据.edges} />
-                                    <FactionReputationChart nodes={势力关系图数据.nodes} />
+                                    <FactionReputationChart nodes={势力关系图数据.nodes} playerContribution={playerContribution} />
                                     {势力列表.length > 0 ? (
                                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                                             {势力列表.map((faction, idx) => {

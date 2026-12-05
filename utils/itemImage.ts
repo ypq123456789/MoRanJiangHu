@@ -1,7 +1,7 @@
 import type { 游戏物品, 物品生图结果 } from '../models/item';
 import type { 题材模式类型 } from '../models/system';
 import { 获取图片展示地址, 是否远程图片地址 } from './imageAssets';
-import { 获取预置物品图片URL, 精确匹配预置图片 } from '../data/presetItemImages';
+import { 获取预置物品图片URL, 精确匹配预置图片, 匹配结构化预置图片 } from '../data/presetItemImages';
 
 const 读取物品生图历史 = (item?: 游戏物品 | null): 物品生图结果[] => {
     if (!Array.isArray(item?.图片档案?.生图历史)) return [];
@@ -139,6 +139,75 @@ export const 获取物品已选图标地址 = (item?: 游戏物品 | null): stri
 };
 
 export const 物品已有可用图标 = (item?: 游戏物品 | null): boolean => Boolean(获取物品已选图标地址(item));
+
+const 预置图线上主站 = 'https://msjh.bacon159.pp.ua';
+const 预置图线上备站 = 'https://msjh.bacon.de5.net';
+
+const 获取匹配的预置物品名称 = (item?: 游戏物品 | null): string => {
+    if (!item || typeof item !== 'object') return '';
+    const candidateNames = [
+        (item as any)?.规范物品名称,
+        (item as any)?.预设物品名称,
+        (item as any)?.标准物品名称,
+        (item as any)?.基础物品名称,
+        (item as any)?.图片匹配名称,
+        (item as any)?.名称
+    ].map((value) => typeof value === 'string' ? value.trim() : '').filter(Boolean);
+    for (const name of candidateNames) {
+        const hit = 匹配结构化预置图片(name);
+        if (hit?.名称) return hit.名称;
+    }
+    return '';
+};
+
+const 构建预置物品镜像地址列表 = (presetName: string, preferThumb = true): string[] => {
+    if (!presetName) return [];
+    const encoded = encodeURIComponent(presetName);
+    const thumbPath = `/api/preset-image/thumbs/${encoded}.webp`;
+    const fullPath = `/api/preset-image/${encoded}.png`;
+    const paths = preferThumb ? [thumbPath, fullPath] : [fullPath, thumbPath];
+
+    const host = typeof window !== 'undefined' ? String(window.location?.hostname || '').toLowerCase() : '';
+    const isPrimaryHost = host === 'msjh.bacon159.pp.ua';
+    const isBackupHost = host === 'msjh.bacon.de5.net';
+
+    const urls: string[] = [];
+    if (isPrimaryHost || isBackupHost) {
+        for (const p of paths) urls.push(p);
+        const otherOrigin = isPrimaryHost ? 预置图线上备站 : 预置图线上主站;
+        for (const p of paths) urls.push(`${otherOrigin}${p}`);
+    } else {
+        for (const p of paths) {
+            urls.push(`${预置图线上主站}${p}`);
+            urls.push(`${预置图线上备站}${p}`);
+        }
+    }
+    return urls;
+};
+
+/**
+ * 返回物品图标候选地址列表：首选主地址（含 nodeimage 预置图或用户生图），
+ * 若预置图源站因代理/网络握手失败触发 img onError，自动顺延到 OneDrive 预置图镜像。
+ */
+export const 获取物品候选图标地址列表 = (
+    item?: 游戏物品 | null,
+    options?: { preferThumb?: boolean }
+): string[] => {
+    const primary = 获取物品已选图标地址(item);
+    const presetName = 获取匹配的预置物品名称(item);
+    const fallbacks = presetName
+        ? 构建预置物品镜像地址列表(presetName, options?.preferThumb !== false)
+        : [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const url of [primary, ...fallbacks]) {
+        const trimmed = typeof url === 'string' ? url.trim() : '';
+        if (!trimmed || seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        result.push(trimmed);
+    }
+    return result;
+};
 
 export const 合并物品图片档案 = (item: 游戏物品, result: 物品生图结果) => {
     const archive = item.图片档案 && typeof item.图片档案 === 'object' ? item.图片档案 : {};

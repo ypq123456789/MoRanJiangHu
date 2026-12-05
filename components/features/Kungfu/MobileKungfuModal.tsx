@@ -148,6 +148,20 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                             })}
                             {safeSkills.length === 0 && <div className="text-xs text-gray-600 py-6 w-full text-center">{文案.empty}</div>}
                         </div>
+                        {/* 一键最优装配作用于全部槽位，放在功法列表底部，而不是某一门功法的详情里 */}
+                        {character && onUpdateCharacter && safeSkills.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const res = 一键最优装配功法(safeSkills, slots);
+                                    setActionFeedback(res.message);
+                                    onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
+                                }}
+                                className="mt-3 w-full rounded border border-sky-500/40 bg-sky-950/40 px-3 py-1.5 text-xs text-sky-200 [html[data-theme='day']_&]:border-sky-500/60 [html[data-theme='day']_&]:bg-sky-50 [html[data-theme='day']_&]:text-sky-900"
+                            >
+                                一键最优装配
+                            </button>
+                        )}
                     </div>
 
                     {current ? (
@@ -277,17 +291,6 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                                 </button>
                                                             ))
                                                         )}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                const res = 一键最优装配功法(safeSkills, slots);
-                                                                setActionFeedback(res.message);
-                                                                onUpdateCharacter({ ...character, 功法装配: res.slots, 功法装配手动管理: true }, res.message);
-                                                            }}
-                                                            className="rounded border border-sky-500/40 bg-sky-950/40 px-2.5 py-1 text-[11px] text-sky-200"
-                                                        >
-                                                            一键最优装配
-                                                        </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => {

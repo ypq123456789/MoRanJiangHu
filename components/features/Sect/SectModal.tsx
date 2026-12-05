@@ -1,4 +1,5 @@
 
+import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { 详细门派结构, 职位等级排序 } from '../../../models/sect';
 import { 门派位置文案, type 门派所在状态 } from '../../../utils/sectLibrary';
@@ -10,6 +11,7 @@ import { 补全门派商品实体字段, 获取物品明细分组 } from '../../
 import { 计算功法数值明细 } from '../../../utils/cultivationSystem';
 import { 从藏经阁条目创建功法 } from '../../../hooks/useGame/storyState';
 import type { OpeningConfig } from '../../../models/system';
+import { PromotionPyramid } from './PromotionPyramid';
 
 interface Props extends 同门资料来源 {
     sectData: 详细门派结构;
@@ -536,6 +538,13 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                 <div className="grid grid-cols-2 gap-6">
                                      <div className="bg-black/30 border border-gray-700 p-6 rounded-lg">
                                         <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{文案.rankPath}</h4>
+                                        <PromotionPyramid
+                                            ladder={文案.rankLadder}
+                                            members={展示成员列表}
+                                            规范化={显示职位}
+                                            当前职级={显示职位(sectData.玩家职位)}
+                                            标题="同门晋升之路"
+                                        />
                                         <div className="space-y-4 relative">
                                             {文案.rankLadder.map(({ rank, lvl, required, perks }) => {
                                                 const currentLvl = 当前职位步骤?.lvl || 0;
@@ -690,7 +699,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                          return (
                                              <div key={good.id} className="bg-black/40 border border-gray-700 p-4 rounded-lg flex flex-col gap-3 group hover:border-wuxia-gold/50 transition-colors">
                                                  <div className="flex justify-between items-start">
-                                                     <div className={`font-bold text-gray-100 ${品质文本 ? getRarityNameClass(品质文本) : ''}`}>{good.物品名称}</div>
+                                                     <div className={`font-bold text-gray-100 ${品质文本 ? getRarityNameClass(品质文本) : ''}`}>{去除展示引用括号(good.物品名称)}</div>
                                                      <span className="text-xs bg-gray-800 text-gray-100 px-1.5 py-0.5 rounded">{good.类型}</span>
                                                  </div>
                                                  <兑换物品属性区 good={good} />
@@ -799,6 +808,13 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                     <span>{mem.年龄 != null ? mem.年龄 + '岁' : ''}</span>
                                                     <span className="text-wuxia-cyan">{mem.境界}</span>
                                                 </div>
+                                                {(mem.外貌 || mem.体态 || mem.性格) && (
+                                                    <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
+                                                        {mem.外貌 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">长相：{mem.外貌}</span>}
+                                                        {mem.体态 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">体态：{mem.体态}</span>}
+                                                        {mem.性格 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">性情：{mem.性格}</span>}
+                                                    </div>
+                                                )}
                                                 <p className={`text-sm font-serif border-t border-gray-800/50 pt-2 ${mem.简介 ? 'text-gray-200' : 'text-gray-600 italic'}`}>
                                                     "{mem.简介 || '暂无详细档案'}"
                                                 </p>
