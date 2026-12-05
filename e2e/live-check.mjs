@@ -40,9 +40,70 @@ await ctx.addInitScript(([u, p]) => {
 }, [USER, PASS]);
 const page = await ctx.newPage();
 page.setDefaultTimeout(15000);
+
+// 🔴 覆盖模型必须真的落到请求上：
+// 1) 启动时 useGameState 优先读 IndexedDB 的 api_settings，本地镜像只是兜底 ——
+//    只改镜像/只改 configs[0].model 都不会生效（实测请求仍是云端的 4 hy）。
+// 2) 阶段模型读 功能模型占位.*使用模型，不读渠道 model。
+// 3) 云端设置自动同步会在启动后静默回灌，把设置改回云端值。
+// 因此在页面内包装 fetch 改写请求体 model（不用 Playwright route：route.continue 改写
+// 请求体会让网关返回「无效流式响应」，实测第一枪就挂）。
+const 原始模型 = [];
+const 服务端回显模型 = [];
+const 无效数据行 = [];
+await ctx.addInitScript((model) => {
+    const 原始fetch = window.fetch;
+    const 改写 = (json) => {
+        if (!json || typeof json !== 'object' || typeof json.model !== 'string' || !json.model) return null;
+        window.__E2E_ORIGINAL_MODELS__ = window.__E2E_ORIGINAL_MODELS__ || [];
+        window.__E2E_ORIGINAL_MODELS__.push(json.model);
+        return { ...json, model };
+    };
+    window.fetch = async (input, init) => {
+        try {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (/chat\/completions|\/api\/ai-relay/.test(url)) {
+                if (init && typeof init.body === 'string') {
+                    const next = 改写(JSON.parse(init.body));
+                    if (next) init = { ...init, body: JSON.stringify(next) };
+                } else if (input && typeof input === 'object' && typeof input.clone === 'function') {
+                    const text = await input.clone().text();
+                    const next = 改写(JSON.parse(text));
+                    if (next) input = new Request(input, { body: JSON.stringify(next) });
+                }
+            }
+        } catch { /* 解析失败原样放行 */ }
+        return 原始fetch(input, init);
+    };
+}, MODEL);
+// OpenAI 兼容网关会在响应体里回显 model —— 这是「服务端真的收到了 3.6」的唯一硬证据；
+// 同时抓出解析不了的 data 行，用来定位「无效流式响应」。
+page.on('response', (res) => {
+    if (!/chat\/completions|\/api\/ai-relay/.test(res.url())) return;
+    res.text().then((t) => {
+        const m = /"model"\s*:\s*"([^"]+)"/.exec(t || '');
+        服务端回显模型.push(m ? m[1] : '(响应体无 model 字段)');
+        for (const line of (t || '').split('\n')) {
+            const s = line.trim();
+            if (!s.startsWith('data:') || s === 'data: [DONE]') continue;
+            try { JSON.parse(s.slice(5).trim()); } catch { 无效数据行.push(s.slice(0, 300)); }
+        }
+    }).catch(() => 服务端回显模型.push('(读取响应体失败)'));
+});
+
 const ai = [];
+const aiModels = [];
 const errors = [];
-page.on('request', (r) => { const u = r.url(); if (/chat\/completions|\/api\/ai-relay/.test(u)) ai.push(u); });
+page.on('request', (r) => {
+    const u = r.url();
+    if (!/chat\/completions|\/api\/ai-relay/.test(u)) return;
+    ai.push(u);
+    // 记录每次请求真实下发的 model：只改渠道 model 是不够的，
+    // 变量/世界/规划/地图阶段读的是 功能模型占位.*使用模型（云端存的是 4 hy）。
+    let model = '';
+    try { const d = r.postData(); if (d) model = String(JSON.parse(d).model || ''); } catch { /* 非 JSON 体忽略 */ }
+    aiModels.push(model || '(未解析)');
+});
 page.on('pageerror', (e) => { errors.push('PAGEERROR: ' + String(e.message).slice(0, 160)); mark('pageerror', { msg: String(e.message).slice(0, 120) }); });
 page.on('console', (m) => {
     const t = m.text();
@@ -59,17 +120,31 @@ try {
         const cloud = await import('/services/cloudPlayService.ts');
         const sync = await import('/services/cloudSettingsSync.ts');
         const db = await import('/services/dbService.ts');
+        const follow = await import('/utils/workflowModelFollow.ts');
         await cloud.登录云端游玩账号(window.__E2E_SYNC_USER__, window.__E2E_SYNC_PASSWORD__);
         await sync.拉取云端设置(undefined, { silent: true });
         const raw = await db.读取设置('api_settings');
         const s = raw ? (raw.值 ?? raw.value ?? raw) : null;
-        if (s && s.configs?.[0]) {
-            if (overrideModel) s.configs[0].model = overrideModel;
-            if (overrideBase) s.configs[0].baseUrl = overrideBase;
-            if (overrideKey) s.configs[0].apiKey = overrideKey;
+        if (!s || !Array.isArray(s.configs) || !s.configs.length) return { error: 'no api_settings' };
+        // 必须按 activeConfigId 定位渠道，configs[0] 未必是当前渠道。
+        const active = s.configs.find((c) => c.id === s.activeConfigId) || s.configs[0];
+        if (overrideModel) active.model = overrideModel;
+        if (overrideBase) active.baseUrl = overrideBase;
+        if (overrideKey) active.apiKey = overrideKey;
+        // 关键：各生成阶段读 功能模型占位.*使用模型，只改渠道 model 的话
+        // 变量/世界/规划/地图阶段仍然打云端存的旧模型（实测一直是 4 hy）。
+        let 套用 = null;
+        if (overrideModel) {
+            const r = follow.套用主剧情模型到生成阶段(s, { 渠道ID: active.id, 模型: overrideModel });
+            if (r.ok) { s.功能模型占位 = r.设置.功能模型占位; s.主剧情模型跟随 = r.设置.主剧情模型跟随; 套用 = r.阶段; }
         }
-        if (s) localStorage.setItem('moranjianghu.apiConfig.localMirror.v1', JSON.stringify(s));
-        return { channel: s?.configs?.[0]?.名称, model: s?.configs?.[0]?.model, baseUrl: s?.configs?.[0]?.baseUrl };
+        localStorage.setItem('moranjianghu.apiConfig.localMirror.v1', JSON.stringify(s));
+        const f = s.功能模型占位 || {};
+        return {
+            channel: active.名称, model: active.model, baseUrl: active.baseUrl,
+            套用阶段: 套用,
+            阶段模型: Object.fromEntries(Object.entries(f).filter(([k]) => /使用模型$/.test(k) && String(f[k] || '').trim()))
+        };
     }, { overrideModel: MODEL, overrideBase: BASE_URL, overrideKey: API_KEY });
     mark('cloud-config', cred);
 
@@ -128,14 +203,14 @@ try {
     let lastAi = 0;
     let stagnant = 0;
     let saved = 0;
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 48; i += 1) {
         await page.waitForTimeout(15000);
         saved = await countSaves().catch(() => 0);
         const view = await page.evaluate(() => {
             const t = document.body.innerText || '';
             return { len: t.length, gen: /生成中|正在生成数据|等待正文输出|已等待/.test(t) };
         }).catch(() => ({ len: 0, gen: false }));
-        mark('poll', { i, ai: ai.length, saves: saved, len: view.len, gen: view.gen, stagnant, apiErrors: errors.length });
+        mark('poll', { i, ai: ai.length, saves: saved, len: view.len, gen: view.gen, stagnant, apiErrors: errors.length, models: aiModels.slice(-6) });
         if (saved > 0) { await page.waitForTimeout(5000); break; }
         if (errors.some((e) => /429|usage limit/.test(e))) { mark('abort-quota'); throw new Error('QUOTA_EXHAUSTED'); }
         stagnant = ai.length === lastAi ? stagnant + 1 : 0;
@@ -145,10 +220,14 @@ try {
     if (!saved) throw new Error('NO_SAVE_TIMEOUT');
 
     await page.screenshot({ path: `${OUT}/main.png` });
-    mark('saved', { ai: ai.length });
+    const 模型统计 = aiModels.reduce((m, x) => { m[x] = (m[x] || 0) + 1; return m; }, {});
+    const 原始模型统计 = (data.应用原模型 || []).reduce((m, x) => { m[x] = (m[x] || 0) + 1; return m; }, {});
+    mark('saved', { ai: ai.length, 模型统计, 原始模型统计 });
 
     // 全套断言（一次跑尽量多验证）
     const data = await page.evaluate(async () => {
+        const itemImage = await import('/utils/itemImage.ts');
+        const preset = await import('/data/presetItemImages.ts');
         const req = indexedDB.open('WuxiaGameDB');
         const db = await new Promise((res, rej) => { req.onerror = () => rej(req.error); req.onsuccess = () => res(req.result); });
         const saves = await new Promise((res, rej) => {
@@ -195,18 +274,56 @@ try {
             正文行数: 正文行.length,
             对话行数: 正文行.filter((l) => /^【[^】]{1,8}】/.test(l)).length,
             疑似无主对白行: 正文行.filter((l) => l.length <= 200 && 口语.test(l) && !/^【/.test(l)).slice(0, 5),
-            功法: ((role?.功法列表 || [])).map((g) => ({ 名称: g?.名称, 类型: g?.类型, 简介: String(g?.描述 || '').slice(0, 80) }))
+            功法: ((role?.功法列表 || [])).map((g) => ({ 名称: g?.名称, 类型: g?.类型, 简介: String(g?.描述 || '').slice(0, 120) })),
+            地图: (world?.地图层级 || []).map((n) => ({ ID: n?.ID, 名称: n?.名称, 层级: n?.层级, 人物数: (n?.人物ID列表 || []).length })),
+            环境落点: { 大地点: st?.环境?.大地点, 中地点: st?.环境?.中地点, 小地点: st?.环境?.小地点, 具体地点: st?.环境?.具体地点 },
+            在场NPC: (Array.isArray(st?.社交) ? st.社交 : []).filter((n) => n?.是否在场 === true).map((n) => n?.姓名).slice(0, 10),
+            // 「装备栏没图片」用应用自己的图标解析函数判定，而不是只看名字像不像。
+            装备图: (() => {
+                const 槽位 = ['头部', '胸部', '腿部', '足部', '手部', '腰部', '背部', '主武器', '副武器'];
+                const 列表 = Array.isArray(role?.物品列表) ? role.物品列表 : [];
+                const out = {};
+                for (const 槽 of 槽位) {
+                    const id = role?.装备?.[槽];
+                    if (!id || id === '无') continue;
+                    const item = 列表.find((x) => String(x?.ID) === String(id));
+                    out[槽] = {
+                        ID: id,
+                        名称: item?.名称 || '(物品列表里找不到)',
+                        有图: Boolean(itemImage.获取物品已选图标地址(item)),
+                        预置图命中: Boolean(preset.获取预置物品图片URL(String(item?.名称 || ''), item?.类型, item?.品质))
+                    };
+                }
+                return out;
+            })(),
+            物品有图统计: (() => {
+                const 列表 = Array.isArray(role?.物品列表) ? role.物品列表 : [];
+                const 有图 = 列表.filter((x) => Boolean(itemImage.获取物品已选图标地址(x)));
+                return { 总数: 列表.length, 有图: 有图.length, 无图: 列表.filter((x) => !itemImage.获取物品已选图标地址(x)).map((x) => x?.名称) };
+            })(),
+            应用原模型: window.__E2E_ORIGINAL_MODELS__ || [],
+            原始存档: last
         };
     });
+    // 原始存档单独落盘：UI 项（装备图/晋升金字塔/一键装配位置/贡献）用存档回放验证，不再烧 AI 额度。
+    writeFileSync(`${OUT}/save.json`, JSON.stringify(data.原始存档), 'utf-8');
+    delete data.原始存档;
     writeFileSync(`${OUT}/assert.json`, JSON.stringify(data, null, 1), 'utf-8');
 
     const 防具重复 = {};
     for (const it of data.物品) if (it.类型 === '防具') { const k = `${it.名称}|${it.品质}`; 防具重复[k] = (防具重复[k] || 0) + 1; }
     const 孤儿 = data.物品.filter((x) => String(x.ID || '').startsWith('itm_base_') && ![data.装备?.胸部, data.装备?.腿部, data.装备?.足部].includes(x.ID)).map((x) => x.名称);
     const result = {
+        模型: MODEL,
+        实际下发模型: `${MODEL} × ${(data.应用原模型 || []).length}（页面内 fetch 改写）`,
+        应用请求模型统计: 原始模型统计,
+        服务端回显模型统计: 服务端回显模型.reduce((m, x) => { m[x] = (m[x] || 0) + 1; return m; }, {}),
+        无效数据行: 无效数据行.slice(0, 5),
         门派名: data.门派名,
         门派简介: data.门派简介,
         衣着: { 上装: data.装备?.胸部, 下装: data.装备?.腿部, 鞋: data.装备?.足部 },
+        装备图: data.装备图,
+        物品有图统计: data.物品有图统计,
         防具重复: Object.entries(防具重复).filter(([, n]) => n > 1).map(([k, n]) => `${k}×${n}`),
         兜底孤儿: 孤儿,
         符纸残留: data.兑换.filter((x) => /符纸|空白符|一沓符|一叠符/.test(String(x.名称))).map((x) => x.名称),
@@ -231,7 +348,10 @@ try {
         环境: data.环境,
         对话行数: data.对话行数,
         疑似无主对白: data.疑似无主对白行,
-        功法: data.功法.map((g) => `${g.名称}(${g.类型})`)
+        功法: data.功法.map((g) => `${g.名称}(${g.类型})：${g.简介}`),
+        环境落点: data.环境落点,
+        地图最深层: data.地图.filter((n) => n.层级 === '子地点').slice(-3),
+        在场NPC: data.在场NPC
     };
     writeFileSync(`${OUT}/result.json`, JSON.stringify(result, null, 1), 'utf-8');
     mark('assert-done', result);

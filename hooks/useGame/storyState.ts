@@ -364,13 +364,19 @@ export const 合并世界基底到开场状态 = <T extends { 世界?: 世界数
     }
     const currentWorld = openingBase.世界 || 创建开场空白世界();
     const currentEnv = openingBase.环境;
-    const initialLoc = mapLayers.length > 0 && !取文本(currentEnv?.具体地点) ? 提取世界基底初始落点(mapLayers, currentEnv) : null;
-    let nextEnv = initialLoc && currentEnv && !取文本(currentEnv.具体地点)
+    const 当前具体地点 = 取文本(currentEnv?.具体地点);
+    const initialLoc = mapLayers.length > 0 ? 提取世界基底初始落点(mapLayers, currentEnv) : null;
+    // 玩家反馈：主角又出生在城镇层而不是房间层。
+    // 旧版只在「具体地点为空」时才用最深层落点——AI 一旦写了城镇名就不再下沉。
+    // 现在只要最深层落点包含当前地点（说明当前只是上层节点），就继续下沉到地图树最底的房间；
+    // 若 AI 写的是一个不在最深路径上的特殊地点，则保留它，避免剧情语义冲突。
+    const 可下沉 = Boolean(initialLoc && (!当前具体地点 || initialLoc.具体地点.includes(当前具体地点)));
+    let nextEnv = initialLoc && currentEnv && 可下沉
         ? {
             ...currentEnv,
-            大地点: 取文本(currentEnv.大地点) || initialLoc.大地点,
-            中地点: 取文本(currentEnv.中地点) || initialLoc.中地点,
-            小地点: 取文本(currentEnv.小地点) || initialLoc.小地点,
+            大地点: initialLoc.大地点 || 取文本(currentEnv.大地点),
+            中地点: initialLoc.中地点 || 取文本(currentEnv.中地点),
+            小地点: initialLoc.小地点 || 取文本(currentEnv.小地点),
             具体地点: initialLoc.具体地点
         }
         : currentEnv && 细化环境所在房间({ ...currentWorld, 地图层级: mapLayers as any }, currentEnv);
