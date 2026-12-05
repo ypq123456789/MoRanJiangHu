@@ -7,6 +7,8 @@ const OUT = 'F:/code/MoRanJiangHu/.tmp-e2e-out/e2e-live';
 mkdirSync(OUT, { recursive: true });
 const PROGRESS = `${OUT}/progress.jsonl`;
 const MODEL = process.env.E2E_MODEL || '抗截断-pg-gemini-3.5-flash-lite';
+const BASE_URL = process.env.E2E_BASE_URL || '';
+const API_KEY = process.env.E2E_API_KEY || '';
 const USER = process.env.MORAN_E2E_SYNC_USER || '';
 const PASS = process.env.MORAN_E2E_SYNC_PASSWORD || '';
 if (!USER || !PASS) throw new Error('缺少 MORAN_E2E_SYNC_USER / MORAN_E2E_SYNC_PASSWORD');
@@ -40,7 +42,7 @@ const page = await ctx.newPage();
 page.setDefaultTimeout(15000);
 const ai = [];
 const errors = [];
-page.on('request', (r) => { const u = r.url(); if (u.includes('gcli.ggchan.dev') || u.includes('/api/ai-relay')) ai.push(u); });
+page.on('request', (r) => { const u = r.url(); if (/chat\/completions|\/api\/ai-relay/.test(u)) ai.push(u); });
 page.on('pageerror', (e) => { errors.push('PAGEERROR: ' + String(e.message).slice(0, 160)); mark('pageerror', { msg: String(e.message).slice(0, 120) }); });
 page.on('console', (m) => {
     const t = m.text();
@@ -53,7 +55,7 @@ page.on('console', (m) => {
 try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
     mark('page-loaded');
-    const cred = await page.evaluate(async (overrideModel) => {
+    const cred = await page.evaluate(async ({ overrideModel, overrideBase, overrideKey }) => {
         const cloud = await import('/services/cloudPlayService.ts');
         const sync = await import('/services/cloudSettingsSync.ts');
         const db = await import('/services/dbService.ts');
@@ -61,10 +63,14 @@ try {
         await sync.拉取云端设置(undefined, { silent: true });
         const raw = await db.读取设置('api_settings');
         const s = raw ? (raw.值 ?? raw.value ?? raw) : null;
-        if (s && overrideModel && s.configs?.[0]) s.configs[0].model = overrideModel;
+        if (s && s.configs?.[0]) {
+            if (overrideModel) s.configs[0].model = overrideModel;
+            if (overrideBase) s.configs[0].baseUrl = overrideBase;
+            if (overrideKey) s.configs[0].apiKey = overrideKey;
+        }
         if (s) localStorage.setItem('moranjianghu.apiConfig.localMirror.v1', JSON.stringify(s));
-        return { channel: s?.configs?.[0]?.名称, model: s?.configs?.[0]?.model };
-    }, MODEL);
+        return { channel: s?.configs?.[0]?.名称, model: s?.configs?.[0]?.model, baseUrl: s?.configs?.[0]?.baseUrl };
+    }, { overrideModel: MODEL, overrideBase: BASE_URL, overrideKey: API_KEY });
     mark('cloud-config', cred);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
