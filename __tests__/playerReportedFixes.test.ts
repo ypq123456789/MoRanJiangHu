@@ -45,7 +45,7 @@ describe('5 项实机反馈专项回归测试', () => {
         expect(normalized.装备?.腰部).toBe(bags[0].ID);
     });
 
-    it('2. 活跃宗门含已知同门但缺失掌门/副掌门/真传弟子时自动补足掌门及每一梯队最少 1 人', () => {
+    it('2. 活跃宗门缺失掌门时自动补出掌门，但不再为每个空缺职级硬塞占位同门（晋升金字塔允许中间层空缺）', () => {
         const sect = 规范化门派状态({
             ID: 'sect_chengxiao',
             名称: '澄霄真宫',
@@ -70,9 +70,14 @@ describe('5 项实机反馈专项回归测试', () => {
             { rank: '杂役弟子', lvl: 1 }
         ];
         const grouped = 按职级分组(ladder, sect.重要成员, (r) => r);
-        for (const step of ladder) {
-            expect((grouped.get(step.rank) || []).length, `职级「${step.rank}」不应为空`).toBeGreaterThanOrEqual(1);
-        }
+        // 掌门不能缺席：缺掌门时会补一名具名掌门
+        expect((grouped.get('掌门') || []).length, '职级「掌门」不应为空').toBe(1);
+        // 玩家反馈：层级不必逐层满编，中间层级空缺更真实 —— 原档案没有副掌门/真传弟子时保持空缺，不再灌占位 NPC
+        expect(grouped.get('副掌门') || []).toEqual([]);
+        expect(grouped.get('真传弟子') || []).toEqual([]);
+        // 原本具名的同门原样保留在各自职级
+        expect((grouped.get('长老') || []).map((m) => m.姓名)).toContain('韩映雪');
+        expect((grouped.get('执事') || []).map((m) => m.姓名)).toContain('陆听澜');
         // 原成员索引仍保留在开头，不破坏兼容测试断言
         expect(sect.重要成员[0]?.姓名).toBe('韩映雪');
     });
@@ -101,9 +106,11 @@ describe('5 项实机反馈专项回归测试', () => {
             重要成员: [{ id: 'm1', 姓名: '韩映雪', 身份: '长老' }]
         });
         const modalHtml = renderToStaticMarkup(React.createElement(SectModal, { sectData: sect, onClose: () => {} }));
-        const pyramidPos = modalHtml.indexOf('同门晋升之路');
+        // 玩家后来要求删掉「同门晋升之路」这行标题，直接以金字塔区块本身定位
+        const pyramidPos = modalHtml.indexOf('promotion-pyramid');
         const contribPos = modalHtml.indexOf('贡献点总览');
         expect(pyramidPos).toBeGreaterThan(-1);
+        expect(modalHtml).not.toContain('同门晋升之路');
         expect(contribPos).toBeGreaterThan(pyramidPos);
     });
 

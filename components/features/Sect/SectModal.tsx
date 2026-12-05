@@ -292,8 +292,8 @@ const 藏经功法预览区: React.FC<{ book: any; sectName: string; openingConf
     return (
         <div className="mt-3 rounded border border-emerald-400/20 bg-emerald-950/15 px-3 py-2">
             <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold tracking-widest text-emerald-200/90">初习增益预览（第 1 重）</span>
-                <span className="text-[10px] text-gray-400">学成登记后可在能力面板查看完整层级路线</span>
+                <span className="shrink-0 whitespace-nowrap text-[11px] font-bold tracking-widest text-emerald-200/90">初习增益预览（第 1 重）</span>
+                <span className="ml-2 text-right text-[10px] leading-4 text-gray-400">学成登记后可在能力面板查看完整层级路线</span>
             </div>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {数值条目.map((entry) => (
@@ -543,39 +543,8 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                             members={展示成员列表}
                                             规范化={显示职位}
                                             当前职级={显示职位(sectData.玩家职位)}
-                                            标题="同门晋升之路"
+                                            当前累计贡献={累计贡献}
                                         />
-                                        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3 relative">
-                                            {文案.rankLadder.map(({ rank, lvl, required, perks }) => {
-                                                const currentLvl = 当前职位步骤?.lvl || 0;
-                                                const isCurrent = rank === 当前职位名称;
-                                                const isPassed = lvl < currentLvl;
-                                                const contributionReady = 累计贡献 >= required;
-
-                                                if (lvl > currentLvl + 2 || lvl < currentLvl - 1) return null;
-
-                                                return (
-                                                    <div key={rank} className={`flex items-center gap-4 ${isCurrent ? 'opacity-100' : contributionReady ? 'opacity-85' : 'opacity-60'}`}>
-                                                        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-mono text-xs border ${
-                                                            isCurrent ? 'bg-wuxia-gold text-black border-wuxia-gold' : 
-                                                            isPassed ? 'bg-gray-700 text-gray-100 border-gray-600' : contributionReady ? 'border-emerald-400 text-emerald-100' : 'border-gray-600 text-gray-200'
-                                                        }`}>
-                                                            {lvl}
-                                                        </div>
-                                                        <div className="flex-1">
-                                                            <div className={`font-bold ${isCurrent ? 'text-wuxia-gold' : 'text-gray-100'}`}>{显示职位(rank)}</div>
-                                                            <div className="mt-1 text-xs text-gray-200">累计贡献 {累计贡献} / {required}</div>
-                                                            <div className="mt-1 text-[11px] text-gray-400">
-                                                                {perks.join(' · ') || '暂无特权'}
-                                                            </div>
-                                                        </div>
-                                                        {isCurrent && <span className="text-xs text-wuxia-gold border border-wuxia-gold px-2 rounded">当前</span>}
-                                                        {!isCurrent && contributionReady && <span className="text-xs text-emerald-200 border border-emerald-400/50 px-2 rounded">贡献达标</span>}
-                                                    </div>
-                                                 )
-                                      })}
-
-                                  </div>
                                      </div>
                                      <div className="bg-black/30 border border-gray-700 p-6 rounded-lg md:col-span-2">
                                           <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{文案.contribution}总览</h4>

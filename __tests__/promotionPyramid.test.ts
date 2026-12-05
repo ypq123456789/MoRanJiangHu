@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { 按职级分组 } from '../components/features/Sect/PromotionPyramid';
-import { 规范化门派状态 } from '../hooks/useGame/storyState';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { 按职级分组, PromotionPyramid } from '../components/features/Sect/PromotionPyramid';
+import { 创建开场基础状态, 规范化门派状态 } from '../hooks/useGame/storyState';
 import { 同步地图节点人物列表 } from '../utils/mapNpcLocation';
 import { 获取物品候选图标地址列表 } from '../utils/itemImage';
 
@@ -40,6 +42,66 @@ describe('晋升金字塔：职级与职务分离', () => {
         const 分组 = 按职级分组(ladder, [], (x) => x);
         expect(分组.size).toBe(ladder.length);
         expect([...分组.values()].every((v) => v.length === 0)).toBe(true);
+    });
+    it('一层一行：职级在最左、同门紧跟、晋升条件在同右，空层保留但标「暂无同门」', () => {
+        const html = renderToStaticMarkup(
+            React.createElement(PromotionPyramid, {
+                ladder: ladder.map((item) => ({ ...item, required: (item.lvl || 0) * 100, perks: ['基础任务'] })),
+                members: [
+                    { 姓名: '萧玄机', 身份: '掌门' },
+                    { 姓名: '丁小乙', 身份: '杂役弟子' }
+                ],
+                规范化: (r: string) => r,
+                当前职级: '杂役弟子',
+                当前累计贡献: 50
+            })
+        );
+        // 玩家反馈：图谱与「晋升条件」必须同源同层，所以空层不再被删掉，而是压缩成一行并标「暂无同门」
+        expect(html).toContain('长老');
+        expect(html).toContain('执事');
+        expect(html).toContain('暂无同门');
+        // 晋升条件并进同一行：门槛与特权都出现
+        expect(html).toContain('50 / 600');
+        expect(html).toContain('基础任务');
+        // 职级名在该行中先于同门姓名出现（靠左）
+        expect(html.indexOf('掌门')).toBeLessThan(html.indexOf('萧玄机'));
+        expect(html.indexOf('杂役弟子')).toBeLessThan(html.indexOf('丁小乙'));
+        // 行首不再有内部职级序号
+        const rows = html.split('data-rank=').slice(1);
+        for (const row of rows) {
+            const text = row.slice(row.indexOf('>') + 1, row.indexOf('>') + 40);
+            expect(text.trim().startsWith('<')).toBe(true);
+        }
+    });
+});
+
+describe('晋升金字塔人数分布', () => {
+    it('开局同门按金字塔编制：掌门 1 人，越往下人越多，中间层级允许空缺', () => {
+        const 开局 = 创建开场基础状态(
+            { 姓名: '沈玄', 出身背景: { 名称: '寒门孤身' }, 所属门派ID: 'none', 门派职位: '无', 门派贡献: 0 } as any,
+            {} as any,
+            { 题材模式: '仙侠', 开局生成门派: true, 开局生成同门: true } as any
+        );
+        const ladder = [
+            { rank: '掌门', lvl: 8 },
+            { rank: '副掌门', lvl: 7 },
+            { rank: '长老', lvl: 6 },
+            { rank: '执事', lvl: 5 },
+            { rank: '真传弟子', lvl: 4 },
+            { rank: '内门弟子', lvl: 3 },
+            { rank: '外门弟子', lvl: 2 },
+            { rank: '杂役弟子', lvl: 1 }
+        ];
+        const 分组 = 按职级分组(ladder, 开局.玩家门派.重要成员, (r) => r);
+        const 人数 = (rank: string) => (分组.get(rank) || []).length;
+        expect(人数('掌门')).toBe(1);
+        // 下宽上窄：外门、杂役明显多于内门/真传
+        expect(人数('杂役弟子')).toBeGreaterThanOrEqual(4);
+        expect(人数('外门弟子')).toBeGreaterThan(人数('内门弟子'));
+        expect(人数('内门弟子')).toBeGreaterThanOrEqual(2);
+        // 中间层不强求满编（副掌门在开局留空也允许，不生成占位 NPC）
+        expect(人数('副掌门')).toBeLessThanOrEqual(1);
+        expect(开局.玩家门派.重要成员.length).toBeLessThanOrEqual(20);
     });
 });
 

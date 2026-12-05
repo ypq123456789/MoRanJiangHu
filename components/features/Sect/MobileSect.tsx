@@ -504,35 +504,14 @@ const MobileSect: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlaye
 
                             <div className="bg-black/40 border border-gray-800 rounded-xl p-4">
                                 <div className="text-[10px] text-wuxia-gold/70 tracking-[0.3em] mb-2">{文案.rankPath}</div>
+                                {/* 一层一行：职级 + 同门 + 晋升条件（原来在下面另开一份列表，且只显示 3 层） */}
                                 <PromotionPyramid
                                     ladder={文案.rankLadder}
                                     members={展示成员列表}
                                     规范化={显示职位}
                                     当前职级={显示职位(sectData.玩家职位)}
-                                    标题="同门晋升之路"
+                                    当前累计贡献={累计贡献}
                                 />
-                                <div className="mt-3 space-y-2">
-                                    {文案.rankLadder
-                                        .map(({ rank, lvl }) => {
-                                            const currentLvl = 当前职位步骤?.lvl || 0;
-                                            if (lvl > currentLvl + 2 || lvl < currentLvl - 1) return null;
-                                            const isCurrent = rank === 当前职位名称;
-                                            const isPassed = lvl < currentLvl;
-                                            return (
-                                                <div key={rank} className="flex items-center gap-3 text-[11px]">
-                                                    <div className={`w-6 h-6 rounded-full flex items-center justify-center font-mono text-[10px] border ${
-                                                        isCurrent ? 'bg-wuxia-gold text-black border-wuxia-gold' :
-                                                        isPassed ? 'bg-gray-700 text-gray-400 border-gray-600' : 'border-gray-600 text-gray-500'
-                                                    }`}>
-                                                        {lvl}
-                                                    </div>
-                                                    <span className={isCurrent ? 'text-wuxia-gold' : 'text-gray-400'}>{显示职位(rank)}</span>
-                                                    {isCurrent && <span className="text-[9px] text-wuxia-gold border border-wuxia-gold px-2 rounded">当前</span>}
-                                                </div>
-                                 );
-                            })}
-
-                        </div>
                             </div>
                         </>
                     )}
