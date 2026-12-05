@@ -7,6 +7,14 @@ import { GLM稳定输出预设 } from '../../prompts/providers/glmStablePreset';
 import { fetchWithCorsRelay, 疑似浏览器跨域失败, 中转可用, 构建AI中转地址, 翻译跨域中转拒绝 } from './corsRelay';
 import { supportsVariableReviewTopP } from '../../utils/variableReviewSampling';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
+import {
+    构建Anthropic端点,
+    构建Anthropic请求体,
+    注入OpenRouter缓存断点,
+    提交滚动缓存锚点,
+    是否Anthropic原生接口配置,
+    是否支持OpenRouterCacheControl
+} from './promptCachePolicy';
 
 export type 通用消息角色 = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -55,6 +63,7 @@ export type 通用Token用量 = {
     totalTokens: number;
     cachedTokens: number;
     cacheHitRate: number;
+    cacheCreationTokens?: number;
 };
 
 export type 通用流式结束信息 = {
@@ -608,6 +617,7 @@ const 构建GeminiInteractions端点 = (baseUrlRaw: string): string => {
 };
 
 const 是否Claude兼容末尾User模型 = (apiConfig: 当前可用接口结构): boolean => {
+    if (是否Anthropic原生接口配置(apiConfig)) return true;
     const model = (apiConfig.model || '').toLowerCase();
     const baseUrl = (apiConfig.baseUrl || '').toLowerCase();
     const supplier = (apiConfig.供应商 || '').toLowerCase();
@@ -659,17 +669,30 @@ const 注入上下文完整性校验标记 = (
 
     const checkTag = `${上下文完整性校验标记前缀}${生成校验标记()}${上下文完整性校验标记后缀}`;
 
-    const lastSystemIndex = messages.findLastIndex(msg => msg.role === 'system');
-    if (lastSystemIndex < 0) {
+    // 优先附着在末尾非 prefix 的 user 消息（通常为本回合动态后缀或最新输入），
+    // 避免每回合向静态 system 前缀末尾注入随机标记而击穿 Prompt Prefix Cache。
+    let targetUserIndex = -1;
+    let targetSystemIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (targetUserIndex < 0 && messages[i].role === 'user' && messages[i].prefix !== true) {
+            targetUserIndex = i;
+            break;
+        }
+        if (targetSystemIndex < 0 && messages[i].role === 'system') {
+            targetSystemIndex = i;
+        }
+    }
+    const targetIndex = targetUserIndex >= 0 ? targetUserIndex : targetSystemIndex;
+    if (targetIndex < 0) {
         const injectedMessages: 通用消息[] = [
-            { role: 'system', content: `上下文校验：本次请求包含 ${messageCount} 条消息约 ${totalChars} 字符。请在最终响应末尾原样输出校验标记 ${checkTag}。` },
-            ...messages
+            ...messages,
+            { role: 'user', content: `上下文校验：本次请求包含 ${messageCount} 条消息约 ${totalChars} 字符。请在最终响应末尾原样输出校验标记 ${checkTag}。` }
         ];
         return { injectedMessages, checkTag, messageCount, totalChars };
     }
 
     const injectedMessages = messages.map((msg, index) => {
-        if (index !== lastSystemIndex) return msg;
+        if (index !== targetIndex) return msg;
         const suffix = `\n上下文校验：本次请求包含 ${messageCount} 条消息约 ${totalChars} 字符。请在最终响应末尾原样输出校验标记 ${checkTag}。`;
         return { ...msg, content: `${msg.content || ''}${suffix}` };
     });
@@ -1105,6 +1128,8 @@ type 增量提取器 = ((payload: any) => string) & {
      * 需要上报一次活动以维持上游的流式超时计时器。
      */
     drainActivity?: () => boolean;
+    getUsage?: () => 通用Token用量 | undefined;
+    isDone?: () => boolean;
 };
 
 const 提取原始思维值文本 = (raw: unknown): string => {
@@ -1218,6 +1243,156 @@ const 创建OpenAI流增量提取器 = (options?: { includeReasoning?: boolean }
         }
         return '';
     };
+
+    return extract;
+};
+
+export const 规范化AnthropicToken用量 = (usage: any): 通用Token用量 | undefined => {
+    if (!usage || typeof usage !== 'object') return undefined;
+    const uncachedInput = Math.max(0, Number(usage.input_tokens ?? 0) || 0);
+    const cacheRead = Math.max(0, Number(usage.cache_read_input_tokens ?? 0) || 0);
+    const cacheCreation = Math.max(0, Number(usage.cache_creation_input_tokens ?? 0) || 0);
+    const completionTokens = Math.max(0, Number(usage.output_tokens ?? 0) || 0);
+    const promptTokens = uncachedInput + cacheRead + cacheCreation;
+    if (promptTokens <= 0) return undefined;
+    const safeCached = Math.min(promptTokens, cacheRead);
+    return {
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens,
+        cachedTokens: safeCached,
+        cacheHitRate: Math.min(100, Math.round((safeCached / promptTokens) * 1000) / 10),
+        ...(cacheCreation > 0 ? { cacheCreationTokens: cacheCreation } : {})
+    };
+};
+
+export const 提取Anthropic完整文本 = (payload: any): string => {
+    const content = payload?.content;
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    return content
+        .filter((block: any) => block && block.type === 'text' && typeof block.text === 'string')
+        .map((block: any) => block.text)
+        .join('');
+};
+
+const 创建Anthropic流增量提取器 = (options?: { includeReasoning?: boolean }): 增量提取器 => {
+    const includeReasoning = options?.includeReasoning === true;
+    let inReasoningPhase = false;
+    let needsClosingTag = false;
+    let pendingActivity = false;
+    let doneByEvent = false;
+    let rawInputTokens = 0;
+    let rawCacheReadTokens = 0;
+    let rawCacheCreationTokens = 0;
+    let rawOutputTokens = 0;
+    let sawUsage = false;
+
+    const mergeUsage = (u: any) => {
+        if (!u || typeof u !== 'object') return;
+        sawUsage = true;
+        if (typeof u.input_tokens === 'number' && Number.isFinite(u.input_tokens)) {
+            rawInputTokens = u.input_tokens;
+        }
+        if (typeof u.cache_read_input_tokens === 'number' && Number.isFinite(u.cache_read_input_tokens)) {
+            rawCacheReadTokens = u.cache_read_input_tokens;
+        }
+        if (typeof u.cache_creation_input_tokens === 'number' && Number.isFinite(u.cache_creation_input_tokens)) {
+            rawCacheCreationTokens = u.cache_creation_input_tokens;
+        }
+        if (typeof u.output_tokens === 'number' && Number.isFinite(u.output_tokens)) {
+            rawOutputTokens = u.output_tokens;
+        }
+    };
+
+    const extract = ((payload: any): string => {
+        if (!payload || typeof payload !== 'object') return '';
+        if (payload.type === 'message_start') {
+            mergeUsage(payload?.message?.usage);
+            return '';
+        }
+        if (payload.type === 'message_delta') {
+            mergeUsage(payload?.usage);
+            return '';
+        }
+        if (payload.type === 'message_stop') {
+            doneByEvent = true;
+            return '';
+        }
+        if (payload.type === 'content_block_start') {
+            const block = payload?.content_block;
+            if (block?.type === 'thinking') {
+                const thinking = typeof block.thinking === 'string' ? block.thinking : '';
+                if (!thinking) return '';
+                if (!includeReasoning) {
+                    pendingActivity = true;
+                    return '';
+                }
+                const prefix = inReasoningPhase ? '' : '<think>';
+                inReasoningPhase = true;
+                needsClosingTag = true;
+                return `${prefix}${thinking}`;
+            }
+            if (block?.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
+                if (inReasoningPhase) {
+                    inReasoningPhase = false;
+                    needsClosingTag = false;
+                    return includeReasoning ? `</think>${block.text}` : block.text;
+                }
+                return block.text;
+            }
+            return '';
+        }
+        if (payload.type === 'content_block_delta') {
+            const delta = payload?.delta;
+            if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking.length > 0) {
+                if (!includeReasoning) {
+                    pendingActivity = true;
+                    return '';
+                }
+                const prefix = inReasoningPhase ? '' : '<think>';
+                inReasoningPhase = true;
+                needsClosingTag = true;
+                return `${prefix}${delta.thinking}`;
+            }
+            if (delta?.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
+                if (inReasoningPhase) {
+                    inReasoningPhase = false;
+                    needsClosingTag = false;
+                    return includeReasoning ? `</think>${delta.text}` : delta.text;
+                }
+                return delta.text;
+            }
+        }
+        return '';
+    }) as 增量提取器;
+
+    extract.drainActivity = () => {
+        if (!pendingActivity) return false;
+        pendingActivity = false;
+        return true;
+    };
+
+    extract.finalize = () => {
+        if (includeReasoning && needsClosingTag) {
+            needsClosingTag = false;
+            inReasoningPhase = false;
+            return '</think>';
+        }
+        return '';
+    };
+
+    extract.getUsage = () => {
+        if (!sawUsage) return undefined;
+        return 规范化AnthropicToken用量({
+            input_tokens: rawInputTokens,
+            cache_read_input_tokens: rawCacheReadTokens,
+            cache_creation_input_tokens: rawCacheCreationTokens,
+            output_tokens: rawOutputTokens
+        });
+    };
+
+    extract.isDone = () => doneByEvent;
 
     return extract;
 };
@@ -1384,15 +1559,21 @@ const 创建SSE文本处理器 = (
             throw new 协议请求错误(流内错误文本.trim(), Number.isFinite(状态码) && 状态码 > 0 ? 状态码 : undefined);
         }
 
-        const finishReason = json?.choices?.[0]?.finish_reason;
+        const finishReason = json?.choices?.[0]?.finish_reason ?? json?.delta?.stop_reason;
         if (typeof finishReason === 'string' && finishReason.trim()) {
             lastFinishReason = finishReason.trim();
         }
-        const frameUsage = 提取响应Token用量(json);
+        const deltaText = extractDelta(json);
+        const frameUsage = typeof extractDelta.getUsage === 'function'
+            ? (extractDelta.getUsage() ?? 提取响应Token用量(json))
+            : 提取响应Token用量(json);
         if (frameUsage) {
             lastUsage = frameUsage;
         }
-        投递增量(extractDelta(json));
+        if (typeof extractDelta.isDone === 'function' && extractDelta.isDone()) {
+            doneSignal = true;
+        }
+        投递增量(deltaText);
         return true;
     };
 
@@ -2221,9 +2402,16 @@ const 请求OpenAI家族文本 = async (
         });
         if (!endpoint) throw new Error('Missing API Base URL');
         const maxOutputTokens = 计算最大输出Token(apiConfig);
+        const useOpenRouterCache = 是否支持OpenRouterCacheControl(apiConfig);
+        const openRouterPlan = useOpenRouterCache
+            ? 注入OpenRouter缓存断点(
+                requestMessages,
+                `openrouter:${apiConfig.baseUrl || ''}:${requestModel || apiConfig.model}`
+            )
+            : null;
         const body: Record<string, unknown> = {
             model: requestModel || apiConfig.model,
-            messages: requestMessages,
+            messages: openRouterPlan ? openRouterPlan.messages : requestMessages,
             temperature,
             stream: useStream,
             ...(useStream && includeStreamUsage ? { stream_options: { include_usage: true } } : {})
@@ -2268,7 +2456,7 @@ const 请求OpenAI家族文本 = async (
                 });
             }
             try {
-                return 收尾流式结果(await 解析SSE文本原生(
+                const nativeText = await 解析SSE文本原生(
                     endpoint,
                     requestHeaders,
                     requestBody,
@@ -2276,7 +2464,9 @@ const 请求OpenAI家族文本 = async (
                     创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                     streamOptions?.onDelta,
                     effectiveStreamOptions?.onStreamEnd
-                ));
+                );
+                提交滚动缓存锚点(openRouterPlan?.commitPlan);
+                return 收尾流式结果(nativeText);
             } catch (error) {
                 console.warn('[native.stream.failed]', {
                     endpoint,
@@ -2334,7 +2524,9 @@ const 请求OpenAI家族文本 = async (
                 requestOptions?.variableReviewSampling === true
             );
             try {
-                return 收尾流式结果(await 执行XHR流式(endpoint));
+                const xhrText = await 执行XHR流式(endpoint);
+                提交滚动缓存锚点(openRouterPlan?.commitPlan);
+                return 收尾流式结果(xhrText);
             } catch (error) {
                 写入流式诊断日志('xhr stream failed', {
                     message: 读取错误消息(error)
@@ -2356,7 +2548,9 @@ const 请求OpenAI家族文本 = async (
                     const 中转地址 = 构建AI中转地址(endpoint);
                     写入流式诊断日志('direct xhr stream blocked (suspected CORS), retrying via same-origin relay', { endpoint });
                     try {
-                        return 收尾流式结果(await 执行XHR流式(中转地址));
+                        const relayedXhrText = await 执行XHR流式(中转地址);
+                        提交滚动缓存锚点(openRouterPlan?.commitPlan);
+                        return 收尾流式结果(relayedXhrText);
                     } catch (relayError) {
                         写入流式诊断日志('xhr stream via relay failed', {
                             message: 读取错误消息(relayError)
@@ -2437,6 +2631,7 @@ const 请求OpenAI家族文本 = async (
             const json = 解析可能是JSON字符串(rawText);
             const content = json ? 提取OpenAI完整文本(json) : rawText;
             const finalText = (typeof content === 'string' ? content : '').trim();
+            提交滚动缓存锚点(openRouterPlan?.commitPlan);
             非流式回填流式回调(finalText, streamOptions, 提取响应Token用量(json));
             return 校验非空结果(finalText);
         }
@@ -2468,7 +2663,9 @@ const 请求OpenAI家族文本 = async (
                 supplier: apiConfig.供应商,
                 contentType
             });
-            return 收尾流式结果(await 解析SSE文本(response, 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }), streamOptions?.onDelta, 'Stream body is empty', effectiveStreamOptions?.onStreamEnd));
+            const fetchStreamText = await 解析SSE文本(response, 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }), streamOptions?.onDelta, 'Stream body is empty', effectiveStreamOptions?.onStreamEnd);
+            提交滚动缓存锚点(openRouterPlan?.commitPlan);
+            return 收尾流式结果(fetchStreamText);
         } catch (error) {
             if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
                 useStream = false;
@@ -2485,6 +2682,220 @@ const 请求OpenAI家族文本 = async (
     }
 
     throw new Error('OpenAI-compatible API call failed after stream downgrade');
+};
+
+export const 构建Anthropic请求头 = (apiConfig: 当前可用接口结构): Record<string, string> => {
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-api-key': apiConfig.apiKey,
+        'anthropic-version': '2023-06-01'
+    };
+    if (!isNativeCapacitorEnvironment()) {
+        headers['anthropic-dangerous-direct-browser-access'] = 'true';
+    }
+    return 应用自定义请求头(headers, apiConfig);
+};
+
+const 请求Anthropic原生文本 = async (
+    apiConfig: 当前可用接口结构,
+    messages: 通用消息[],
+    temperature: number,
+    signal?: AbortSignal,
+    streamOptions?: 通用流式选项,
+    errorDetailLimit?: number,
+    requestOptions?: 模型请求附加选项
+): Promise<string> => {
+    if (!apiConfig.apiKey) throw new Error('Missing API Key');
+    const endpoint = 构建Anthropic端点(apiConfig.baseUrl);
+    if (!endpoint) throw new Error('Missing API Base URL');
+
+    const enableStream = !!streamOptions?.stream;
+    const callerOnStreamEnd = streamOptions?.onStreamEnd;
+    let deferredStreamEnd: 通用流式结束信息 | null = null;
+    const effectiveStreamOptions: 通用流式选项 = callerOnStreamEnd
+        ? { ...streamOptions, onStreamEnd: (info: 通用流式结束信息) => { deferredStreamEnd = info; } }
+        : streamOptions;
+
+    const 校验非空结果 = (text: string): string => {
+        if (!text.trim()) {
+            throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
+        }
+        return text;
+    };
+    const 收尾流式结果 = (text: string): string => {
+        校验非空结果(text);
+        callerOnStreamEnd?.(deferredStreamEnd ?? { sawDone: false, accumulatedLength: text.length });
+        return text;
+    };
+
+    const requestModel = 规范化请求模型名称(apiConfig.model) || apiConfig.model;
+    const maxOutputTokens = 计算最大输出Token(apiConfig);
+    const safeTemperature = 约束数值范围(temperature, 0, 1);
+    const requestHeaders = 构建Anthropic请求头(apiConfig);
+
+    let useStream = enableStream;
+    let downgradedFromStream = false;
+
+    for (let pass = 0; pass < 2; pass++) {
+        const built = 构建Anthropic请求体(messages, {
+            model: requestModel,
+            maxTokens: maxOutputTokens,
+            temperature: safeTemperature,
+            stream: useStream,
+            enableCacheBreakpoints: true,
+            cacheScopeKey: `anthropic:${apiConfig.baseUrl || ''}:${requestModel}`
+        });
+        const requestBody = JSON.stringify(built.body);
+
+        if (useStream && 支持原生流式请求()) {
+            写入流式诊断日志('use native anthropic stream transport', {
+                endpoint,
+                model: requestModel,
+                supplier: apiConfig.供应商,
+                bodyLength: requestBody.length,
+                breakpoints: built.breakpointCount
+            });
+            try {
+                const nativeText = await 解析SSE文本原生(
+                    endpoint,
+                    requestHeaders,
+                    requestBody,
+                    signal,
+                    创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
+                    streamOptions?.onDelta,
+                    effectiveStreamOptions?.onStreamEnd
+                );
+                提交滚动缓存锚点(built.commitPlan);
+                return 收尾流式结果(nativeText);
+            } catch (error) {
+                if (错误疑似原生插件未实现(error)) {
+                    原生流式插件判定不可用 = true;
+                } else if (!requestOptions?.variableReviewSampling && !downgradedFromStream
+                    && (错误疑似不支持流式(error) || 是否原生桥载荷错误(error))) {
+                    useStream = false;
+                    downgradedFromStream = true;
+                    continue;
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        if (useStream && 支持XHR流式请求()) {
+            写入流式诊断日志('use xhr anthropic stream transport', {
+                endpoint,
+                model: requestModel,
+                supplier: apiConfig.供应商,
+                breakpoints: built.breakpointCount
+            });
+            const 执行XHR流式 = (请求地址: string) => 解析SSE文本XHR(
+                请求地址,
+                requestHeaders,
+                requestBody,
+                signal,
+                创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
+                streamOptions?.onDelta,
+                effectiveStreamOptions?.onStreamEnd,
+                requestOptions?.variableReviewSampling === true
+            );
+            try {
+                const xhrText = await 执行XHR流式(endpoint);
+                提交滚动缓存锚点(built.commitPlan);
+                return 收尾流式结果(xhrText);
+            } catch (error) {
+                if (!requestOptions?.variableReviewSampling && 可以安全改走中转(error) && 中转可用()) {
+                    const 中转地址 = 构建AI中转地址(endpoint);
+                    try {
+                        const relayedText = await 执行XHR流式(中转地址);
+                        提交滚动缓存锚点(built.commitPlan);
+                        return 收尾流式结果(relayedText);
+                    } catch (relayError) {
+                        const 友好提示 = relayError instanceof 协议请求错误
+                            ? 翻译跨域中转拒绝(relayError.status, relayError.detail || 读取错误消息(relayError))
+                            : null;
+                        if (友好提示) throw new Error(友好提示);
+                        throw relayError;
+                    }
+                }
+                if (!requestOptions?.variableReviewSampling && !downgradedFromStream
+                    && (错误疑似不支持流式(error) || 是否原生桥载荷错误(error))) {
+                    useStream = false;
+                    downgradedFromStream = true;
+                    continue;
+                }
+                throw error;
+            }
+        }
+
+        const fetchOptions: RequestInit = {
+            method: 'POST',
+            headers: requestHeaders,
+            body: requestBody,
+            signal
+        };
+        const { response, viaRelay } = requestOptions?.variableReviewSampling
+            ? { response: await fetch(endpoint, fetchOptions), viaRelay: false }
+            : await fetchWithCorsRelay(endpoint, fetchOptions, () => {
+                写入流式诊断日志('direct anthropic fetch blocked (suspected CORS), retrying via same-origin relay', { endpoint });
+            });
+
+        if (!response.ok) {
+            const detail = await 读取失败详情文本(response, errorDetailLimit);
+            const 中转拒绝提示 = viaRelay ? 翻译跨域中转拒绝(response.status, detail) : null;
+            if (中转拒绝提示) throw new Error(中转拒绝提示);
+            const 网关超时提示 = 翻译网关超时提示(response.status, detail);
+            if (网关超时提示) throw new 协议请求错误(网关超时提示, response.status, detail);
+            const 鉴权地址提示 = 翻译鉴权与地址错误提示(response.status, detail);
+            if (鉴权地址提示) throw new 协议请求错误(鉴权地址提示, response.status, detail);
+            if (useStream && 响应详情疑似不支持流式(detail) && !downgradedFromStream) {
+                useStream = false;
+                downgradedFromStream = true;
+                continue;
+            }
+            throw new 协议请求错误(`API Error: ${response.status}${detail ? ` - ${detail}` : ''}`, response.status, detail);
+        }
+
+        if (!useStream) {
+            const rawText = await response.text();
+            const json = 解析可能是JSON字符串(rawText);
+            const content = json ? 提取Anthropic完整文本(json) : rawText;
+            const finalText = (typeof content === 'string' ? content : '').trim();
+            提交滚动缓存锚点(built.commitPlan);
+            非流式回填流式回调(finalText, streamOptions, 规范化AnthropicToken用量(json?.usage));
+            return 校验非空结果(finalText);
+        }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('text/event-stream')) {
+            if (!downgradedFromStream) {
+                useStream = false;
+                downgradedFromStream = true;
+                continue;
+            }
+            throw new 协议请求错误(`API Error: stream unsupported (content-type=${contentType || 'unknown'})`);
+        }
+
+        try {
+            const streamText = await 解析SSE文本(
+                response,
+                创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
+                streamOptions?.onDelta,
+                'Stream body is empty',
+                effectiveStreamOptions?.onStreamEnd
+            );
+            提交滚动缓存锚点(built.commitPlan);
+            return 收尾流式结果(streamText);
+        } catch (error) {
+            if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
+                useStream = false;
+                downgradedFromStream = true;
+                continue;
+            }
+            throw error;
+        }
+    }
+
+    throw new Error('Anthropic API call failed after stream downgrade');
 };
 
 export const 请求模型文本 = async (
@@ -2517,6 +2928,56 @@ export const 请求模型文本 = async (
             retries: options.variableReviewSampling ? 0 : 1,
             baseDelayMs: 1200
         });
+    }
+
+    if (是否Anthropic原生接口配置(apiConfig)) {
+        const resolvedTemperature = 计算请求温度(apiConfig, options.temperature);
+        const normalizedMessages = 应用Claude兼容末尾User修正(messages, apiConfig);
+        const { injectedMessages, checkTag, messageCount, totalChars } = 注入上下文完整性校验标记(normalizedMessages, apiConfig);
+        let result: string;
+        try {
+            result = await 带重试执行('请求模型文本(anthropic)', async () => {
+                const attemptResult = await 请求Anthropic原生文本(
+                    apiConfig,
+                    injectedMessages,
+                    resolvedTemperature,
+                    options.signal,
+                    options.streamOptions,
+                    options.errorDetailLimit,
+                    {
+                        variableReviewSampling: options.variableReviewSampling,
+                        includeReasoning: options.includeReasoning,
+                        disableThinking: options.disableThinking,
+                        stripReasoning: options.stripReasoning,
+                        prefixMode: options.prefixMode
+                    }
+                );
+                if (!attemptResult.trim()) {
+                    throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
+                }
+                return attemptResult;
+            }, {
+                signal: options.signal,
+                retries: options.variableReviewSampling ? 0 : 2,
+                baseDelayMs: 800
+            });
+        } catch (error) {
+            if (疑似浏览器跨域失败(error)) {
+                const relayHint = !中转可用()
+                    ? '（网页版可在接口设置中开启"网页版跨域自动中转"）'
+                    : (可以安全改走中转(error)
+                        ? '（已自动尝试同域中转仍失败）'
+                        : '（响应中断前已收到部分内容，为避免重复计费未自动重发，请直接重试）');
+                throw new Error(
+                    `无法连接到接口服务器${relayHint}。可能原因：接口地址填写错误、服务未开放、密钥无效，或该接口在浏览器端被跨域（CORS）拦截。` +
+                    `建议：核对 Base URL 与 API Key；网页版用户可改用 APK 版本（不受跨域限制）；或更换支持浏览器跨域的接口。` +
+                    `原始错误：${读取错误消息(error) || 'Failed to fetch'}`
+                );
+            }
+            throw error;
+        }
+        检查上下文完整性(result, checkTag, apiConfig, messageCount, totalChars);
+        return 移除上下文完整性校验标记(result, checkTag);
     }
 
     const protocol = 解析请求协议类型(apiConfig);
@@ -2730,8 +3191,218 @@ const 解析非流式工具响应 = (json: any): 工具轮次响应结果 => {
     };
 };
 
+const 解析Anthropic非流式工具响应 = (json: any): 工具轮次响应结果 => {
+    const blocks = Array.isArray(json?.content) ? json.content : [];
+    const textParts: string[] = [];
+    const toolCalls: 工具调用结构[] = [];
+
+    for (const block of blocks) {
+        if (!block || typeof block !== 'object') continue;
+        if (block.type === 'text' && typeof block.text === 'string') {
+            textParts.push(block.text);
+        } else if (block.type === 'tool_use' && typeof block.name === 'string') {
+            toolCalls.push({
+                id: typeof block.id === 'string' && block.id ? block.id : `toolu_${toolCalls.length}`,
+                type: 'function',
+                function: {
+                    name: block.name,
+                    arguments: JSON.stringify(block.input ?? {})
+                }
+            });
+        }
+    }
+
+    const finishReason = typeof json?.stop_reason === 'string' ? json.stop_reason.trim() : undefined;
+    const rawUsage = json?.usage && typeof json.usage === 'object' ? json.usage : undefined;
+    const usage = 规范化AnthropicToken用量(rawUsage);
+    return {
+        content: textParts.join('').trim(),
+        toolCalls,
+        ...(finishReason ? { finishReason } : {}),
+        ...(usage ? { usage } : {}),
+        ...(rawUsage ? { rawUsage } : {})
+    };
+};
+
+const 聚合AnthropicSSE工具调用流 = async (
+    response: Response,
+    onDelta?: (delta: string, accumulated: string) => void
+): Promise<工具轮次响应结果> => {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Stream body is empty');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let finishReason = '';
+    let rawUsage: Record<string, unknown> = {};
+    const toolMap = new Map<number, 工具调用结构>();
+
+    const mergeUsage = (u: any) => {
+        if (!u || typeof u !== 'object') return;
+        rawUsage = { ...rawUsage, ...u };
+    };
+
+    const 处理帧 = (payload: string) => {
+        if (!payload || payload === '[DONE]') return;
+        let json: any;
+        try {
+            json = JSON.parse(payload);
+        } catch {
+            return;
+        }
+        const errText = typeof json?.error === 'string' ? json.error : (json?.error?.message || '');
+        if (typeof errText === 'string' && errText.trim()) {
+            const code = Number(json?.error?.code);
+            throw new 协议请求错误(errText.trim(), Number.isFinite(code) && code > 0 ? code : undefined);
+        }
+        if (json?.type === 'message_start') {
+            mergeUsage(json?.message?.usage);
+            return;
+        }
+        if (json?.type === 'message_delta') {
+            if (typeof json?.delta?.stop_reason === 'string' && json.delta.stop_reason.trim()) {
+                finishReason = json.delta.stop_reason.trim();
+            }
+            mergeUsage(json?.usage);
+            return;
+        }
+        if (json?.type === 'content_block_start') {
+            const idx = typeof json?.index === 'number' ? json.index : 0;
+            const block = json?.content_block;
+            if (block?.type === 'tool_use' && typeof block?.name === 'string') {
+                const initialArgs = block.input && typeof block.input === 'object' && Object.keys(block.input).length > 0
+                    ? JSON.stringify(block.input)
+                    : '';
+                toolMap.set(idx, {
+                    id: typeof block.id === 'string' && block.id ? block.id : `toolu_${idx}`,
+                    type: 'function',
+                    function: {
+                        name: block.name,
+                        arguments: initialArgs
+                    }
+                });
+            } else if (block?.type === 'text' && typeof block?.text === 'string' && block.text) {
+                content += block.text;
+                onDelta?.(block.text, content);
+            }
+            return;
+        }
+        if (json?.type === 'content_block_delta') {
+            const idx = typeof json?.index === 'number' ? json.index : 0;
+            const delta = json?.delta;
+            if (delta?.type === 'text_delta' && typeof delta.text === 'string' && delta.text.length > 0) {
+                content += delta.text;
+                onDelta?.(delta.text, content);
+            } else if (delta?.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+                const existing = toolMap.get(idx);
+                if (existing) {
+                    existing.function.arguments += delta.partial_json;
+                }
+            }
+        }
+    };
+
+    while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            处理帧(line.slice(5).trim());
+        }
+    }
+    if (buffer.trim().startsWith('data:')) {
+        处理帧(buffer.trim().slice(5).trim());
+    }
+
+    const toolCalls = Array.from(toolMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, v]) => ({
+            ...v,
+            function: {
+                ...v.function,
+                arguments: v.function.arguments || '{}'
+            }
+        }));
+    const usage = Object.keys(rawUsage).length > 0 ? 规范化AnthropicToken用量(rawUsage) : undefined;
+    return {
+        content: content.trim(),
+        toolCalls,
+        ...(finishReason ? { finishReason } : {}),
+        ...(usage ? { usage } : {}),
+        ...(Object.keys(rawUsage).length > 0 ? { rawUsage } : {})
+    };
+};
+
+const 请求Anthropic工具轮次 = async (
+    apiConfig: 当前可用接口结构,
+    messages: 通用消息[],
+    options: {
+        tools: 工具定义结构[];
+        toolChoice?: 'auto' | 'required' | 'none';
+        temperature?: number;
+        stream?: boolean;
+        signal?: AbortSignal;
+        onDelta?: (delta: string, accumulated: string) => void;
+    }
+): Promise<工具轮次响应结果> => {
+    const endpoint = 构建Anthropic端点(apiConfig.baseUrl);
+    if (!endpoint) throw new Error('Missing API Base URL');
+    const requestModel = 规范化请求模型名称(apiConfig.model) || apiConfig.model;
+    const maxOutputTokens = 计算最大输出Token(apiConfig);
+    const headers = 构建Anthropic请求头(apiConfig);
+    const safeTemperature = 约束数值范围(计算请求温度(apiConfig, options.temperature ?? 0.7), 0, 1);
+
+    const built = 构建Anthropic请求体(messages, {
+        model: requestModel,
+        maxTokens: maxOutputTokens,
+        temperature: safeTemperature,
+        stream: Boolean(options.stream),
+        tools: options.tools,
+        toolChoice: options.toolChoice || 'auto',
+        enableCacheBreakpoints: true,
+        cacheScopeKey: `anthropic-tools:${apiConfig.baseUrl || ''}:${requestModel}`
+    });
+
+    const res = await fetchWithCorsRelay(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(built.body),
+        signal: options.signal
+    });
+
+    if (!res.response.ok) {
+        const detail = await res.response.text().catch(() => '');
+        const err = new 协议请求错误(`API Error: ${res.response.status}${detail ? ` - ${detail.slice(0, 300)}` : ''}`, res.response.status, detail);
+        if (错误疑似不支持工具调用(err)) {
+            (err as any).不支持工具调用 = true;
+        }
+        throw err;
+    }
+
+    提交滚动缓存锚点(built.commitPlan);
+    const contentType = (res.response.headers.get('content-type') || '').toLowerCase();
+    if (options.stream && contentType.includes('text/event-stream')) {
+        return 聚合AnthropicSSE工具调用流(res.response, options.onDelta);
+    }
+
+    const rawText = await res.response.text();
+    const json = 解析可能是JSON字符串(rawText);
+    if (!json) {
+        throw new 协议请求错误('工具轮次接口返回了无法解析的响应体');
+    }
+    const parsed = 解析Anthropic非流式工具响应(json);
+    if (options.stream && parsed.content) {
+        options.onDelta?.(parsed.content, parsed.content);
+    }
+    return parsed;
+};
+
 /**
- * 单步工具对话请求（OpenAI Function Calling 协议）：
+ * 单步工具对话请求（OpenAI Function Calling / Anthropic Tool Use 协议）：
  * 支持 stream / non-stream 下的 tool_calls 增量聚合与 cached_tokens 用量提取，
  * 供 Agent Loop 在单会话内自修正变量与查询状态。
  */
@@ -2748,6 +3419,9 @@ export const 请求模型工具轮次 = async (
     }
 ): Promise<工具轮次响应结果> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
+    if (是否Anthropic原生接口配置(apiConfig)) {
+        return 请求Anthropic工具轮次(apiConfig, messages, options);
+    }
     const protocol = 解析请求协议类型(apiConfig);
     const requestModel = 规范化请求模型名称(apiConfig.model);
     const endpoint = 构建OpenAI端点(apiConfig.baseUrl, apiConfig.供应商, requestModel, { protocol, prefixMode: false });
@@ -2764,6 +3438,15 @@ export const 请求模型工具轮次 = async (
         return out;
     });
 
+    const useOpenRouterCache = 是否支持OpenRouterCacheControl(apiConfig);
+    const openRouterPlan = useOpenRouterCache
+        ? 注入OpenRouter缓存断点(
+            serializedMessages as any,
+            `openrouter-tools:${apiConfig.baseUrl || ''}:${requestModel || apiConfig.model}`
+        )
+        : null;
+    const finalMessages = openRouterPlan ? openRouterPlan.messages : serializedMessages;
+
     const maxOutputTokens = 计算最大输出Token(apiConfig);
     const headers = 构建OpenAI家族请求头(apiConfig);
     let includeStreamUsage = Boolean(options.stream);
@@ -2771,7 +3454,7 @@ export const 请求模型工具轮次 = async (
     for (let pass = 0; pass < 2; pass++) {
         const body: Record<string, unknown> = {
             model: requestModel || apiConfig.model,
-            messages: serializedMessages,
+            messages: finalMessages,
             tools: options.tools,
             tool_choice: options.toolChoice || 'auto',
             temperature: 计算请求温度(apiConfig, options.temperature ?? 0.7),
@@ -2788,6 +3471,7 @@ export const 请求模型工具轮次 = async (
         });
 
         if (res.response.ok) {
+            提交滚动缓存锚点(openRouterPlan?.commitPlan);
             response = res.response;
             break;
         }

@@ -8,7 +8,7 @@ import type {
 } from '../../types';
 import type { 当前可用接口结构 } from '../../utils/apiConfig';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
-import { formatHistoryToScript } from './historyUtils';
+import { formatHistoryToScript, 提取最新历史剧情规划 } from './historyUtils';
 import {
     构建COT伪装提示词,
     构建酒馆预设消息链,
@@ -173,8 +173,10 @@ export const 构建主剧情请求参数 = (
         ? 构建运行时额外提示词(runtimeGameConfig.额外提示词 || '', runtimeGameConfig)
         : '';
     const tavernRuntimeExtraPrompt = 构建运行时额外提示词(runtimeGameConfig.额外提示词 || '', runtimeGameConfig);
+    const 前缀缓存优化 = runtimeGameConfig.启用前缀缓存优化 === true;
     const recallScriptAppend = params.recallTag ? `\n\n【剧情回忆】\n${params.recallTag}` : '';
-    const scriptSectionText = `【即时剧情回顾】\n${formatHistoryToScript(params.updatedContextHistory) || '暂无'}${recallScriptAppend}`;
+    const scriptSectionText = `【即时剧情回顾】\n${formatHistoryToScript(params.updatedContextHistory, { includeLastPlan: !前缀缓存优化 }) || '暂无'}${recallScriptAppend}`;
+    const latestHistoryPlanText = 前缀缓存优化 ? 提取最新历史剧情规划(params.updatedContextHistory) : '';
     const latestUserInputAsModel = 包装繁体任务提示([
         '以下是用户最新输入内容：',
         `<用户输入>${params.sendInput}</用户输入>`
@@ -326,6 +328,7 @@ export const 构建主剧情请求参数 = (
             pushEntry('script', '即时剧情回顾', '历史', 'system', scriptSectionText);
 
             const 动态状态区块 = [
+                latestHistoryPlanText,
                 params.builtContext.contextPieces.离场NPC档案,
                 params.builtContext.contextPieces.剧情安排,
                 novelDecompositionPrompt,

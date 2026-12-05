@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { 记忆配置结构 } from '../../../types';
 import { countOpenAITextTokens } from '../../../utils/tokenEstimate';
+import { 更新并对比上下文分块基线, type 分块缓存变化状态 } from '../../../utils/promptBlockHash';
 
 type ContextSection = {
     id: string;
@@ -89,6 +90,19 @@ const ContextViewer: React.FC<Props> = ({ snapshot, memoryConfig, onSaveMemory }
         () => 获取区块Token(selectedSection),
         [selectedSection]
     );
+    const cacheAnalysis = useMemo(() => {
+        const normalizedSections = pageSections.map((section) => ({
+            id: section.id,
+            content: section.content || '',
+            uploadTokens: 获取区块Token(section)
+        }));
+        return 更新并对比上下文分块基线(contextPage, normalizedSections);
+    }, [contextPage, pageSections]);
+    const sectionHashById = useMemo(
+        () => new Map(cacheAnalysis.items.map((item) => [item.id, item])),
+        [cacheAnalysis]
+    );
+    const selectedHashInfo = selectedSection ? sectionHashById.get(selectedSection.id) : undefined;
     const displayContent = mode === 'all'
         ? pageFullText
         : (selectedSection?.content || '');
@@ -119,6 +133,11 @@ const ContextViewer: React.FC<Props> = ({ snapshot, memoryConfig, onSaveMemory }
                     <div className="text-[11px] text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span>顺序与类目一览</span>
                         <span>实际上传 Tokens：{pageEstimatedTokens.toLocaleString('en-US')}</span>
+                        {cacheAnalysis.hasBaseline && (
+                            <span className={cacheAnalysis.stablePrefixPercent >= 70 ? 'text-emerald-400' : 'text-amber-400'}>
+                                连续稳定前缀：{cacheAnalysis.stablePrefixCount}/{pageSections.length} 项（约 {cacheAnalysis.stablePrefixPercent}% Tokens）
+                            </span>
+                        )}
                     </div>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -209,6 +228,14 @@ const ContextViewer: React.FC<Props> = ({ snapshot, memoryConfig, onSaveMemory }
                                 {pageSections.map((item) => {
                                     const isActive = item.id === selectedId;
                                     const estimatedTokens = 获取区块Token(item);
+                                    const hashInfo = sectionHashById.get(item.id);
+                                    const statusBadgeMap: Record<分块缓存变化状态, { label: string; cls: string }> = {
+                                        baseline: { label: '基线', cls: 'text-gray-500 border-gray-700' },
+                                        unchanged: { label: '稳定', cls: 'text-emerald-400 border-emerald-700/60 bg-emerald-950/30' },
+                                        changed: { label: '变动', cls: 'text-amber-300 border-amber-600/60 bg-amber-950/30' },
+                                        added: { label: '新增', cls: 'text-cyan-300 border-cyan-700/60 bg-cyan-950/30' }
+                                    };
+                                    const badge = hashInfo ? statusBadgeMap[hashInfo.status] : statusBadgeMap.baseline;
                                     return (
                                         <tr
                                             key={item.id}
@@ -222,7 +249,16 @@ const ContextViewer: React.FC<Props> = ({ snapshot, memoryConfig, onSaveMemory }
                                         >
                                             <td className="p-2 text-center text-gray-600">{item.order}</td>
                                             <td className="p-2 text-gray-400 truncate" title={item.category}>{item.category}</td>
-                                            <td className="p-2 text-gray-300 truncate" title={item.title}>{item.title}</td>
+                                            <td className="p-2 text-gray-300 truncate" title={hashInfo ? `${item.title} · #${hashInfo.hash}` : item.title}>
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="truncate">{item.title}</span>
+                                                    {hashInfo && (
+                                                        <span className={`shrink-0 px-1 py-0.2 rounded border text-[9px] leading-tight ${badge.cls}`}>
+                                                            {badge.label}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </td>
                                             <td className="p-2 text-right text-gray-500">{estimatedTokens.toLocaleString('en-US')}</td>
                                         </tr>
                                     );
@@ -240,7 +276,7 @@ const ContextViewer: React.FC<Props> = ({ snapshot, memoryConfig, onSaveMemory }
                         <span className="text-gray-600">
                             {mode === 'all'
                                 ? `实际上传 ${pageEstimatedTokens.toLocaleString('en-US')} Tokens`
-                                : `${selectedSection?.category || '未分类'} · 实际上传 ${selectedEstimatedTokens.toLocaleString('en-US')} Tokens`}
+                                : `${selectedSection?.category || '未分类'} · 实际上传 ${selectedEstimatedTokens.toLocaleString('en-US')} Tokens${selectedHashInfo ? ` · #${selectedHashInfo.hash}` : ''}`}
                         </span>
                     </div>
                     <div className="flex-1 overflow-y-auto custom-scrollbar p-4">

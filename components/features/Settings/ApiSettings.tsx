@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     接口设置结构,
     接口供应商类型,
-    单接口配置结构
+    单接口配置结构,
+    请求协议覆盖类型
 } from '../../../types';
 import GameButton from '../../ui/GameButton';
 import InlineSelect from '../../ui/InlineSelect';
@@ -10,6 +11,7 @@ import * as textAIService from '../../../services/ai/text';
 import {
     创建接口配置模板,
     供应商标签,
+    请求协议覆盖标签,
     规范化接口设置
 } from '../../../utils/apiConfig';
 import { 获取OpenAI兼容模型列表 } from '../../../utils/openAIModelListFetcher';
@@ -859,6 +861,21 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
                                         disabled
                                         className="w-full rounded-md border border-gray-700 bg-black/40 p-3 text-gray-400"
                                     />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-sm font-bold text-wuxia-cyan">请求协议（用于适配原生协议与 Prompt Cache）</label>
+                                <InlineSelect
+                                    value={activeConfig.协议覆盖 || 'auto'}
+                                    onChange={(next) => updateActiveConfig({ 协议覆盖: next as 请求协议覆盖类型 })}
+                                    options={(Object.keys(请求协议覆盖标签) as 请求协议覆盖类型[]).map((key) => ({
+                                        value: key,
+                                        label: 请求协议覆盖标签[key]
+                                    }))}
+                                />
+                                <div className="text-[11px] text-gray-400">
+                                    默认「自动识别」按 Base URL 自动匹配；若连接 Anthropic 官方、DeepSeek <span className="text-gray-300">/anthropic</span> 或支持原生 <span className="text-gray-300">/v1/messages</span> 的中转站，可选「Claude 协议」以自动注入 4 断点 <span className="text-gray-300">cache_control</span>。
                                 </div>
                             </div>
 

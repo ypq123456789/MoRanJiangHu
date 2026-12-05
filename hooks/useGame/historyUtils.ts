@@ -11,10 +11,26 @@ const 拼接原始正文行 = (sender: string, text: string): string => {
     return `${normalizedSender}：${normalizedText}`;
 };
 
-export const formatHistoryToScript = (historyItems: 聊天记录结构[]): string => {
-    const lastPlannableIndex = historyItems.reduce((lastIndex, item, index) => (
-        item.role === 'assistant' && item.structuredResponse ? index : lastIndex
+export const 提取最新历史剧情规划 = (historyItems: 聊天记录结构[]): string => {
+    const items = Array.isArray(historyItems) ? historyItems : [];
+    const lastPlannableIndex = items.reduce((lastIndex, item, index) => (
+        item?.role === 'assistant' && item?.structuredResponse ? index : lastIndex
     ), -1);
+    if (lastPlannableIndex < 0) return '';
+    const planText = 提取响应规划文本(items[lastPlannableIndex]?.structuredResponse);
+    return planText ? `【上回合AI剧情规划】\n<剧情规划>\n${planText}\n</剧情规划>` : '';
+};
+
+export const formatHistoryToScript = (
+    historyItems: 聊天记录结构[],
+    options?: { includeLastPlan?: boolean }
+): string => {
+    const includeLastPlan = options?.includeLastPlan !== false;
+    const lastPlannableIndex = includeLastPlan
+        ? historyItems.reduce((lastIndex, item, index) => (
+            item.role === 'assistant' && item.structuredResponse ? index : lastIndex
+        ), -1)
+        : -1;
 
     return historyItems.map((h, index) => {
         const timeStr = h.gameTime ? `【${h.gameTime}】\n` : '';
