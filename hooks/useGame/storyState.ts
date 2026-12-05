@@ -1095,8 +1095,9 @@ const 创建默认兑换列表 = (sectName = '本门', openingConfig?: OpeningCo
     return [
         { id: `sect_shop_${生成稳定哈希(`${sectName}|medicine`).toString(36)}`, 物品名称: '金创药', 类型: '丹药', 品质: '凡品', 兑换价格: 30, 库存: 6, 要求职位: '杂役弟子', 描述: '敷在伤口上止血生肌，回复全身血量 25 点，行走江湖的常备药。', 使用效果: [{ 目标属性: '全身血量', 数值: 25, 依据: '金创药：外敷后回复血量。' }] },
         { id: `sect_shop_${生成稳定哈希(`${sectName}|guard`).toString(36)}`, 物品名称: '软皮护腕', 类型: '防具', 品质: '凡品', 兑换价格: 80, 库存: 3, 要求职位: '杂役弟子', 描述: '硝制软革缝成的护腕，挡得住寻常刀擦。', 装备位置: '手部', 覆盖部位: ['左手', '右手'], 物理防御: 2, 内功防御: 0 },
-        { id: `sect_shop_${生成稳定哈希(`${sectName}|manual`).toString(36)}`, 物品名称: `${提取门派典籍前缀(sectName)}入门手札`, 类型: '武学', 品质: '良品', 兑换价格: 150, 库存: 2, 要求职位: '外门弟子', 描述: '门中前辈整理的入门要诀，记着本门功法的口诀与练法。' }
-    ];
+        // 聚宝阁只卖实物：可修习的典籍统一放藏经阁，避免这里出现「有名字没属性」的秘籍卡片
+        { id: `sect_shop_${生成稳定哈希(`${sectName}|dagger`).toString(36)}`, 物品名称: '精铁匕首', 类型: '武器', 品质: '良品', 兑换价格: 150, 库存: 2, 要求职位: '外门弟子', 描述: '门中库房统一配发的精铁短匕，轻便易藏，适合刚入外门的弟子防身。', 最小攻击: 9, 最大攻击: 16 }
+    ] as any;
 };
 
 const 规范化兑换列表 = (items: any[], fallbackName: string, openingConfig?: OpeningConfig): 详细门派结构['兑换列表'] => {
@@ -1140,6 +1141,80 @@ const 规范化兑换列表 = (items: any[], fallbackName: string, openingConfig
         })
         .filter((item) => item.物品名称 && !含幕后生成占位文本(item.物品名称));
     return normalized.length > 0 ? normalized : 创建默认兑换列表(fallbackName, openingConfig);
+};
+
+// 玩家反馈：AI 常把「秘籍/心法/武学典籍」写进聚宝阁兑换列表 → 藏经阁空着，
+// 聚宝阁里却挂着一张既不能学、也没有任何属性的秘籍卡片。
+// 归一化时把这类条目识别出来改投藏经阁（带品阶、简介与门槛），聚宝阁只留丹药/符箓/装备/材料等实物。
+const 是秘籍类兑换条目 = (item: any): boolean => {
+    const 类型 = 取文本(item?.类型 || item?.分类 || item?.category);
+    const 名称 = 取文本(item?.物品名称 || item?.名称 || item?.title);
+    if (!名称) return false;
+    // 实物一律留在聚宝阁：哪怕名字里带「法」「符」，只要是丹药/符箓/装备就是可消耗的货品
+    if (/符箓|丹药|装备|防具|饰品|材料|消耗|补给|食物|干粮|酒|工具/u.test(类型)) return false;
+    // 任务道具只是「长得像秘籍」的剧情物件（商队账目手札 / 长老遗书残卷），搬去藏经阁玩家就再也拿不到
+    if (/任务道具|任务物品|剧情道具|任务物件|信物/u.test(类型)) return false;
+    if (/秘籍|秘典|功法|心法|身法|剑法|刀法|拳法|掌法|指法|棍法|枪法|武学|典籍|法门|真解|真经|吐纳|秘术|残卷/u.test(类型)) return true;
+    return /(?:秘籍|秘典|真经|真解|心法|剑诀|刀诀|剑法|刀法|拳谱|身法|吐纳|残卷|图录|功法|秘术|手札)$/u.test(名称);
+};
+
+const 拆分秘籍类兑换条目 = (items: any[]): { 商品: any[]; 秘籍: any[] } => {
+    const 商品: any[] = [];
+    const 秘籍: any[] = [];
+    (Array.isArray(items) ? items : []).forEach((item) => {
+        if (item && typeof item === 'object' && 是秘籍类兑换条目(item)) {
+            秘籍.push(item);
+        } else {
+            商品.push(item);
+        }
+    });
+    return { 商品, 秘籍 };
+};
+
+const 秘籍条目转藏经条目 = (items: any[], sectName: string): any[] => (
+    (Array.isArray(items) ? items : []).map((item, index) => {
+        // 旧档 / 不同模型写出的字段别名都要认，否则一条 title+category 的老记录会变成「无名秘籍」，
+        // 随后被 合并藏经条目 按名字去重直接吃掉（CodeRabbit 反馈）。
+        const 名称 = 取文本(item?.物品名称 || item?.名称 || item?.title, '无名秘籍');
+        const 原始类型 = 取文本(item?.类型 || item?.分类 || item?.category, '功法');
+        const 类型 = /剑/u.test(名称)
+            ? '剑法'
+            : /身法|步法|遁法/u.test(名称)
+                ? '身法'
+                : /心法|内功|吐纳|真经/u.test(`${名称}${原始类型}`)
+                    ? '心法'
+                    : 原始类型;
+        // 兑换价可能是 兑换价格/价格/消耗/奖励点（无限流用奖励点结算）
+        const 价格 = Math.max(0, 取数字(item?.兑换价格 ?? item?.价格 ?? item?.消耗 ?? item?.奖励点 ?? item?.cost, 0));
+        return {
+            id: `sect_lib_moved_${生成稳定哈希(`${sectName}|${名称}|${index}`).toString(36)}`,
+            名称,
+            类型,
+            品阶: 取文本(item?.品质 || item?.品阶 || item?.quality, '良品'),
+            简介: 取文本(item?.描述 || item?.简介 || item?.description, `${sectName}藏经阁收录的${名称}，须先在藏经阁登记方可修习。`),
+            要求职位: 取文本(item?.要求职位 || item?.要求身份 || item?.门槛 || item?.requiredRank, '外门弟子'),
+            // 原本的兑换价就是「换到手要付的贡献」，改投藏经阁后按同一量级折算成累计贡献门槛
+            要求累计贡献: 价格,
+            // 迁移标记：让「题材资料库是否违和」跳过这些条目，避免下次规范化把整库换成默认藏经阁
+            迁自兑换列表: true
+        };
+    })
+);
+
+const 合并藏经条目 = (base: any[], extra: any[]): any[] => {
+    const 列表 = Array.isArray(base) ? [...base] : [];
+    const 已收 = new Set(
+        列表
+            .map((book) => normalizeNpcNameKey(book?.名称 || book?.title))
+            .filter(Boolean)
+    );
+    (Array.isArray(extra) ? extra : []).forEach((book) => {
+        const key = normalizeNpcNameKey(book?.名称 || book?.title);
+        if (key && 已收.has(key)) return;
+        if (key) 已收.add(key);
+        列表.push(book);
+    });
+    return 列表;
 };
 
 const 提取门派典籍前缀 = (sectName: string): string => {
@@ -1350,11 +1425,22 @@ export const 从藏经阁条目创建功法 = (book: any, sectName: string, open
         };
     }
     const isXianxia = /仙侠|玄幻|修仙/u.test(String(openingConfig?.题材模式 || ''));
-    const rawMappedType = inferredType === '身法'
+    // 「秘籍/秘典/吐纳/真经」是笼统写法：按内修法门处理。
+    // 否则「吐纳心法（类型=秘籍）」会被当成外功，推导出的加成与实际功法对不上（玩家反馈：秘籍没有任何属性）。
+    // 但名称后缀不能盖掉明确分类：「八卦掌法秘籍」仍是外功、「流云身法秘典」「追风真经」仍是轻功，
+    // 而 纠正功法标准类型 对内功输入直接返回，不会回头纠正，所以必须在归一前先保留这些信号。
+    // 泛化的「功法/武学」不在这里归一，仍交给 纠正功法标准类型 按名称词根（剑诀/掌法…）判定。
+    const 明确外功或身法词根 = /身法|步法|轻功|遁法|腿法|拳法|掌法|剑法|刀法|枪法|棍法|指法|爪功|戟法|鞭法|锤法|斧法|剑诀|刀诀|拳谱|剑谱/u.test(bookName);
+    const 归一功法类型 = inferredType === '身法' || 明确外功或身法词根
+        ? inferredType
+        : /心法|内功|吐纳|真经|秘籍|秘典|法诀/u.test(`${inferredType}${bookName}`)
+            ? '心法'
+            : inferredType;
+    const rawMappedType = 归一功法类型 === '身法'
         ? (isXianxia ? '遁法' : '轻功')
-        : inferredType === '心法'
+        : 归一功法类型 === '心法'
             ? (isXianxia ? '法诀' : '内功')
-            : inferredType === '杂学'
+            : 归一功法类型 === '杂学'
                 ? '被动'
                 : '外功';
     const resolvedType = 纠正功法标准类型(bookName, rawMappedType);
@@ -1580,8 +1666,10 @@ const 补齐门派重要成员 = (
             ...(typeof item?.身份 === 'string' ? { 身份: 清洗身份混合分隔(item.身份) } : {})
         }));
 
-    // 仅在宗门已经建立起多人同门梯队（至少存在 2 名非玩家已知成员，如开局生成的 5-8 人宗门名录）时
-    // 自动补全缺失的掌门与空缺层级，确保绝不出现「无掌门」或「空层级」；
+    // 仅在宗门已经建立起多人同门梯队（至少存在 2 名非玩家已知成员，如开局生成的宗门名录）时
+    // 自动补全缺失的掌门，确保绝不出现「无掌门」；
+    // 玩家反馈：层级不必逐层满编，中间层级空缺更真实（金字塔式人数，上少下多），
+    // 因此不再为每个空缺职级硬塞一名占位同门。
     // 单人/零成员极简场景保留原样，避免破坏无已知同门/少量显式成员测试档案。
     const nonPlayerCount = members.filter((m: any) => m?.是否玩家本人 !== true && !String(m?.id || '').startsWith('sect_member_player_')).length;
     const kind = options?.organizationKind || '';
@@ -1594,8 +1682,8 @@ const 补齐门派重要成员 = (
         }
         const seed = 生成稳定哈希(options?.sectName || '宗门');
         const sectDisplay = options?.sectName || '本门';
-        // 从最高层（掌门）向下补齐，确保绝对有掌门且每一层级至少有 1 人
-        [...标准门派职位列表].reverse().forEach((rank, idx) => {
+        // 只补最高层：掌门不能缺席；其余层级允许空缺，交由剧情/编制逐步补人。
+        [...标准门派职位列表].reverse().filter((rank) => rank === '掌门').forEach((rank, idx) => {
             if (coveredRanks.has(rank)) return;
             const meta = 门派层默认信息[rank] || { duty: rank, ageBase: 24, realmRatio: 0.1 };
             let candidateName = '';
@@ -1715,6 +1803,9 @@ const 创建默认同门名录 = (sectName: string, openingConfig?: OpeningConfi
     const isInfinite = 是无限流题材(openingConfig);
     const isModern = 是现代组织题材(openingConfig);
     const isFantasy = 是西幻题材(openingConfig);
+    // 玩家反馈：晋升之路的人数要像金字塔——越往上人越少、越往下人越多，中间层级允许空缺。
+    // 古风宗门按固定梯队生成同门（掌门由补齐逻辑保证），副掌门/真传等中层按剧情空缺，不再逐层硬塞一人。
+    const 古风同门金字塔身份 = ['掌事师叔', '外务执事', '真传师兄', '内门师兄', '内门师姐', '外门弟子', '外门弟子', '外门弟子', '杂役弟子', '杂役弟子', '杂役弟子', '杂役弟子'];
     const roles = isApocalypse
         ? ['营地负责人', '物资管理员', '巡逻队员', '医护志愿者', '维修工', '前哨哨兵', '搜救队员', '临时同行者']
         : isInfinite
@@ -1723,16 +1814,26 @@ const 创建默认同门名录 = (sectName: string, openingConfig?: OpeningConfi
             ? ['项目负责人', '资深同事', '行政联系人', '技术成员', '外勤成员', '合作伙伴', '社区联络人', '实习成员']
             : isFantasy
                 ? ['公会负责人', '资深冒险者', '骑士侍从', '见习法师', '炼金助手', '委托登记员', '佣兵同伴', '教会联络人']
-            : ['掌事师叔', '外务执事', '内门师兄', '内门师姐', '外门弟子', '外门弟子', '杂役弟子', '藏经阁值守'];
-    const count = isInfinite ? 1 : 6 + (seed % 5);
+            : 古风同门金字塔身份;
+    const 是否按角色池随机 = isApocalypse || isInfinite || isModern || isFantasy;
+    const count = isInfinite ? 1 : 是否按角色池随机 ? 6 + (seed % 5) : 古风同门金字塔身份.length;
     const genderRatio = openingConfig?.modeRuntimeProfile?.npc?.genderRatio;
+    const 已用同门名 = new Set<string>();
     return Array.from({ length: count }, (_, index) => {
-        const name = `${按种子取项(surnames, seed, index * 3)}${按种子取项(givenNames, seed, index * 5 + 1)}`;
+        let name = `${按种子取项(surnames, seed, index * 3)}${按种子取项(givenNames, seed, index * 5 + 1)}`;
+        // 金字塔名录人变多后，同一姓氏/名字池容易撞名：按种子往后错位重取，保证同门不重名。
+        for (let offset = 1; offset <= 12 && 已用同门名.has(`#${normalizeNpcNameKey(name)}`); offset += 1) {
+            name = `${按种子取项(surnames, seed, index * 3 + offset)}${按种子取项(givenNames, seed, index * 5 + 1 + offset * 2)}`;
+        }
         // 兜底1：随机生成的同门若与主角同名，直接跳过，避免主角被当作 NPC 进入社交/门派成员。
         // 兜底2：命中男性/中性模板姓名黑名单（如"林砚舟"）也跳过，避免开局同门反复撞同一批模板名。
         if (playerKey && normalizeNpcNameKey(name) === playerKey) return null;
         if (候选名命中模板黑名单(name)) return null;
-        const identity = 按种子取项(roles, seed, index * 7 + 2);
+        已用同门名.add(`#${normalizeNpcNameKey(name)}`);
+        const identity = 是否按角色池随机
+            ? 按种子取项(roles, seed, index * 7 + 2)
+            : roles[Math.min(index, roles.length - 1)];
+
         const duty = isApocalypse
             ? 按种子取项(['物资清点', '外围巡逻', '伤员照护', '路线侦察', '设备维护', '夜间值守'], seed, index)
             : isInfinite
@@ -1769,7 +1870,11 @@ const 创建默认同门名录 = (sectName: string, openingConfig?: OpeningConfi
 
 const 题材资料库是否违和 = (items: any[], organizationKind: 组织题材): boolean => {
     if (!Array.isArray(items) || items.length === 0) return false;
-    const text = JSON.stringify(items);
+    // 由聚宝阁迁入的秘籍带「迁自兑换列表」标记：它们本来就是玩家存档里的条目，
+    // 拿去判违和会让组织/营地题材在第二次规范化时把整座藏经阁换成默认库（CodeRabbit 反馈）。
+    const 判定对象 = items.filter((item) => item?.迁自兑换列表 !== true);
+    if (判定对象.length === 0) return false;
+    const text = JSON.stringify(判定对象);
     if (organizationKind === '营地') {
         return /藏经阁|功法|心法|身法|剑法|刀法|拳谱|掌法|弟子|宗门|门派|吐纳|丹田|内功|轻功/u.test(text);
     }
@@ -2040,13 +2145,14 @@ export const 规范化门派状态 = (raw?: any, realmConfig?: { levelNames?: st
         }
         return next;
     };
-    const sourceExchange = Array.isArray(source?.兑换列表)
+    const rawExchange = Array.isArray(source?.兑换列表)
         ? source.兑换列表
         : Array.isArray(source?.商城)
             ? source.商城
             : Array.isArray(source?.团队商城)
                 ? source.团队商城
                 : [];
+    const { 商品: sourceExchange, 秘籍: sourceManuals } = 拆分秘籍类兑换条目(rawExchange);
     const sourceLibrary = Array.isArray(source?.藏经阁列表)
         ? source.藏经阁列表
         : Array.isArray(source?.能力库)
@@ -2141,9 +2247,13 @@ export const 规范化门派状态 = (raw?: any, realmConfig?: { levelNames?: st
         累计贡献: totalContribution,
         任务列表: safeTasks,
         兑换列表: isActiveSect ? 规范化兑换列表(sourceExchange, displayName, defaultLibraryConfig) : [],
-        藏经阁列表: sourceLibrary.length > 0
-            ? (shouldReplaceLibrary ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : sourceLibrary)
-            : (isActiveSect ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : []),
+        藏经阁列表: (() => {
+            const 基础库 = sourceLibrary.length > 0
+                ? (shouldReplaceLibrary ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : sourceLibrary)
+                : (isActiveSect ? 创建默认藏经阁列表(displayName, defaultLibraryConfig) : []);
+            if (!isActiveSect && 基础库.length === 0) return [];
+            return 合并藏经条目(基础库, 秘籍条目转藏经条目(sourceManuals, displayName));
+        })(),
         重要成员: normalizedMembers
     };
 };

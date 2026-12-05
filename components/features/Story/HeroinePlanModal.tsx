@@ -39,20 +39,18 @@ const 数组块: React.FC<{ 标题: string; 内容: string[]; theme?: 'gold' | '
     const titleColor = themeColors[theme].split(' ')[0];
     const borderColor = themeColors[theme].split(' ')[1];
 
+    // 空块直接不渲染：规划缺项不该用「暂无内容」占满卡片，真正需要补的由提示词侧保证
+    if (内容.length === 0) return null;
     return (
         <div className={`rounded-xl border ${borderColor} bg-black/30 p-4 transition-all hover:bg-black/40`}>
             <div className={`text-[10px] tracking-[0.3em] ${titleColor} mb-2 uppercase`}>{标题}</div>
-            {内容.length > 0 ? (
-                <div className="space-y-2">
-                    {内容.map((item, idx) => (
-                        <div key={`${标题}-${idx}`} className={`text-xs text-gray-200 leading-6 border-l-2 ${borderColor} pl-3 py-0.5`}>
-                            {item}
-                        </div>
-                    ))}
-                </div>
-            ) : (
-                <div className="text-xs text-gray-600 italic">暂无内容</div>
-            )}
+            <div className="space-y-2">
+                {内容.map((item, idx) => (
+                    <div key={`${标题}-${idx}`} className={`text-xs text-gray-200 leading-6 border-l-2 ${borderColor} pl-3 py-0.5`}>
+                        {item}
+                    </div>
+                ))}
+            </div>
         </div>
     );
 };
@@ -139,8 +137,12 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                     <div className="rounded-2xl border border-rose-900/20 bg-black/40 p-5 group-hover:bg-rose-950/20 group-hover:border-rose-900/40 transition-all">
                                                         <div className={`text-sm font-serif font-bold ${idx === 0 ? 'text-rose-300' : 'text-gray-300'}`}>{stage?.阶段名 || `阶段 ${idx + 1}`}</div>
                                                         <div className="mt-3 space-y-2">
-                                                            <div className="text-xs text-gray-400 leading-relaxed"><span className="text-rose-400/60 mr-2">主推</span>{取数组(stage?.主推女主).join('、') || '暂无'}</div>
-                                                            <div className="text-xs text-gray-400 leading-relaxed"><span className="text-amber-400/60 mr-2">目标</span>{取数组(stage?.阶段目标).join('；') || '暂无'}</div>
+                                                            {取数组(stage?.主推女主).length > 0 && (
+                                                                <div className="text-xs text-gray-400 leading-relaxed"><span className="text-rose-400/60 mr-2">主推</span>{取数组(stage?.主推女主).join('、')}</div>
+                                                            )}
+                                                            {取数组(stage?.阶段目标).length > 0 && (
+                                                                <div className="text-xs text-gray-400 leading-relaxed"><span className="text-amber-400/60 mr-2">目标</span>{取数组(stage?.阶段目标).join('；')}</div>
+                                                            )}
                                                             {isFandomMode && 取数组(stage?.关联分歧线).length > 0 && (
                                                                 <div className="text-[10px] text-purple-400/60 bg-purple-950/30 px-2 py-1 rounded inline-block mt-2">分歧: {取数组(stage?.关联分歧线).join('、')}</div>
                                                             )}
@@ -211,19 +213,22 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                 <div className="md:col-span-2">
                                                     <数组块 标题="阻断因素" 内容={取数组(item?.阻断因素)} theme="rose" />
                                                 </div>
-                                                {isFandomMode && (
-                                                    <div className="md:col-span-2">
-                                                        <数组块
-                                                            标题="同人偏转"
-                                                            theme="purple"
-                                                            内容={[
-                                                                `关联分解组：${Array.isArray(item?.关联分解组) ? item.关联分解组.join('、') : '暂无'}`,
-                                                                `所属分歧线：${取数组(item?.所属分歧线).join('、') || '暂无'}`,
-                                                                `当前偏转点：${取数组(item?.当前偏转点).join('；') || '暂无'}`
-                                                            ]}
-                                                        />
-                                                    </div>
-                                                )}
+                                                {isFandomMode && (() => {
+                                                    const 分解组 = Array.isArray(item?.关联分解组) ? item.关联分解组.map((v: any) => String(v)).join('、') : '';
+                                                    const 分歧线 = 取数组(item?.所属分歧线).join('、');
+                                                    const 偏转点 = 取数组(item?.当前偏转点).join('；');
+                                                    const 偏转内容 = [
+                                                        分解组 ? `关联分解组：${分解组}` : '',
+                                                        分歧线 ? `所属分歧线：${分歧线}` : '',
+                                                        偏转点 ? `当前偏转点：${偏转点}` : ''
+                                                    ].filter(Boolean);
+                                                    if (偏转内容.length === 0) return null;
+                                                    return (
+                                                        <div className="md:col-span-2">
+                                                            <数组块 标题="同人偏转" theme="purple" 内容={偏转内容} />
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
                                     )) : <div className="col-span-full text-center py-32 text-gray-600 text-lg italic font-serif tracking-widest">红颜录中尚无记载。</div>}
@@ -247,11 +252,13 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                 </span>
                                             </div>
 
-                                            <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
-                                                <span className="text-amber-500/50 mr-2">❝</span>
-                                                {item?.事件说明 || '暂无说明'}
-                                                <span className="text-amber-500/50 ml-2">❞</span>
-                                            </div>
+                                            {item?.事件说明 ? (
+                                                <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
+                                                    <span className="text-amber-500/50 mr-2">❝</span>
+                                                    {item.事件说明}
+                                                    <span className="text-amber-500/50 ml-2">❞</span>
+                                                </div>
+                                            ) : null}
 
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-10">
                                                 <数组块 标题="前置条件" 内容={取数组(item?.前置条件)} theme="gold" />
@@ -261,20 +268,18 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                 <div className="md:col-span-2">
                                                     <数组块 标题="阻断条件" 内容={取数组(item?.阻断条件)} theme="rose" />
                                                 </div>
-                                                <div className="md:col-span-2">
-                                                    <数组块
-                                                        标题={isFandomMode ? '联动 / 分歧' : '关联剧情任务'}
-                                                        theme="purple"
-                                                        内容={
-                                                            isFandomMode
-                                                                ? [
-                                                                    `与主剧情联动：${取数组(item?.与主剧情联动).join('；') || '暂无'}`,
-                                                                    `关联分歧线：${取数组(item?.关联分歧线).join('、') || '暂无'}`
-                                                                ]
-                                                                : [`关联剧情任务：${取数组(item?.关联剧情任务).join('；') || '暂无'}`]
-                                                        }
-                                                    />
-                                                </div>
+                                                {(() => {
+                                                    if (isFandomMode) {
+                                                        const 联动 = 取数组(item?.与主剧情联动).join('；');
+                                                        const 分歧 = 取数组(item?.关联分歧线).join('、');
+                                                        const 内容 = [联动 ? `与主剧情联动：${联动}` : '', 分歧 ? `关联分歧线：${分歧}` : ''].filter(Boolean);
+                                                        if (内容.length === 0) return null;
+                                                        return <div className="md:col-span-2"><数组块 标题="联动 / 分歧" theme="purple" 内容={内容} /></div>;
+                                                    }
+                                                    const 任务 = 取数组(item?.关联剧情任务);
+                                                    if (任务.length === 0) return null;
+                                                    return <div className="md:col-span-2"><数组块 标题="关联剧情任务" theme="purple" 内容={任务} /></div>;
+                                                })()}
                                             </div>
                                         </div>
                                     )) : <div className="col-span-full text-center py-32 text-gray-600 text-lg italic font-serif tracking-widest">缘分尚未推演。</div>}
@@ -301,9 +306,11 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                 </span>
                                             </div>
 
-                                            <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
-                                                {item?.镜头内容 || '暂无镜头内容'}
-                                            </div>
+                                            {item?.镜头内容 ? (
+                                                <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
+                                                    {item.镜头内容}
+                                                </div>
+                                            ) : null}
 
                                             <div className="grid grid-cols-1 gap-4 relative z-10">
                                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -311,18 +318,18 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                     <数组块 标题="关联事件" 内容={取数组(item?.关联事件)} theme="gold" />
                                                 </div>
                                                 <数组块 标题="沉淀内容" 内容={取数组(item?.沉淀内容)} theme="rose" />
-                                                <数组块
-                                                    标题={isFandomMode ? '分歧线 / 分解组' : '关联剧情任务'}
-                                                    theme="purple"
-                                                    内容={
-                                                        isFandomMode
-                                                            ? [
-                                                                `关联分歧线：${取数组(item?.关联分歧线).join('、') || '暂无'}`,
-                                                                `关联分解组：${Array.isArray(item?.关联分解组) ? item.关联分解组.join('、') : '暂无'}`
-                                                            ]
-                                                            : [`关联剧情任务：${取数组(item?.关联剧情任务).join('；') || '暂无'}`]
+                                                {(() => {
+                                                    if (isFandomMode) {
+                                                        const 分歧 = 取数组(item?.关联分歧线).join('、');
+                                                        const 分解组 = Array.isArray(item?.关联分解组) ? item.关联分解组.map((v: any) => String(v)).join('、') : '';
+                                                        const 内容 = [分歧 ? `关联分歧线：${分歧}` : '', 分解组 ? `关联分解组：${分解组}` : ''].filter(Boolean);
+                                                        if (内容.length === 0) return null;
+                                                        return <数组块 标题="分歧线 / 分解组" theme="purple" 内容={内容} />;
                                                     }
-                                                />
+                                                    const 任务 = 取数组(item?.关联剧情任务);
+                                                    if (任务.length === 0) return null;
+                                                    return <数组块 标题="关联剧情任务" theme="purple" 内容={任务} />;
+                                                })()}
                                             </div>
                                         </div>
                                     )) : <div className="col-span-full text-center py-32 text-gray-600 text-lg italic font-serif tracking-widest">掠影集尚为空白。</div>}

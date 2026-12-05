@@ -850,9 +850,12 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         // 不能再出现「一个层级用 / 或多个层级拼在一起」的整串
         expect(screen.queryByText('破瓦巷青石小院东厢旧室')).toBeNull();
 
-        // 地图不收录的残余串不做硬切，保持原样
+        // 地图只收录到场所层时，粘连串的「已知场所前缀」仍要能定位——否则主角被画在城镇层，
+        // 这正是玩家报的「主角跑到房间层外面」。尾段房间没登记就地补录，不再整串作废。
         const partial = { ...world, 地图层级: world.地图层级.slice(0, 4) } as any;
         const partialChain = 解析标准地点层级链(partial, env).map((c) => c.name);
-        expect(partialChain.at(-1)).toBe('破瓦巷青石小院东厢旧室');
+        expect(partialChain.slice(0, 4)).toEqual(['沧溟南域', '苍梧山脉', '青溪镇', '破瓦巷']);
+        expect(partialChain.at(-1)).toBe('青石小院东厢旧室');
+        expect(partialChain).not.toContain('破瓦巷青石小院东厢旧室');
     });
 });

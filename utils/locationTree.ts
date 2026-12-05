@@ -37,6 +37,44 @@ const 取文本 = (v: unknown, fallback = ''): string => {
 
 const 归一化地图文本 = (value: unknown): string => String(value || '').trim().replace(/\s+/g, '').toLowerCase();
 
+// 「东厢客房」和「西厢客房」字面 3/4 相同，但显然是两间房；方向/序号冲突时必须判为不同房间。
+const 房间方位词 = ['东北', '东南', '西北', '西南', '东', '西', '南', '北', '中', '左', '右', '前', '后', '上', '下'];
+const 提取房间方位 = (text: string): string[] => {
+    const found: string[] = [];
+    let rest = text;
+    for (const word of 房间方位词) {
+        if (rest.includes(word)) {
+            found.push(word);
+            rest = rest.split(word).join('\u3000');
+        }
+    }
+    return found;
+};
+const 提取房间序号 = (text: string): string[] => {
+    const 数字 = '[0-9]+|[一二三四五六七八九十百千零〇甲乙丙丁戊]';
+    const 模式 = new RegExp(`第(${数字})|(${数字})(?=号|房|间|室|楼|层|厢)`, 'gu');
+    const found: string[] = [];
+    let matched: RegExpExecArray | null;
+    while ((matched = 模式.exec(text)) !== null) {
+        const value = matched[1] || matched[2];
+        if (value) found.push(value);
+    }
+    return found;
+};
+
+/** 两侧各有方位/序号且完全不重叠 → 一定不是同一处（东厢 ≠ 西厢、二号房 ≠ 三号房）。 */
+const 房间标识冲突 = (a: string, b: string): boolean => {
+    const 方位冲突 = (() => {
+        const 左 = 提取房间方位(a);
+        const 右 = 提取房间方位(b);
+        return 左.length > 0 && 右.length > 0 && !左.some((word) => 右.includes(word));
+    })();
+    if (方位冲突) return true;
+    const 左序号 = 提取房间序号(a);
+    const 右序号 = 提取房间序号(b);
+    return 左序号.length > 0 && 右序号.length > 0 && !左序号.some((word) => 右序号.includes(word));
+};
+
 /** 依次剥离名称开头粘连的已知上级祖先地名（如在「破瓦巷」下将「破瓦巷杨家旧屋正堂」还原为「杨家旧屋正堂」）。 */
 export const 剥离祖先地名前缀 = (rawName: string, ancestorNames: string[]): string => {
     let cur = 取文本(rawName);
@@ -297,6 +335,36 @@ export const 构建地点树 = (
     };
     if (env) {
         const named = (name: string) => nodes.filter(n => 归一化地图文本(n.名称) === 归一化地图文本(name));
+        // 环境字段展开成地名序列：先按分隔符拆，再按地图节点名拆粘连串。
+        // 切开函数只在能拆出「两段地图节点」时生效；末级房间没被地图收录时整段作废，
+        // 连场所都定位不到，主角就被画在城镇层（反复出现的「主角跑到房间层外面」）。
+        // 这里允许「已知场所前缀 + 未收录尾段」拆成两段，尾段留给下面「补录房间」处理。
+        const 展开环境地点路径 = (raw: string): string[] => {
+            const direct = named(raw).length
+                ? [raw]
+                : raw.split(/[>＞／/·•\-—|｜]+/u).map(part => part.trim()).filter(Boolean)
+                    .flatMap(part => 切分粘连地图地名(part, 地图名称索引));
+            if (direct.length > 1) return direct;
+            const token = direct[0];
+            if (!token) return [];
+            const whole = 归一化地图文本(token);
+            if (!whole || whole.length < 4 || 地图名称索引.has(whole)) return direct;
+            let 最长前缀 = '';
+            for (const key of 地图名称索引.keys()) {
+                if (key.length >= 2 && key.length < whole.length && whole.startsWith(key) && key.length > 最长前缀.length) {
+                    最长前缀 = key;
+                }
+            }
+            if (!最长前缀) return direct;
+            const prefixName = 地图名称索引.get(最长前缀) || '';
+            const prefixNode = nodes.find(node => 归一化地图文本(node.名称) === 最长前缀);
+            // 只有前缀本身是场所/房间才拆：否则可能是注释被误当半截地名
+            if (!prefixName || !prefixNode || (prefixNode.层级 !== '区地点' && prefixNode.层级 !== '子地点')) return direct;
+            const cut = token.indexOf(prefixName);
+            const tail = cut >= 0 ? token.slice(cut + prefixName.length).trim() : '';
+            if (tail.length < 2) return direct;
+            return [prefixName, tail];
+        };
         const envFieldNames = ['大地点', '中地点', '小地点', '具体地点'] as const;
         const deepestField = [...envFieldNames].reverse().find(field => 取文本(env[field]));
         // 已明确写出的上级地点在地图里找不到时记为「祖先断链」：之后的深层地点不能再靠全局同名匹配
@@ -305,8 +373,7 @@ export const 构建地点树 = (
         for (const field of envFieldNames) {
             const raw = 取文本(env[field]);
             if (!raw) continue;
-            const parts = named(raw).length ? [raw] : raw.split(/[>＞／/·•\-—|｜]+/u).map(s => s.trim()).filter(Boolean)
-                .flatMap(part => 切分粘连地图地名(part, 地图名称索引));
+            const parts = 展开环境地点路径(raw);
             // 复合路径必须整段走完：只有「最后一个路径段」也成功推进，才算地图收录了当前位置。
             // 只匹配到前缀（如 具体地点「青溪镇/未收录房间」里的青溪镇）不算，否则顶栏会显示半截地图路径。
             let 末段已定位 = false;
@@ -342,10 +409,69 @@ export const 构建地点树 = (
                 if (local.length === 1) {
                     currentNode = local[0];
                     if (isLastPart) 末段已定位 = true;
+                } else if (local.length === 0 && !(field === '具体地点' && parent?.层级 === '区地点') && !祖先断链) {
+                    // AI 常把上级地名写短、写别名或写错层级（真实开局：「大地点」写「江南」，
+                    // 地图里叫「江南烟雨洲」；把「吴江镇」当成中地点，地图里是小地点）。
+                    // 精确同名匹配失败就会整条路径断链，主角被画在寰宇/城镇层——这正是玩家反复反馈的现象。
+                    // 这里只在「已定位父节点的子树内」按包含关系找唯一最优候选，跨层级也接受，绝不猜分支。
+                    // 场所下的具体地点交给下面的「近似房间 / 补录房间」处理，不能被这里抢走。
+                    // 祖先已经断链时不能再做模糊匹配（parent 可能只是根节点，scope 就是全图），
+                    // 否则「大地点=赛博朋克市」失败后「中地点=洛京」会把位置钉到地图另一端的分支上。
+                    const key = 归一化地图文本(strippedName || name);
+                    if (key.length >= 2) {
+                        const scope = parent ? nodes.filter(isDescendantOfParent) : nodes;
+                        const 相似度 = (n: 地点树节点): number => {
+                            const nk = 归一化地图文本(n.名称);
+                            if (nk.length < 2) return 0;
+                            // 只接受「地图节点名比环境值更长」的缩写（江南 → 江南烟雨洲）。
+                            // 反过来（青羊县外荒野 vs 青羊县）是没登记的子地点，当成县城会画错位置。
+                            if (!nk.includes(key)) return 0;
+                            return key.length / nk.length;
+                        };
+                        const 排序 = (list: 地点树节点[]) => list
+                            .map((n) => ({ n, s: 相似度(n) }))
+                            .filter((entry) => entry.s > 0)
+                            .sort((a, b) => b.s - a.s);
+                        const preferLayers = 环境字段对应层级[field] || [];
+                        let ranked = 排序(scope.filter((n) => preferLayers.includes(n.层级)));
+                        if (!ranked.length) ranked = 排序(scope);
+                        if (ranked.length && (ranked.length === 1 || ranked[0].s > ranked[1].s)) {
+                            currentNode = ranked[0].n;
+                            if (isLastPart) 末段已定位 = true;
+                        }
+                    }
                 } else if (parent?.层级 === '区地点' && field === '具体地点') {
                     const cleanRoomName = strippedName || name;
                     if (local.length || index !== parts.length - 1 || /^(未知|无|不明|未指定|待定)$/u.test(cleanRoomName)) break;
                     if (归一化地图文本(cleanRoomName) === 归一化地图文本(parent.名称)) break;
+                    // 同一间房常被 AI 换个写法（「东厢客房」vs 地图里的「东厢二号房」）。
+                    // 取相似度最高的唯一候选落进去，避免同一间房在地图上多出一个节点；有并列就不猜，走补录。
+                    const 近似房间 = (() => {
+                        const key = 归一化地图文本(cleanRoomName);
+                        if (!key) return null;
+                        const scored = parent.子节点
+                            .filter((child) => child.层级 === '子地点')
+                            .map((child) => {
+                                const childKey = 归一化地图文本(child.名称);
+                                if (!childKey) return { child, score: 0 };
+                                // 方位/序号对不上的直接出局，避免「东厢客房」被并进地图里的「西厢客房」。
+                                if (房间标识冲突(key, childKey)) return { child, score: 0 };
+                                const 包含 = childKey.includes(key) || key.includes(childKey);
+                                const common = [...new Set(key)].filter((ch) => childKey.includes(ch)).length;
+                                const score = 包含 ? 1 : common / Math.max(1, Math.min(key.length, childKey.length));
+                                return { child, score };
+                            })
+                            .filter((entry) => entry.score >= 0.72)
+                            .sort((a, b) => b.score - a.score);
+                        if (!scored.length) return null;
+                        if (scored.length > 1 && scored[0].score === scored[1].score) return null;
+                        return scored[0].child;
+                    })();
+                    if (近似房间) {
+                        currentNode = 近似房间;
+                        末段已定位 = true;
+                        continue;
+                    }
                     // 只补环境明确给出的「已知场所 > 具体地点」。不猜测玩家进了同建筑的哪一间房。
                     const room: 地点树节点 = {
                         ID: `room:${JSON.stringify([parent.ID, cleanRoomName])}`, 名称: cleanRoomName,

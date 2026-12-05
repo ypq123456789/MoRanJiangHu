@@ -118,8 +118,12 @@ const MobileHeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, o
                                                     <div className="bg-black/60 border border-rose-900/20 rounded-xl p-4 shadow-sm backdrop-blur-sm">
                                                         <div className={`text-sm font-serif font-bold ${idx === 0 ? 'text-rose-300' : 'text-gray-300'}`}>{stage?.阶段名 || `阶段 ${idx + 1}`}</div>
                                                         <div className="mt-2 space-y-1.5">
-                                                            <div className="text-[11px] text-gray-400 leading-relaxed"><span className="text-rose-400/60 mr-1.5">主推</span>{取数组(stage?.主推女主).join('、') || '暂无'}</div>
-                                                            <div className="text-[11px] text-gray-400 leading-relaxed"><span className="text-amber-400/60 mr-1.5">目标</span>{取数组(stage?.阶段目标).join('；') || '暂无'}</div>
+                                                            {取数组(stage?.主推女主).length > 0 && (
+                                                                <div className="text-[11px] text-gray-400 leading-relaxed"><span className="text-rose-400/60 mr-1.5">主推</span>{取数组(stage?.主推女主).join('、')}</div>
+                                                            )}
+                                                            {取数组(stage?.阶段目标).length > 0 && (
+                                                                <div className="text-[11px] text-gray-400 leading-relaxed"><span className="text-amber-400/60 mr-1.5">目标</span>{取数组(stage?.阶段目标).join('；')}</div>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -153,21 +157,33 @@ const MobileHeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, o
                                                         <div className="text-gray-300 leading-5">{取数组(item?.已成立事实).join('；')}</div>
                                                     </div>
                                                 )}
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    <div className="bg-black/40 border border-amber-900/20 rounded-xl p-3">
-                                                        <div className="text-[10px] text-amber-500/70 mb-1">阶段目标</div>
-                                                        <div className="text-gray-300 leading-5">{取数组(item?.阶段目标).join('；') || '暂无'}</div>
+                                                {(取数组(item?.阶段目标).length > 0 || 取数组(item?.推进方式).length > 0) && (
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        {取数组(item?.阶段目标).length > 0 && (
+                                                            <div className="bg-black/40 border border-amber-900/20 rounded-xl p-3">
+                                                                <div className="text-[10px] text-amber-500/70 mb-1">阶段目标</div>
+                                                                <div className="text-gray-300 leading-5">{取数组(item?.阶段目标).join('；')}</div>
+                                                            </div>
+                                                        )}
+                                                        {取数组(item?.推进方式).length > 0 && (
+                                                            <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
+                                                                <div className="text-[10px] text-cyan-500/70 mb-1">推进方式</div>
+                                                                <div className="text-gray-300 leading-5">{取数组(item?.推进方式).join('；')}</div>
+                                                            </div>
+                                                        )}
                                                     </div>
-                                                    <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
-                                                        <div className="text-[10px] text-cyan-500/70 mb-1">推进方式</div>
-                                                        <div className="text-gray-300 leading-5">{取数组(item?.推进方式).join('；') || '暂无'}</div>
+                                                )}
+                                                {(取数组(item?.阻断因素).length > 0 || 取数组(item?.允许突破条件).length > 0) && (
+                                                    <div className="bg-black/40 border border-rose-900/20 rounded-xl p-3">
+                                                        <div className="text-[10px] text-rose-500/70 mb-1">阻断 / 突破</div>
+                                                        {取数组(item?.阻断因素).length > 0 && (
+                                                            <div className="text-gray-300 leading-5"><span className="text-rose-400/50">阻断：</span>{取数组(item?.阻断因素).join('；')}</div>
+                                                        )}
+                                                        {取数组(item?.允许突破条件).length > 0 && (
+                                                            <div className="text-gray-300 leading-5 mt-1"><span className="text-emerald-400/50">突破：</span>{取数组(item?.允许突破条件).join('；')}</div>
+                                                        )}
                                                     </div>
-                                                </div>
-                                                <div className="bg-black/40 border border-rose-900/20 rounded-xl p-3">
-                                                    <div className="text-[10px] text-rose-500/70 mb-1">阻断 / 突破</div>
-                                                    <div className="text-gray-300 leading-5"><span className="text-rose-400/50">阻断：</span>{取数组(item?.阻断因素).join('；') || '无'}</div>
-                                                    <div className="text-gray-300 leading-5 mt-1"><span className="text-emerald-400/50">突破：</span>{取数组(item?.允许突破条件).join('；') || '无'}</div>
-                                                </div>
+                                                )}
                                             </div>
                                         </div>
                                     )) : <div className="text-center text-gray-500 text-sm py-10 font-serif">红颜录中尚无记载</div>}
@@ -191,26 +207,36 @@ const MobileHeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, o
                                                 </span>
                                             </div>
                                             
-                                            <div className="mb-3 bg-black/40 border border-gray-800/50 rounded-lg p-3 text-[11px] text-gray-300 leading-relaxed shadow-inner">
-                                                {item?.事件说明 || '暂无说明'}
-                                            </div>
-                                            
-                                            <div className="space-y-2 text-[11px]">
-                                                <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
-                                                    <div className="text-[10px] text-cyan-500/70 mb-1">触发条件</div>
-                                                    <div className="text-gray-300 leading-5">{取数组(item?.触发条件).join('；') || '暂无'}</div>
+                                            {item?.事件说明 ? (
+                                                <div className="mb-3 bg-black/40 border border-gray-800/50 rounded-lg p-3 text-[11px] text-gray-300 leading-relaxed shadow-inner">
+                                                    {item.事件说明}
                                                 </div>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    <div className="bg-black/40 border border-emerald-900/20 rounded-xl p-3">
-                                                        <div className="text-[10px] text-emerald-500/70 mb-1">成功结果</div>
-                                                        <div className="text-gray-300 leading-5">{取数组(item?.成功结果).join('；') || '暂无'}</div>
-                                                    </div>
-                                                    <div className="bg-black/40 border border-rose-900/20 rounded-xl p-3">
-                                                        <div className="text-[10px] text-rose-500/70 mb-1">失败结果</div>
-                                                        <div className="text-gray-300 leading-5">{取数组(item?.失败结果).join('；') || '暂无'}</div>
+                                            ) : null}
+
+                                            {(取数组(item?.触发条件).length > 0 || 取数组(item?.成功结果).length > 0 || 取数组(item?.失败结果).length > 0) && (
+                                                <div className="space-y-2 text-[11px]">
+                                                    {取数组(item?.触发条件).length > 0 && (
+                                                        <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
+                                                            <div className="text-[10px] text-cyan-500/70 mb-1">触发条件</div>
+                                                            <div className="text-gray-300 leading-5">{取数组(item?.触发条件).join('；')}</div>
+                                                        </div>
+                                                    )}
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        {取数组(item?.成功结果).length > 0 && (
+                                                            <div className="bg-black/40 border border-emerald-900/20 rounded-xl p-3">
+                                                                <div className="text-[10px] text-emerald-500/70 mb-1">成功结果</div>
+                                                                <div className="text-gray-300 leading-5">{取数组(item?.成功结果).join('；')}</div>
+                                                            </div>
+                                                        )}
+                                                        {取数组(item?.失败结果).length > 0 && (
+                                                            <div className="bg-black/40 border border-rose-900/20 rounded-xl p-3">
+                                                                <div className="text-[10px] text-rose-500/70 mb-1">失败结果</div>
+                                                                <div className="text-gray-300 leading-5">{取数组(item?.失败结果).join('；')}</div>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
-                                            </div>
+                                            )}
                                         </div>
                                     )) : <div className="text-center text-gray-500 text-sm py-10 font-serif">缘分尚未推演</div>}
                                 </div>
@@ -236,17 +262,25 @@ const MobileHeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, o
                                                 </span>
                                             </div>
                                             
-                                            <div className="mb-3 bg-black/40 border border-gray-800/50 rounded-lg p-3 text-[11px] text-gray-300 leading-relaxed shadow-inner">
-                                                {item?.镜头内容 || '暂无镜头内容'}
-                                            </div>
-                                            
-                                            <div className="space-y-2 text-[11px]">
-                                                <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
-                                                    <div className="text-[10px] text-cyan-500/70 mb-1">触发与沉淀</div>
-                                                    <div className="text-gray-300 leading-5"><span className="text-cyan-400/50">条件：</span>{取数组(item?.触发条件).join('；') || '暂无'}</div>
-                                                    <div className="text-gray-300 leading-5 mt-1"><span className="text-rose-400/50">沉淀：</span>{取数组(item?.沉淀内容).join('；') || '暂无'}</div>
+                                            {item?.镜头内容 ? (
+                                                <div className="mb-3 bg-black/40 border border-gray-800/50 rounded-lg p-3 text-[11px] text-gray-300 leading-relaxed shadow-inner">
+                                                    {item.镜头内容}
                                                 </div>
-                                            </div>
+                                            ) : null}
+
+                                            {(取数组(item?.触发条件).length > 0 || 取数组(item?.沉淀内容).length > 0) && (
+                                                <div className="space-y-2 text-[11px]">
+                                                    <div className="bg-black/40 border border-cyan-900/20 rounded-xl p-3">
+                                                        <div className="text-[10px] text-cyan-500/70 mb-1">触发与沉淀</div>
+                                                        {取数组(item?.触发条件).length > 0 && (
+                                                            <div className="text-gray-300 leading-5"><span className="text-cyan-400/50">条件：</span>{取数组(item?.触发条件).join('；')}</div>
+                                                        )}
+                                                        {取数组(item?.沉淀内容).length > 0 && (
+                                                            <div className="text-gray-300 leading-5 mt-1"><span className="text-rose-400/50">沉淀：</span>{取数组(item?.沉淀内容).join('；')}</div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     )) : <div className="text-center text-gray-500 text-sm py-10 font-serif">掠影集尚为空白</div>}
                                 </div>
