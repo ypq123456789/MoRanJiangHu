@@ -1,5 +1,5 @@
 import { naturalProseSettingsService } from '../../services/naturalProseSettingsService';
-import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
+import { 补录环境所在房间, 细化环境所在房间, 构建地点树 } from '../../utils/locationTree';
 import { 补齐开局基础衣着 } from './stateTransforms';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { 校验响应未命中模板姓名黑名单 } from './sendWorkflow';
@@ -1546,8 +1546,10 @@ export const 执行开场剧情生成工作流 = async (
             // 玩家反馈：女主跟主角同场、档案里也在场，地图上却看不到人。
             // 位置同步只改了 NPC 档案的 当前位置/位置路径，地图节点的 人物ID列表 仍是空的，
             // GridMapScene 只按这个列表显示「人物 N」。这里把在场 NPC 落到当前最深层节点上。
-            const 当前节点名 = String(finalEnv?.具体地点 || '').split('>').pop()?.trim();
-            if (当前节点名 && Array.isArray(finalWorld?.地图层级)) {
+            // finalEnv.具体地点 可能是 AI 自由文本（「落枫镇药铺」），不一定等于地图节点名；
+            // 用同一套地点树定位当前节点，按 ID 写入，避免名称匹配失败。
+            const 当前节点 = 构建地点树(finalWorld, finalEnv as any, finalSocial as any)?.当前节点;
+            if (当前节点?.ID && Array.isArray(finalWorld?.地图层级)) {
                 const 在场ID = finalSocial
                     .filter((npc: any) => npc?.是否在场 === true)
                     .map((npc: any) => String(npc?.ID || npc?.姓名 || '').trim())
@@ -1556,7 +1558,7 @@ export const 执行开场剧情生成工作流 = async (
                     finalWorld = {
                         ...finalWorld,
                         地图层级: finalWorld.地图层级.map((node: any) => (
-                            node?.名称 === 当前节点名
+                            node?.ID === 当前节点.ID
                                 ? { ...node, 人物ID列表: Array.from(new Set([...(node.人物ID列表 || []), ...在场ID])) }
                                 : node
                         ))
