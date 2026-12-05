@@ -8,7 +8,7 @@ import * as textAIService from '../../services/ai/text';
 import { 是否流式连接中断错误消息 } from '../../services/ai/chatCompletionClient';
 import { recordAiParseFailureDiagnostic } from '../../services/diagnosticContext';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
-import type { 战斗状态结构, 详细门派结构, GameResponse, OpeningConfig, 聊天记录结构, 场外对话消息结构, 场外交易记录结构, 场外战果暂存结构, 记忆系统结构, 角色数据结构, 剧情系统结构, 剧情规划结构, 女主剧情规划结构, 同人剧情规划结构, 同人女主剧情规划结构, DirectorWorldBible, 世界书结构, 内置提示词条目结构, 叙事状态结构, 叙事平静值配置结构 } from '../../types';
+import type { 战斗状态结构, 详细门派结构, GameResponse, TavernCommand, OpeningConfig, 聊天记录结构, 场外对话消息结构, 场外交易记录结构, 场外战果暂存结构, 记忆系统结构, 角色数据结构, 剧情系统结构, 剧情规划结构, 女主剧情规划结构, 同人剧情规划结构, 同人女主剧情规划结构, DirectorWorldBible, 世界书结构, 内置提示词条目结构, 叙事状态结构, 叙事平静值配置结构 } from '../../types';
 import { 渲染主剧情回合V2 } from '../../engine/storyV2/storyTurnRenderer';
 import { 执行导演后处理V2 } from '../../engine/storyV2/directorPostTurn';
 import { 提取2_0流式正文预览, 从状态构建2_0导演圣经 } from '../../engine/storyV2/legacySaveBridge';
@@ -51,6 +51,7 @@ import type { 世界演变触发参数, 世界演变执行结果 } from './world
 import type { 地图更新执行结果 } from './mapUpdateWorkflow';
 import { 生成地图更新 } from './mapUpdateWorkflow';
 import { 获取激活小说拆分注入文本 } from '../../services/novelDecompositionInjection';
+import { 执行AgentLoop主剧情回合, AgentToolsUnsupportedError } from './agentLoopEngine';
 
 const 合并导演角色变更 = (params: {
     latestRole?: 角色数据结构;
@@ -1336,6 +1337,13 @@ export type 发送选项 = {
     onDirectorProgress?: (progress: 规划分析进度) => void;
     onVariableGenerationProgress?: (progress: 变量生成进度) => void;
     onMapUpdateProgress?: (progress: 地图更新进度) => void;
+    onTokenUsageUpdate?: (stats: {
+        promptTokens: number;
+        cachedTokens: number;
+        cacheHitRate: number;
+        estimatedPromptTokens: number;
+        contextLimitTokens: number;
+    }) => void;
     onStageFailureDecision?: (params: 独立阶段失败决策参数) => Promise<独立阶段失败决策> | 独立阶段失败决策;
 };
 
@@ -1451,7 +1459,11 @@ type 主剧情发送依赖 = {
     processResponseCommands: (
         response: GameResponse,
         baseState?: Partial<响应命令处理状态>,
-        options?: { applyState?: boolean }
+        options?: {
+            applyState?: boolean;
+            executionMode?: 'normal' | 'review-preview' | 'review-apply';
+            onCommandDiagnostic?: (diagnostic: { command: TavernCommand; status: 'accepted' | 'rejected'; code?: string; reason?: string }) => void;
+        }
     ) => 响应命令处理状态;
     performAutoSave: (snapshot?: 自动存档快照结构) => Promise<{ id?: number } | null>;
     执行NPC变量自动备份?: (socialList: any[], options?: { 标签?: string }) => void | Promise<void>;
@@ -2065,6 +2077,7 @@ export const 执行主剧情发送工作流 = async (
         const useStoryV2Turn = Boolean(
             !使用省次数模式
             && !构建同人运行时提示词包({ openingConfig: currentState.开局配置 }).enabled
+            && runtimeGameConfigV2.启用Agent引擎模式 !== true
             && runtimeGameConfigV2.启用2_0剧情引擎 !== false
             && (currentState.导演圣经 || deps.设置导演圣经)
         );
@@ -2224,6 +2237,15 @@ export const 执行主剧情发送工作流 = async (
                 options?.onPolishProgress?.({ phase: 'skipped', text: '正文优化功能未开启，已跳过。' });
             }
             if (!是否当前V2会话仍有效()) return { cancelled: true };
+            const v2EstimatedInputTokens = Math.max(1, Math.round((renderedTurn.contextChars || 0) / 2));
+            const v2PromptTokens = renderedTurn.tokenUsage?.promptTokens || v2EstimatedInputTokens;
+            options?.onTokenUsageUpdate?.({
+                promptTokens: v2PromptTokens,
+                cachedTokens: renderedTurn.tokenUsage?.cachedTokens || 0,
+                cacheHitRate: renderedTurn.tokenUsage?.cacheHitRate || 0,
+                estimatedPromptTokens: v2EstimatedInputTokens,
+                contextLimitTokens: 256000
+            });
             const aiTimestamp = streamMarker || Date.now();
             const newAiMsgV2: 聊天记录结构 = {
                 role: 'assistant',
@@ -2232,6 +2254,8 @@ export const 执行主剧情发送工作流 = async (
                 rawJson: renderedTurn.rawText,
                 timestamp: aiTimestamp,
                 gameTime: currentGameTime,
+                inputTokens: v2PromptTokens,
+                responseDurationSeconds: Math.max(0, Math.round((renderedTurn.elapsedMs || 0) / 100) / 10),
                 outputTokens: deps.估算AI输出Token(renderedTurn.rawText, activeApi?.model)
             };
             const committedHistoryV2 = [...updatedDisplayHistory, newAiMsgV2];
@@ -2941,6 +2965,17 @@ export const 执行主剧情发送工作流 = async (
         }]);
 
         const npcNameContext = await buildNpcTemplateNameContext(currentState, currentState.开局配置, sendInput);
+        let 本回合禁用Agent引擎 = false;
+        const 启用Agent主剧情闭环 = runtimeGameConfig.启用Agent引擎模式 === true;
+        if (启用Agent主剧情闭环) {
+            recordDiagnosticLog('info', ['主剧情Agent闭环启动', {
+                model: activeApi?.model || '',
+                supplier: activeApi?.供应商 || '',
+                tavernPresetMode: tavernPresetModeEnabled === true,
+                prefixCacheEnabled: runtimeGameConfig.启用前缀缓存优化 === true,
+                inputTokens
+            }]);
+        }
         const aiResult = await deps.执行带自动重试的生成请求<textAIService.StoryResponseResult>({
             enabled: deps.游戏设置启用自动重试(runtimeGameConfig),
             onRetry: (attempt, maxAttempts, reason) => {
@@ -3069,38 +3104,140 @@ export const 执行主剧情发送工作流 = async (
                         }
                     );
 
-                let storyResult: textAIService.StoryResponseResult;
-                try {
-                    storyResult = !本次使用流式
-                        ? await requestStory(controller.signal)
-                        : await 执行主剧情流式请求带空闲超时(
-                            controller.signal,
-                            (signal, markStreamActivity) => requestStory(signal, markStreamActivity),
-                            () => 尝试解析完整主剧情流式草稿(
-                                省次数附加协议 ? 提取省次数分节(latestStreamDraftText).storyText : latestStreamDraftText,
+                let storyResult: textAIService.StoryResponseResult | undefined;
+                if (启用Agent主剧情闭环 && !本回合禁用Agent引擎) {
+                    try {
+                        const agentInitialState = {
+                            角色: deps.深拷贝(currentState.角色),
+                            环境: deps.规范化环境信息(deps.深拷贝(currentState.环境)),
+                            社交: deps.深拷贝(currentState.社交),
+                            世界: deps.深拷贝(currentState.世界),
+                            战斗: deps.深拷贝(currentState.战斗),
+                            玩家门派: deps.深拷贝(currentState.玩家门派),
+                            任务列表: deps.深拷贝(currentState.任务列表),
+                            约定列表: deps.深拷贝(currentState.约定列表),
+                            剧情: deps.深拷贝(currentState.剧情),
+                            剧情规划: deps.深拷贝(currentState.剧情规划),
+                            女主剧情规划: deps.深拷贝(currentState.女主剧情规划),
+                            同人剧情规划: deps.深拷贝(currentState.同人剧情规划),
+                            同人女主剧情规划: deps.深拷贝(currentState.同人女主剧情规划)
+                        };
+                        const agentRun = await 执行AgentLoop主剧情回合({
+                            apiConfig: activeApi,
+                            orderedMessages,
+                            initialState: agentInitialState,
+                            depsOrSimulator: (fakeResponse, currentDraft, onDiag) => deps.processResponseCommands(
+                                fakeResponse,
+                                currentDraft,
                                 {
-                                validateTagCompleteness: runtimeGameConfig.启用标签检测完整性 === true,
-                                enableTagRepair: runtimeGameConfig.启用标签修复 !== false,
-                                requireActionOptionsTag: runtimeGameConfig.启用行动选项 !== false,
-                                validateDialogueFormat: runtimeGameConfig.启用严格正文对白格式 !== false,
-                                knownSpeakers: knownDialogueSpeakers
-                            }),
-                            获取游玩请求超时毫秒(runtimeGameConfig.游玩请求超时设置)
-                        );
-                } catch (streamError: any) {
-                    // 流式被上游意外终止时立即标记，让 onRetry 与下一次尝试切换到非流式
-                    if (本次使用流式 && !流式意外终止需降级非流式 && 是否流式意外终止错误(streamError)) {
-                        流式意外终止需降级非流式 = true;
-                        recordDiagnosticLog('warn', ['主剧情流式意外终止-降级非流式', {
-                            attempt,
-                            message: String(streamError?.message || ''),
-                            errorName: String(streamError?.name || ''),
-                            已被服务层标记: streamError?.流式意外终止 === true
-                        }]);
+                                    applyState: false,
+                                    executionMode: 'review-apply',
+                                    onCommandDiagnostic: onDiag
+                                }
+                            ),
+                            maxIterations: 6,
+                            stream: 本次使用流式,
+                            signal: controller.signal,
+                            knownSpeakers: knownDialogueSpeakers,
+                            validateTagCompleteness: runtimeGameConfig.启用标签检测完整性 === true,
+                            enableTagRepair: runtimeGameConfig.启用标签修复 !== false,
+                            requireActionOptionsTag: runtimeGameConfig.启用行动选项 !== false,
+                            validateDialogueFormat: runtimeGameConfig.启用严格正文对白格式 !== false,
+                            retryGuidancePrompt: [retryFormatPrompt, protocolRetryPrompt].filter(Boolean).join('\n\n'),
+                            estimatedPromptTokens: inputTokens,
+                            onTokenUsageUpdate: options?.onTokenUsageUpdate,
+                            onStepProgress: (stepInfo) => {
+                                const usageDesc = stepInfo.usage
+                                    ? ` | 输入 ${(stepInfo.usage.promptTokens / 1000).toFixed(1)}k · 缓存 ${stepInfo.usage.cacheHitRate}%`
+                                    : '';
+                                recordDiagnosticLog('info', [
+                                    `主剧情Agent步骤 [第${stepInfo.step}/${stepInfo.maxSteps}步]${stepInfo.toolSummaries.length ? ` ${stepInfo.toolSummaries.join('、')}` : ''}${usageDesc}`,
+                                    stepInfo
+                                ]);
+                                if (isStreaming && !latestStreamDraftText.includes('<正文>')) {
+                                    deps.设置历史记录(prev => prev.map(item => (
+                                        item.timestamp === streamMarker && item.role === 'assistant' && !item.structuredResponse
+                                            ? { ...item, content: stepInfo.statusText }
+                                            : item
+                                    )));
+                                }
+                            },
+                            onStreamDraftDelta: (accumulated) => {
+                                latestStreamDraftText = accumulated;
+                                if (!isStreaming) return;
+                                deps.设置历史记录(prev => prev.map(item => (
+                                    item.timestamp === streamMarker && item.role === 'assistant' && !item.structuredResponse
+                                        ? { ...item, content: accumulated }
+                                        : item
+                                )));
+                            }
+                        });
+                        storyResult = agentRun.storyResult;
+                        recordDiagnosticLog('info', [
+                            `主剧情Agent闭环完成 [${agentRun.iterations}步 · ${agentRun.usedCommitTool ? 'commit工具提交' : '正文标签收口'} · 命令${agentRun.sandbox.accumulatedCommands.length}条 · 缓存${agentRun.lastUsage?.cacheHitRate ?? 0}%]`,
+                            {
+                                iterations: agentRun.iterations,
+                                usedCommitTool: agentRun.usedCommitTool,
+                                loadedSkills: agentRun.sandbox.loadedSkills,
+                                commandCount: agentRun.sandbox.accumulatedCommands.length,
+                                toolTrace: agentRun.sandbox.toolTrace,
+                                cacheHitRate: agentRun.lastUsage?.cacheHitRate,
+                                usage: agentRun.lastUsage
+                            }
+                        ]);
+                    } catch (agentError: any) {
+                        if (agentError?.agentToolsUnsupported === true || agentError instanceof AgentToolsUnsupportedError) {
+                            本回合禁用Agent引擎 = true;
+                            recordDiagnosticLog('warn', ['Agent引擎降级为常规主剧情生成', {
+                                reason: String(agentError?.message || '模型接口不支持 tool_calls'),
+                                model: activeApi?.model || ''
+                            }]);
+                        } else {
+                            throw agentError;
+                        }
                     }
-                    throw streamError;
+                }
+
+                if (!storyResult) {
+                    try {
+                        storyResult = !本次使用流式
+                            ? await requestStory(controller.signal)
+                            : await 执行主剧情流式请求带空闲超时(
+                                controller.signal,
+                                (signal, markStreamActivity) => requestStory(signal, markStreamActivity),
+                                () => 尝试解析完整主剧情流式草稿(
+                                    省次数附加协议 ? 提取省次数分节(latestStreamDraftText).storyText : latestStreamDraftText,
+                                    {
+                                    validateTagCompleteness: runtimeGameConfig.启用标签检测完整性 === true,
+                                    enableTagRepair: runtimeGameConfig.启用标签修复 !== false,
+                                    requireActionOptionsTag: runtimeGameConfig.启用行动选项 !== false,
+                                    validateDialogueFormat: runtimeGameConfig.启用严格正文对白格式 !== false,
+                                    knownSpeakers: knownDialogueSpeakers
+                                }),
+                                获取游玩请求超时毫秒(runtimeGameConfig.游玩请求超时设置)
+                            );
+                    } catch (streamError: any) {
+                        // 流式被上游意外终止时立即标记，让 onRetry 与下一次尝试切换到非流式
+                        if (本次使用流式 && !流式意外终止需降级非流式 && 是否流式意外终止错误(streamError)) {
+                            流式意外终止需降级非流式 = true;
+                            recordDiagnosticLog('warn', ['主剧情流式意外终止-降级非流式', {
+                                attempt,
+                                message: String(streamError?.message || ''),
+                                errorName: String(streamError?.name || ''),
+                                已被服务层标记: streamError?.流式意外终止 === true
+                            }]);
+                        }
+                        throw streamError;
+                    }
                 }
                 const rawStoryText = deps.获取原始AI消息(storyResult.rawText);
+                options?.onTokenUsageUpdate?.({
+                    promptTokens: storyResult.tokenUsage?.promptTokens || inputTokens,
+                    cachedTokens: storyResult.tokenUsage?.cachedTokens || 0,
+                    cacheHitRate: storyResult.tokenUsage?.cacheHitRate || 0,
+                    estimatedPromptTokens: inputTokens,
+                    contextLimitTokens: 256000
+                });
                 const reviewedResponse = runtimeGameConfig.启用正文词汇审查 === false
                     ? storyResult.response
                     : await 执行响应名器档案名称句子级审查({

@@ -406,6 +406,13 @@ type 发送选项 = {
     onDirectorProgress?: (progress: 规划分析进度) => void;
     onVariableGenerationProgress?: (progress: 变量生成进度) => void;
     onMapUpdateProgress?: (progress: 地图更新进度) => void;
+    onTokenUsageUpdate?: (stats: {
+        promptTokens: number;
+        cachedTokens: number;
+        cacheHitRate: number;
+        estimatedPromptTokens: number;
+        contextLimitTokens: number;
+    }) => void;
     onStageFailureDecision?: (params: 独立阶段失败决策参数) => Promise<独立阶段失败决策> | 独立阶段失败决策;
 };
 
@@ -3545,6 +3552,7 @@ export const useGame = () => {
             baseState,
             {
                 ...options,
+                isOpeningRound: options?.补建缺失装备引用 === true,
                 heroinePlanEnabled: options?.heroinePlanEnabled ?? heroinePlanEnabled
             }
         );

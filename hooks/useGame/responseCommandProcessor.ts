@@ -40,6 +40,7 @@ import { consumeScriptedMoneyDelta, peekScriptedMoneyDelta } from '../../utils/s
 import { 提取金钱命令字段, 同步金钱命令写入 } from './stateTransforms';
 import { 收集在档人物名集合, 校准规划关联人物一致性 } from '../../utils/planningConsistency';
 import { 净化主角姓名命令 } from '../../utils/protagonistNameGuard';
+import { 物品本体是储物容器 } from '../../utils/storageCarry';
 
 /** 判断是否为具体地点变更命令（多货币汇率系统用） */
 const 是否具体地点变更命令 = (key: string): boolean => {
@@ -1776,6 +1777,124 @@ const 应用脚本化金钱对账 = (角色: 角色数据结构 | undefined, 是
     return 角色;
 };
 
+const 标准化防重物品名 = (value: unknown): string => (
+    typeof value === 'string'
+        ? value.replace(/[《》【】\[\]「」『』“”"']/g, '').replace(/\s+/g, '').toLowerCase()
+        : ''
+);
+
+const 是储物容器物品 = (item: any): boolean => (
+    Boolean(item && typeof item === 'object' && (物品本体是储物容器(item) || String(item?.类型 || '').trim() === '储物'))
+);
+
+const 是背景占位条目 = (item: any): boolean => (
+    typeof item?.ID === 'string'
+    && item.ID.startsWith('bg_item_')
+    && ['杂物', '杂项', ''].includes(String(item?.类型 || '').trim())
+    && Number(item?.最大耐久 || 0) <= 1
+    && Number(item?.价值 || 0) <= 0
+);
+
+/**
+ * 源头阻断：当 `角色.物品列表` 已有出身背景物化的 `bg_item_*` 或同名储物容器时，
+ * AI 在开局变量生成阶段若仍执行 `push 角色.物品列表 = { 名称: '旧储物袋', ... }`，
+ * 就地转为更新既有条目并重映射随后引用该新 ID 的装备槽位，避免背包生成两份同款物品或双 `[装]`。
+ */
+const 重定向重复物品Push命令 = (
+    cmd: TavernCommand,
+    charBuffer: any,
+    retargetedItemIds: Map<string, string>,
+    isOpeningRound?: boolean
+): TavernCommand => {
+    const normalizedKey = normalizeStateCommandKey(typeof cmd?.key === 'string' ? cmd.key : '');
+    const action = (cmd?.action || 'set') as string;
+    if (normalizedKey === 'gameState.角色.物品列表' && (action === 'push' || action === 'add')) {
+        const pushed = cmd?.value;
+        if (!pushed || typeof pushed !== 'object' || Array.isArray(pushed)) return cmd;
+        const pushedKey = 标准化防重物品名(pushed.名称);
+        if (!pushedKey) return cmd;
+        const items = Array.isArray(charBuffer?.物品列表) ? charBuffer.物品列表 : [];
+        const existingIndex = items.findIndex((existing: any) => {
+            if (!existing || typeof existing !== 'object') return false;
+            const existingKey = 标准化防重物品名(existing.名称);
+            if (!existingKey) return false;
+            const isSameOrExtended = existingKey === pushedKey
+                || (是背景占位条目(existing) && existingKey.length >= 2 && pushedKey.includes(existingKey));
+            if (!isSameOrExtended) return false;
+            if (typeof existing.ID === 'string' && existing.ID.startsWith('bg_item_')) {
+                return 是背景占位条目(existing) || 是储物容器物品(pushed) || isOpeningRound === true;
+            }
+            if (是储物容器物品(existing) && 是储物容器物品(pushed) && existingKey === pushedKey) {
+                return Boolean(pushed.当前装备部位) || isOpeningRound === true;
+            }
+            return false;
+        });
+        if (existingIndex < 0) return cmd;
+
+        const existing = items[existingIndex];
+        const merged: Record<string, any> = { ...existing };
+        const pushedName = typeof pushed.名称 === 'string' ? pushed.名称.trim() : '';
+        if (pushedName && 是背景占位条目(existing) && pushedName.replace(/\s+/g, '').length > String(existing.名称 || '').replace(/\s+/g, '').length) {
+            merged.名称 = pushedName;
+        }
+        const incomingType = typeof pushed.类型 === 'string' ? pushed.类型.trim() : '';
+        if (incomingType && (!merged.类型 || merged.类型 === '杂物' || merged.类型 === '杂项')) {
+            merged.类型 = incomingType;
+        }
+        const incomingQuality = typeof pushed.品质 === 'string' ? pushed.品质.trim() : '';
+        if (incomingQuality && (!merged.品质 || merged.品质 === '凡品')) {
+            merged.品质 = incomingQuality;
+        }
+        const incomingDesc = typeof pushed.描述 === 'string' ? pushed.描述.trim() : '';
+        if (incomingDesc && (!merged.描述 || incomingDesc.length > String(merged.描述).length)) {
+            merged.描述 = incomingDesc;
+        }
+        ['重量', '价值', '当前耐久', '最大耐久', '攻击力', '最小攻击', '最大攻击', '攻速修正', '格挡率', '物理防御', '内功防御', '武器子类', '装备位置', '使用效果', '词条列表'].forEach((field) => {
+            const val = pushed[field];
+            const cur = merged[field];
+            const valValid = Array.isArray(val) ? val.length > 0 : Number(val) > 0 || (typeof val === 'string' && val.trim().length > 0);
+            const curValid = Array.isArray(cur) ? cur.length > 0 : Number(cur) > 0 || (typeof cur === 'string' && cur.trim().length > 0);
+            if (valValid && !curValid) merged[field] = val;
+        });
+        if (Number(pushed.当前耐久) > Number(merged.当前耐久 || 0)) merged.当前耐久 = pushed.当前耐久;
+        if (Number(pushed.最大耐久) > Number(merged.最大耐久 || 0)) merged.最大耐久 = pushed.最大耐久;
+        if (Number(pushed.价值) > Number(merged.价值 || 0)) merged.价值 = pushed.价值;
+        if (Number(pushed.重量) > 0 && !(Number(merged.重量) > 0.1)) merged.重量 = pushed.重量;
+        // 已有条目没有装备位置而新推送明确带了腰部/对应槽位且当前该槽位空闲或指向该条目时才补入，不产生双 [装]。
+        if (pushed.当前装备部位 && !merged.当前装备部位) {
+            const slotRef = String(charBuffer?.装备?.[pushed.当前装备部位] || '').trim();
+            if (!slotRef || slotRef === '无' || slotRef === existing.ID || slotRef === existing.名称 || slotRef === pushed.ID) {
+                merged.当前装备部位 = pushed.当前装备部位;
+            }
+        }
+        const pushedId = typeof pushed.ID === 'string' ? pushed.ID.trim() : '';
+        const existingId = typeof existing.ID === 'string' ? existing.ID.trim() : '';
+        if (pushedId && existingId && pushedId !== existingId) {
+            retargetedItemIds.set(pushedId, existingId);
+        }
+        return { ...cmd, action: 'set', key: `角色.物品列表[${existingIndex}]`, value: merged };
+    }
+
+    if (retargetedItemIds.size > 0 && normalizedKey.startsWith('gameState.角色.装备')) {
+        if (normalizedKey === 'gameState.角色.装备' && cmd?.value && typeof cmd.value === 'object' && !Array.isArray(cmd.value)) {
+            let changed = false;
+            const nextEquip = { ...cmd.value };
+            for (const [slot, val] of Object.entries(nextEquip)) {
+                if (typeof val === 'string' && retargetedItemIds.has(val.trim())) {
+                    nextEquip[slot] = retargetedItemIds.get(val.trim());
+                    changed = true;
+                }
+            }
+            return changed ? { ...cmd, value: nextEquip } : cmd;
+        }
+        if (typeof cmd?.value === 'string' && retargetedItemIds.has(cmd.value.trim())) {
+            return { ...cmd, value: retargetedItemIds.get(cmd.value.trim()) };
+        }
+    }
+
+    return cmd;
+};
+
 export const 执行响应命令处理 = (
     response: GameResponse,
     currentState: 响应命令处理状态,
@@ -1783,6 +1902,7 @@ export const 执行响应命令处理 = (
     baseState?: Partial<响应命令处理状态>,
     options?: {
         applyState?: boolean;
+        isOpeningRound?: boolean;
         executionMode?: 'normal' | 'review-preview' | 'review-apply';
         reviewNameContext?: NpcTemplateNameContext;
         reviewTimeReference?: unknown;
@@ -1841,6 +1961,7 @@ export const 执行响应命令处理 = (
     const responseFactText = 提取响应事实文本(response);
     const 变量规划文本 = typeof response?.t_var_plan === 'string' ? response.t_var_plan.trim() : '';
     const dialogueSenderKeys = 提取对白发送者集合(response, charBuffer?.姓名);
+    const retargetedItemIds = new Map<string, string>();
     if (Array.isArray(response.tavern_commands)) {
         const deathRiskCommandIndices = 提取NPC死亡风险命令索引(response.tavern_commands, socialBuffer, response);
         const realmRegressionCommandIndices = 提取NPC境界回退风险命令索引(
@@ -1886,9 +2007,12 @@ export const 执行响应命令处理 = (
             if (!heroinePlanEnabled && 是否女主规划命令(safeCmd.key)) { rejectCommand(cmd, '女主规划功能未启用'); return; }
             if (命令存在社交删除风险(safeCmd, socialBuffer)) { rejectCommand(cmd, 'NPC 删除保护', 'npcDeletion'); return; }
             const normalizedSafeKey = normalizeStateCommandKey(typeof safeCmd.key === 'string' ? safeCmd.key : '');
-            const executableCmd = normalizedSafeKey === 'gameState.社交' && safeCmd.action === 'add'
+            const rawExecutableCmd = normalizedSafeKey === 'gameState.社交' && safeCmd.action === 'add'
                 ? { ...safeCmd, action: 'push' as const }
                 : safeCmd;
+            const executableCmd = reviewPreview
+                ? rawExecutableCmd
+                : 重定向重复物品Push命令(rawExecutableCmd, charBuffer, retargetedItemIds, options?.isOpeningRound);
             if (是否游戏初始时间命令(safeCmd.key)) {
                 rejectCommand(cmd, '审查不允许更新时间'); return;
             }

@@ -8,15 +8,54 @@ import { fetchWithCorsRelay, 疑似浏览器跨域失败, 中转可用, 构建AI
 import { supportsVariableReviewTopP } from '../../utils/variableReviewSampling';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
 
-export type 通用消息角色 = 'system' | 'user' | 'assistant';
+export type 通用消息角色 = 'system' | 'user' | 'assistant' | 'tool';
+
+export type 工具函数定义 = {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+};
+
+export type 工具定义结构 = {
+    type: 'function';
+    function: 工具函数定义;
+};
+
+export type 工具调用结构 = {
+    id: string;
+    type: 'function';
+    function: {
+        name: string;
+        arguments: string;
+    };
+};
 
 export type 通用消息 = {
     role: 通用消息角色;
     content: string;
     prefix?: boolean;
+    tool_call_id?: string;
+    name?: string;
+    tool_calls?: 工具调用结构[];
+};
+
+export type 工具轮次响应结果 = {
+    content: string;
+    toolCalls: 工具调用结构[];
+    finishReason?: string;
+    usage?: 通用Token用量;
+    rawUsage?: Record<string, unknown>;
 };
 
 export type 响应格式类型 = 'json_object';
+
+export type 通用Token用量 = {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cachedTokens: number;
+    cacheHitRate: number;
+};
 
 export type 通用流式结束信息 = {
     /** 是否收到了上游的 [DONE] 结束信号；false 表示连接被上游提前关闭（常见于内容审核拦截或代理断流）。 */
@@ -25,6 +64,57 @@ export type 通用流式结束信息 = {
     finishReason?: string;
     /** 流结束时的累积文本长度。 */
     accumulatedLength: number;
+    /** 本次请求返回的上游 Token 与缓存命中统计（如有）。 */
+    usage?: 通用Token用量;
+};
+
+export const 提取响应Token用量 = (json: any): 通用Token用量 | undefined => {
+    if (!json || typeof json !== 'object') return undefined;
+    const usage = (json.usage && typeof json.usage === 'object' ? json.usage : null)
+        || (json.choices?.[0]?.usage && typeof json.choices[0].usage === 'object' ? json.choices[0].usage : null);
+    if (usage) {
+        const promptTokens = Number(usage.prompt_tokens ?? usage.input_tokens ?? 0);
+        const completionTokens = Number(usage.completion_tokens ?? usage.output_tokens ?? 0);
+        const totalTokens = Number(usage.total_tokens ?? (promptTokens + completionTokens));
+        const cachedTokens = Number(
+            usage.prompt_tokens_details?.cached_tokens
+            ?? usage.input_tokens_details?.cached_tokens
+            ?? usage.prompt_cache_hit_tokens
+            ?? usage.cache_read_input_tokens
+            ?? usage.cached_tokens
+            ?? usage.cache_read_tokens
+            ?? usage.cached_content_token_count
+            ?? 0
+        );
+        if (Number.isFinite(promptTokens) && promptTokens > 0) {
+            const safeCached = Number.isFinite(cachedTokens) && cachedTokens > 0 ? Math.min(promptTokens, cachedTokens) : 0;
+            return {
+                promptTokens,
+                completionTokens: Number.isFinite(completionTokens) && completionTokens > 0 ? completionTokens : 0,
+                totalTokens: Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens : promptTokens,
+                cachedTokens: safeCached,
+                cacheHitRate: Math.min(100, Math.round((safeCached / promptTokens) * 1000) / 10)
+            };
+        }
+    }
+    const meta = json.usageMetadata && typeof json.usageMetadata === 'object' ? json.usageMetadata : null;
+    if (meta) {
+        const promptTokens = Number(meta.promptTokenCount ?? 0);
+        const completionTokens = Number(meta.candidatesTokenCount ?? 0);
+        const totalTokens = Number(meta.totalTokenCount ?? (promptTokens + completionTokens));
+        const cachedTokens = Number(meta.cachedContentTokenCount ?? 0);
+        if (Number.isFinite(promptTokens) && promptTokens > 0) {
+            const safeCached = Number.isFinite(cachedTokens) && cachedTokens > 0 ? Math.min(promptTokens, cachedTokens) : 0;
+            return {
+                promptTokens,
+                completionTokens: Number.isFinite(completionTokens) && completionTokens > 0 ? completionTokens : 0,
+                totalTokens: Number.isFinite(totalTokens) && totalTokens > 0 ? totalTokens : promptTokens,
+                cachedTokens: safeCached,
+                cacheHitRate: Math.min(100, Math.round((safeCached / promptTokens) * 1000) / 10)
+            };
+        }
+    }
+    return undefined;
 };
 
 export type 通用流式选项 = {
@@ -1240,6 +1330,7 @@ const 创建SSE文本处理器 = (
     let doneSignal = false;
     let pendingJsonPayload = '';
     let lastFinishReason = '';
+    let lastUsage: 通用Token用量 | undefined;
 
     const emitDelta = (delta: string) => {
         if (!delta) return;
@@ -1296,6 +1387,10 @@ const 创建SSE文本处理器 = (
         const finishReason = json?.choices?.[0]?.finish_reason;
         if (typeof finishReason === 'string' && finishReason.trim()) {
             lastFinishReason = finishReason.trim();
+        }
+        const frameUsage = 提取响应Token用量(json);
+        if (frameUsage) {
+            lastUsage = frameUsage;
         }
         投递增量(extractDelta(json));
         return true;
@@ -1389,7 +1484,8 @@ const 创建SSE文本处理器 = (
         onStreamEnd?.({
             sawDone: doneSignal,
             finishReason: lastFinishReason || undefined,
-            accumulatedLength: accumulated.length
+            accumulatedLength: accumulated.length,
+            ...(lastUsage ? { usage: lastUsage } : {})
         });
 
         return accumulated.trim();
@@ -1775,8 +1871,9 @@ const 解析SSE文本XHR = (
                     const json = 解析可能是JSON字符串(xhr.responseText || '');
                     const content = json ? 提取OpenAI完整文本(json) : '';
                     if (typeof content === 'string' && content.trim()) {
+                        const usage = 提取响应Token用量(json);
                         onDelta?.(content, content);
-                        onStreamEnd?.({ sawDone: true, finishReason: 'stop', accumulatedLength: content.length });
+                        onStreamEnd?.({ sawDone: true, finishReason: 'stop', accumulatedLength: content.length, ...(usage ? { usage } : {}) });
                         settleResolve(content);
                         return;
                     }
@@ -1814,12 +1911,13 @@ const 写入流式诊断日志 = (message: string, detail?: Record<string, unkno
  *   无法区分「完整但非流式」与「中途被掐断」；
  * - 非流式响应体本身没有 [DONE] 可等，语义上就是 sawDone: true。
  */
-const 非流式回填流式回调 = (text: string, streamOptions?: 通用流式选项) => {
-    if (!streamOptions?.stream) return;
+const 非流式回填流式回调 = (text: string, streamOptions?: 通用流式选项, usage?: 通用Token用量) => {
     const finalText = typeof text === 'string' ? text : '';
     if (!finalText) return;
-    streamOptions.onDelta?.(finalText, finalText);
-    streamOptions.onStreamEnd?.({ sawDone: true, finishReason: 'stop', accumulatedLength: finalText.length });
+    if (streamOptions?.stream) {
+        streamOptions.onDelta?.(finalText, finalText);
+    }
+    streamOptions?.onStreamEnd?.({ sawDone: true, finishReason: 'stop', accumulatedLength: finalText.length, ...(usage ? { usage } : {}) });
 };
 
 const 解析可能是JSON字符串 = (text: string): any | null => {
@@ -2082,6 +2180,7 @@ const 请求OpenAI家族文本 = async (
         return text;
     };
     let useStream = enableStream;
+    let includeStreamUsage = true;
     let downgradedFromStream = false;
     let usePrefixMode = requestOptions?.prefixMode === true && (protocol === 'deepseek' || protocol === 'glm');
     let requestMessages = messages;
@@ -2126,7 +2225,8 @@ const 请求OpenAI家族文本 = async (
             model: requestModel || apiConfig.model,
             messages: requestMessages,
             temperature,
-            stream: useStream
+            stream: useStream,
+            ...(useStream && includeStreamUsage ? { stream_options: { include_usage: true } } : {})
         };
         if (是否小米MiMo接口配置(apiConfig)) {
             if (!requestOptions?.variableReviewSampling) body.top_p = 计算小米MiMoTopP(apiConfig, String(requestModel || apiConfig.model));
@@ -2315,6 +2415,10 @@ const 请求OpenAI家族文本 = async (
             // 401/403/404 是配置问题的概率远大于游戏故障，同样翻译成排查建议。
             const 鉴权地址提示 = 翻译鉴权与地址错误提示(response.status, detail);
             if (鉴权地址提示) throw new 协议请求错误(鉴权地址提示, response.status, detail);
+            if (useStream && includeStreamUsage && /stream_options|include_usage/i.test(detail)) {
+                includeStreamUsage = false;
+                continue;
+            }
             if (useStream && 响应详情疑似不支持流式(detail) && !downgradedFromStream) {
                 useStream = false;
                 downgradedFromStream = true;
@@ -2333,7 +2437,7 @@ const 请求OpenAI家族文本 = async (
             const json = 解析可能是JSON字符串(rawText);
             const content = json ? 提取OpenAI完整文本(json) : rawText;
             const finalText = (typeof content === 'string' ? content : '').trim();
-            非流式回填流式回调(finalText, streamOptions);
+            非流式回填流式回调(finalText, streamOptions, 提取响应Token用量(json));
             return 校验非空结果(finalText);
         }
 
@@ -2345,7 +2449,7 @@ const 请求OpenAI家族文本 = async (
                 const json = 解析可能是JSON字符串(raw);
                 const content = json ? 提取OpenAI完整文本(json) : '';
                 if (typeof content !== 'string' || !content.trim()) throw new 协议请求错误('变量审查接口未返回有效流或完整JSON；未自动重发。');
-                非流式回填流式回调(content, streamOptions);
+                非流式回填流式回调(content, streamOptions, 提取响应Token用量(json));
                 return 校验非空结果(content);
             }
 
@@ -2490,4 +2594,232 @@ export const 请求模型文本 = async (
 
     检查上下文完整性(result, checkTag, apiConfig, messageCount, totalChars);
     return 移除上下文完整性校验标记(result, checkTag);
+};
+
+export const 错误疑似不支持工具调用 = (error: unknown): boolean => {
+    const status = Number((error as any)?.status || 0);
+    const msg = `${读取错误消息(error)} ${(error as any)?.detail || ''}`.toLowerCase();
+    if ((error as any)?.不支持工具调用 === true) return true;
+    if (status === 400 || status === 404 || status === 422) {
+        return /\b(tools?|tool_choice|tool_calls|function_call|functions)\b/.test(msg)
+            && /(unsupported|not support|unknown|invalid|unrecognized|not allowed|不支持)/.test(msg);
+    }
+    return false;
+};
+
+const 聚合SSE工具调用流 = async (
+    response: Response,
+    onDelta?: (delta: string, accumulated: string) => void
+): Promise<工具轮次响应结果> => {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Stream body is empty');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let finishReason = '';
+    let usage: 通用Token用量 | undefined;
+    let rawUsage: Record<string, unknown> | undefined;
+    const toolMap = new Map<number, 工具调用结构>();
+
+    const 处理帧 = (payload: string) => {
+        if (!payload || payload === '[DONE]') return;
+        let json: any;
+        try {
+            json = JSON.parse(payload);
+        } catch {
+            return;
+        }
+        const errText = typeof json?.error === 'string' ? json.error : (json?.error?.message || '');
+        if (typeof errText === 'string' && errText.trim()) {
+            const code = Number(json?.error?.code);
+            throw new 协议请求错误(errText.trim(), Number.isFinite(code) && code > 0 ? code : undefined);
+        }
+        const choice = json?.choices?.[0];
+        if (typeof choice?.finish_reason === 'string' && choice.finish_reason.trim()) {
+            finishReason = choice.finish_reason.trim();
+        }
+        if (json?.usage && typeof json.usage === 'object') {
+            rawUsage = json.usage;
+        } else if (json?.usageMetadata && typeof json.usageMetadata === 'object') {
+            rawUsage = json.usageMetadata;
+        }
+        const frameUsage = 提取响应Token用量(json);
+        if (frameUsage) usage = frameUsage;
+
+        const delta = choice?.delta;
+        if (!delta) return;
+        if (typeof delta.content === 'string' && delta.content.length > 0) {
+            content += delta.content;
+            onDelta?.(delta.content, content);
+        }
+        if (Array.isArray(delta.tool_calls)) {
+            for (const tc of delta.tool_calls) {
+                const idx = typeof tc?.index === 'number' ? tc.index : 0;
+                const existing = toolMap.get(idx) || {
+                    id: typeof tc?.id === 'string' && tc.id ? tc.id : `call_${idx}`,
+                    type: 'function' as const,
+                    function: { name: '', arguments: '' }
+                };
+                if (typeof tc?.id === 'string' && tc.id) existing.id = tc.id;
+                if (typeof tc?.function?.name === 'string' && tc.function.name) {
+                    existing.function.name += tc.function.name;
+                }
+                if (typeof tc?.function?.arguments === 'string' && tc.function.arguments) {
+                    existing.function.arguments += tc.function.arguments;
+                }
+                toolMap.set(idx, existing);
+            }
+        }
+    };
+
+    while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            处理帧(line.slice(5).trim());
+        }
+    }
+    if (buffer.trim().startsWith('data:')) {
+        处理帧(buffer.trim().slice(5).trim());
+    }
+
+    const toolCalls = Array.from(toolMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, v]) => v);
+    return {
+        content: content.trim(),
+        toolCalls,
+        ...(finishReason ? { finishReason } : {}),
+        ...(usage ? { usage } : {}),
+        ...(rawUsage ? { rawUsage } : {})
+    };
+};
+
+const 解析非流式工具响应 = (json: any): 工具轮次响应结果 => {
+    const choice = json?.choices?.[0];
+    const message = choice?.message || {};
+    const content = typeof message.content === 'string' ? message.content.trim() : '';
+    const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    const toolCalls: 工具调用结构[] = rawToolCalls
+        .filter((tc: any) => tc && tc.function && typeof tc.function.name === 'string')
+        .map((tc: any, idx: number) => ({
+            id: typeof tc.id === 'string' && tc.id ? tc.id : `call_${idx}`,
+            type: 'function' as const,
+            function: {
+                name: String(tc.function.name),
+                arguments: typeof tc.function.arguments === 'string'
+                    ? tc.function.arguments
+                    : JSON.stringify(tc.function.arguments ?? {})
+            }
+        }));
+    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason.trim() : undefined;
+    const usage = 提取响应Token用量(json);
+    const rawUsage = (json?.usage && typeof json.usage === 'object' ? json.usage : undefined)
+        || (json?.usageMetadata && typeof json.usageMetadata === 'object' ? json.usageMetadata : undefined);
+    return {
+        content,
+        toolCalls,
+        ...(finishReason ? { finishReason } : {}),
+        ...(usage ? { usage } : {}),
+        ...(rawUsage ? { rawUsage } : {})
+    };
+};
+
+/**
+ * 单步工具对话请求（OpenAI Function Calling 协议）：
+ * 支持 stream / non-stream 下的 tool_calls 增量聚合与 cached_tokens 用量提取，
+ * 供 Agent Loop 在单会话内自修正变量与查询状态。
+ */
+export const 请求模型工具轮次 = async (
+    apiConfig: 当前可用接口结构,
+    messages: 通用消息[],
+    options: {
+        tools: 工具定义结构[];
+        toolChoice?: 'auto' | 'required' | 'none';
+        temperature?: number;
+        stream?: boolean;
+        signal?: AbortSignal;
+        onDelta?: (delta: string, accumulated: string) => void;
+    }
+): Promise<工具轮次响应结果> => {
+    if (!apiConfig.apiKey) throw new Error('Missing API Key');
+    const protocol = 解析请求协议类型(apiConfig);
+    const requestModel = 规范化请求模型名称(apiConfig.model);
+    const endpoint = 构建OpenAI端点(apiConfig.baseUrl, apiConfig.供应商, requestModel, { protocol, prefixMode: false });
+    if (!endpoint) throw new Error('Missing API Base URL');
+
+    const serializedMessages = messages.map((msg) => {
+        const out: Record<string, unknown> = {
+            role: msg.role,
+            content: msg.content ?? ''
+        };
+        if (msg.tool_call_id) out.tool_call_id = msg.tool_call_id;
+        if (msg.name) out.name = msg.name;
+        if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) out.tool_calls = msg.tool_calls;
+        return out;
+    });
+
+    const maxOutputTokens = 计算最大输出Token(apiConfig);
+    const headers = 构建OpenAI家族请求头(apiConfig);
+    let includeStreamUsage = Boolean(options.stream);
+    let response: Response | null = null;
+    for (let pass = 0; pass < 2; pass++) {
+        const body: Record<string, unknown> = {
+            model: requestModel || apiConfig.model,
+            messages: serializedMessages,
+            tools: options.tools,
+            tool_choice: options.toolChoice || 'auto',
+            temperature: 计算请求温度(apiConfig, options.temperature ?? 0.7),
+            stream: Boolean(options.stream),
+            ...(options.stream && includeStreamUsage ? { stream_options: { include_usage: true } } : {}),
+            max_tokens: maxOutputTokens
+        };
+
+        const res = await fetchWithCorsRelay(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: options.signal
+        });
+
+        if (res.response.ok) {
+            response = res.response;
+            break;
+        }
+        const detail = await res.response.text().catch(() => '');
+        if (options.stream && includeStreamUsage && pass === 0 && /stream_options|include_usage/i.test(detail)) {
+            includeStreamUsage = false;
+            continue;
+        }
+        const err = new 协议请求错误(`API Error: ${res.response.status}${detail ? ` - ${detail.slice(0, 300)}` : ''}`, res.response.status, detail);
+        if (错误疑似不支持工具调用(err)) {
+            (err as any).不支持工具调用 = true;
+        }
+        throw err;
+    }
+
+    if (!response) {
+        throw new 协议请求错误('工具轮次请求未获得有效响应');
+    }
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (options.stream && contentType.includes('text/event-stream')) {
+        return 聚合SSE工具调用流(response, options.onDelta);
+    }
+
+    const rawText = await response.text();
+    const json = 解析可能是JSON字符串(rawText);
+    if (!json) {
+        throw new 协议请求错误('工具轮次接口返回了无法解析的响应体');
+    }
+    const parsed = 解析非流式工具响应(json);
+    if (options.stream && parsed.content) {
+        options.onDelta?.(parsed.content, parsed.content);
+    }
+    return parsed;
 };

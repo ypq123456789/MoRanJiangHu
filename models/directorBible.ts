@@ -593,6 +593,45 @@ export const 将导演圣经投影为剧情规划视图 = (
             当前状态: c.幕后当前日程.行动倒计时回合 <= 1 ? '即将落地' : '幕后推演中'
         }));
 
+    const existingRule = existingPlan?.换章规则;
+    const pickNonEmpty = (arr: unknown, fallback: string[]): string[] => {
+        const cleaned = Array.isArray(arr)
+            ? arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
+            : [];
+        return cleaned.length > 0 ? cleaned : fallback.filter((x) => x && x.trim().length > 0);
+    };
+    const nextActTitle = nextAct ? `第${nextAct.幕次}幕：${净化玩家可见圣经文案(nextAct.标题, bible)}` : '';
+    const transitionCondition = activeAct?.跃迁至下一幕条件 ? 净化玩家可见圣经文案(activeAct.跃迁至下一幕条件, bible) : '';
+    const unresolvedBriefSuspense = brief?.必须守住的悬念或冲突 ? 净化玩家可见圣经文案(brief.必须守住的悬念或冲突, bible) : '';
+
+    const derivedChapterRule: 剧情规划结构['换章规则'] = {
+        本章完成判定: pickNonEmpty(existingRule?.本章完成判定, [
+            transitionCondition || (safeActTitle ? `彻底解决「${safeActTitle}」的核心矛盾：${safeActConflict || safeActGoal}` : '当前幕主线危机达成明确终局')
+        ]),
+        允许切章条件: pickNonEmpty(existingRule?.允许切章条件, [
+            safeActGoal ? `主角达成破局路径关键目标：${safeActGoal}` : '',
+            nextActTitle ? `局势已推进至可切入「${nextActTitle}」的新阶段` : '当前阶段任务与关键对手均已结算并开启新格局'
+        ]),
+        禁止切章条件: pickNonEmpty(existingRule?.禁止切章条件, [
+            unresolvedBriefSuspense ? `核心悬念「${unresolvedBriefSuspense}」尚未获得正面解决` : '',
+            activeForeshadowing.length > 0 ? `关键未回收伏笔仍在发酵中：${activeForeshadowing.slice(0, 2).join('、')}` : '当前核心生死冲突尚未收束'
+        ]),
+        切章后需沉淀内容: pickNonEmpty(existingRule?.切章后需沉淀内容, [
+            '将本幕关键因果抉择、已核销伏笔与核心人物关系变迁沉淀入历史卷宗'
+        ]),
+        切章后需清空字段: pickNonEmpty(existingRule?.切章后需清空字段, [
+            '剧情规划.当前章目标',
+            '剧情规划.当前章任务',
+            '剧情.当前章节.当前待解问题'
+        ]),
+        切章后需重建字段: pickNonEmpty(existingRule?.切章后需重建字段, [
+            '剧情.当前章节.标题',
+            '剧情规划.当前章目标',
+            '剧情规划.换章规则',
+            '剧情规划.待触发事件'
+        ])
+    };
+
     const storyPlan: 剧情规划结构 = {
         ...existingPlan,
         当前章目标: [
@@ -616,7 +655,8 @@ export const 将导演圣经投影为剧情规划视图 = (
                 })(),
                 终止条件: ['伏笔回收完毕']
             })),
-        待触发事件: castAgendasAsEvents.length > 0 ? castAgendasAsEvents : existingPlan.待触发事件
+        待触发事件: castAgendasAsEvents.length > 0 ? castAgendasAsEvents : existingPlan.待触发事件,
+        换章规则: derivedChapterRule
     };
 
     return {

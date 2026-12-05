@@ -50,6 +50,7 @@ import { 获取内置提示词槽位内容 } from '../../utils/builtinPrompts';
 import {
     type 通用消息,
     type 通用流式结束信息,
+    type 通用Token用量,
     规范化文本补全消息链,
     请求模型文本,
     替换COT伪装身份占位
@@ -72,6 +73,7 @@ export interface ConnectionTestResult {
 export interface StoryResponseResult {
     response: GameResponse;
     rawText: string;
+    tokenUsage?: 通用Token用量;
 }
 
 export interface WorldEvolutionResult {
@@ -2262,15 +2264,13 @@ export const generateStoryResponse = async (
     // 记录结束信息并给错误打上“流式意外终止”标记，供外层重试逻辑自动降级为非流式请求，
     // 避免同一内容在流式通道上反复被掐断导致本回合彻底失败。
     let 流式结束信息: 通用流式结束信息 | null = null;
-    const 带结束回调的流式选项: StoryStreamOptions | undefined = streamOptions?.stream === true
-        ? {
-            ...streamOptions,
-            onStreamEnd: (info) => {
-                流式结束信息 = info;
-                streamOptions.onStreamEnd?.(info);
-            }
+    const 带结束回调的流式选项: StoryStreamOptions = {
+        ...(streamOptions || {}),
+        onStreamEnd: (info) => {
+            流式结束信息 = info;
+            streamOptions?.onStreamEnd?.(info);
         }
-        : streamOptions;
+    };
     const 流式疑似被上游中断 = (): boolean => Boolean(
         streamOptions?.stream === true
         && 流式结束信息
@@ -2290,7 +2290,9 @@ export const generateStoryResponse = async (
                 accumulatedLength: 流式结束信息.accumulatedLength
             });
         }
-        return result;
+        return 流式结束信息?.usage
+            ? { ...result, tokenUsage: 流式结束信息.usage }
+            : result;
     };
     const 流式意外终止则抛出 = (error: any): void => {
         if (!流式疑似被上游中断()) return;

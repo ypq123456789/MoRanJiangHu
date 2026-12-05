@@ -14,7 +14,7 @@ import { 角色数据结构, 环境信息结构, 装备槽位 } from '../../type
 import type { 背景开局货币 } from '../../types';
 import { normalizeCanonicalGameTime, 环境时间转标准串, 结构化时间转标准串 } from './timeUtils';
 import { 压缩图片资源字段, 图片资源记录含可恢复地址 } from '../../utils/imageAssets';
-import { 自动装备最佳装备 } from '../../utils/equipmentActions';
+import { 同步装备字段, 自动装备最佳装备 } from '../../utils/equipmentActions';
 import { 规范化消耗品使用效果 } from '../../utils/itemEffects';
 import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
@@ -2022,6 +2022,62 @@ export const 补齐开局基础衣着 = (role: any, options?: { 题材模式?: u
  * 判定条件收得很窄：只清「兜底前缀 + 同一槽位已经被别的衣物穿住」的条目。
  * 玩家自己把这件衣服脱下来收进背包（槽位为空）不会被清。
  */
+const 去重同名储物容器并同步装备 = (role: any): void => {
+    if (!role || !Array.isArray(role.物品列表)) return;
+    const isContainer = (item: any) => Boolean(item && (物品本体是储物容器(item) || 规范化文本(item?.类型) === '储物'));
+    const equippedWaistRef = 规范化文本(role?.装备?.腰部);
+    const groups = new Map<string, any[]>();
+    for (const item of role.物品列表) {
+        if (!isContainer(item)) continue;
+        const nameKey = 规范化文本(item?.名称).replace(/\s+/g, '').toLowerCase();
+        if (!nameKey) continue;
+        const bucket = groups.get(nameKey) || [];
+        bucket.push(item);
+        groups.set(nameKey, bucket);
+    }
+
+    const removed = new Set<any>();
+    for (const bucket of groups.values()) {
+        if (bucket.length <= 1) continue;
+        const score = (item: any): number => {
+            let s = 0;
+            if (equippedWaistRef && (规范化文本(item?.ID) === equippedWaistRef || 规范化文本(item?.名称) === equippedWaistRef)) s += 1000;
+            if (typeof item?.ID === 'string' && !item.ID.startsWith('bg_item_')) s += 100;
+            if (规范化文本(item?.描述)) s += Math.min(80, 规范化文本(item?.描述).length);
+            if (Array.isArray(item?.词条列表) && item.词条列表.length > 0) s += 40;
+            if (规范化文本(item?.预置图片URL) || 规范化文本(item?.图标)) s += 20;
+            return s;
+        };
+        const sorted = [...bucket].sort((a, b) => score(b) - score(a));
+        const keeper = sorted[0];
+        for (const dup of sorted.slice(1)) {
+            keeper.描述 = 取更优文本(keeper?.描述, dup?.描述);
+            if ((!Array.isArray(keeper?.词条列表) || keeper.词条列表.length === 0) && Array.isArray(dup?.词条列表) && dup.词条列表.length > 0) {
+                keeper.词条列表 = dup.词条列表;
+            }
+            if (!规范化文本(keeper?.预置图片URL) && 规范化文本(dup?.预置图片URL)) keeper.预置图片URL = dup.预置图片URL;
+            if (!规范化文本(keeper?.图标) && 规范化文本(dup?.图标)) keeper.图标 = dup.图标;
+            if (Number(dup?.最大耐久) > Number(keeper?.最大耐久 || 0)) keeper.最大耐久 = dup.最大耐久;
+            if (Number(dup?.当前耐久) > Number(keeper?.当前耐久 || 0)) keeper.当前耐久 = dup.当前耐久;
+            if (role.装备 && typeof role.装备 === 'object') {
+                for (const slot of Object.keys(role.装备)) {
+                    const ref = 规范化文本(role.装备[slot]);
+                    if (ref && (ref === 规范化文本(dup?.ID) || ref === 规范化文本(dup?.名称))) {
+                        role.装备[slot] = keeper.ID;
+                    }
+                }
+            }
+            removed.add(dup);
+        }
+    }
+    if (removed.size > 0) {
+        role.物品列表 = role.物品列表.filter((item: any) => !removed.has(item));
+    }
+    const synced = 同步装备字段(role as 角色数据结构);
+    role.装备 = synced.装备;
+    role.物品列表 = synced.物品列表;
+};
+
 const 清理开局兜底衣着孤儿 = (role: any): void => {
     if (!role || (role as any)[开局兜底衣着已清理标记] === true) return;
     (role as any)[开局兜底衣着已清理标记] = true;
@@ -2651,6 +2707,7 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     // 衣物不再在这里补：AI 建档时直接生成，兜底只在开局全部阶段落盘后由 `补齐开局基础衣着` 收尾。
     // 这里只修复 v2.0.14–v2.0.16 留下的兜底孤儿衣物（每个角色一次）。
     清理开局兜底衣着孤儿(role);
+    去重同名储物容器并同步装备(role);
     role.当前负重 = 清理旧储物字段并重算负重(role.物品列表);
     同步角色储物负重上限(role);
     // 多货币汇率系统：迁移旧单位名到新 ID

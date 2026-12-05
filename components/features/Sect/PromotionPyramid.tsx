@@ -80,44 +80,44 @@ export const PromotionPyramid: React.FC<{
     const 最宽 = 层级.length;
 
     return (
-        <section className="promotion-pyramid" aria-label={标题}>
+        <section className="promotion-pyramid w-full" aria-label={标题}>
             <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{标题}</h4>
-            <div className="flex flex-col items-center gap-1.5 py-2">
+            <div className="flex flex-col items-center gap-2 py-2 w-full">
                 {层级.map(({ rank, lvl }, index) => {
                     const 职级 = 规范化(rank);
                     const 人 = 分组.get(职级) || [];
-                    const 宽度 = 32 + ((index + 1) / 最宽) * 62;
+                    const 宽度 = 56 + ((index + 1) / 最宽) * 44;
                     const 是当前 = 职级 === 规范化(当前职级 || '') || rank === 当前职级;
                     return (
                         <div
                             key={`${rank}-${lvl}`}
                             data-rank={职级}
                             data-current={是当前 ? 'true' : undefined}
-                            className={`flex flex-col items-center justify-center rounded-md border px-2 py-1.5 transition-all ${
+                            className={`flex flex-col items-center justify-center rounded-md border px-3 py-2 transition-all ${
                                 是当前
                                     ? 'border-wuxia-gold bg-wuxia-gold/15'
                                     : 'border-gray-700/60 bg-black/30'
                             }`}
                             style={{ width: `${宽度}%` }}
                         >
-                            <div className="flex items-center gap-1 text-[11px] font-bold text-gray-200">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-200">
                                 <span className="font-mono text-gray-500">{lvl}</span>
                                 <span>{职级}</span>
-                                {是当前 && <span className="rounded bg-wuxia-gold px-1 text-[9px] text-black">我</span>}
+                                {是当前 && <span className="rounded bg-wuxia-gold px-1 text-[10px] text-black">我</span>}
                             </div>
                             {人.length > 0 && (
-                                <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+                                <div className="mt-1.5 flex w-full flex-row flex-wrap items-center justify-center gap-2">
                                     {人.map((member) => (
                                         <span
                                             key={`${member.姓名}-${member.职务}`}
-                                            className="flex items-center gap-1 rounded-full border border-gray-600/60 bg-gray-900/70 px-1.5 py-0.5 text-[10px] text-gray-300"
+                                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-gray-600/60 bg-gray-900/75 px-2.5 py-0.5 text-[11px] text-gray-200"
                                             title={member.职务 ? `${member.姓名} · ${member.职务}` : member.姓名}
                                         >
-                                            {member.头像
-                                                ? <img src={member.头像} alt="" className="h-4 w-4 rounded-full object-cover" />
-                                                : <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-700 text-[8px] text-gray-200">{member.姓名.slice(0, 1)}</span>}
+                                            {member.头像 ? (
+                                                <img src={member.头像} alt="" className="h-4 w-4 rounded-full object-cover shrink-0" />
+                                            ) : null}
                                             <span>{member.姓名}</span>
-                                            {member.职务 && <span className="text-gray-500">·{member.职务}</span>}
+                                            {member.职务 && <span className="text-gray-400">· {member.职务}</span>}
                                         </span>
                                     ))}
                                 </div>

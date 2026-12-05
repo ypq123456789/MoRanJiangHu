@@ -28,7 +28,7 @@ import { 规范化任务列表自动结算 } from '../../utils/taskCompat';
 import { buildWorldMapLayersFromDraft } from '../../utils/newGameDiy';
 import { 构建默认技艺 } from '../../utils/skillDefaults';
 import { 获取题材模式配置 } from '../../utils/topicModeProfiles';
-import { 获取境界层级, 获取境界配置 } from '../../utils/realmConfig';
+import { 获取境界层级, 获取境界名称列表, 获取境界配置 } from '../../utils/realmConfig';
 import { 纠正功法标准类型, 规范化功法传承来源, 规范化功法境界要求 } from '../../utils/cultivationSystem';
 import { 候选名命中模板黑名单 } from '../../utils/templateNameBlacklist';
 import { 获取当前境界配置 } from './stateTransforms';
@@ -274,7 +274,7 @@ const 标准化势力列表 = (rawFactions: any[]): any[] => {
     const source = Array.isArray(rawFactions) ? rawFactions : [];
     const ids = new Set<string>();
     const fallbackId = (index: number) => `FCT-${String(index + 1).padStart(3, '0')}`;
-    return source
+    const normalized = source
         .map((faction, index) => {
             const idRaw = 取文本(faction?.ID || faction?.id) || fallbackId(index);
             let id = idRaw;
@@ -310,6 +310,37 @@ const 标准化势力列表 = (rawFactions: any[]): any[] => {
                 当前状态: 取文本(faction?.当前状态 || faction?.status)
             };
         });
+    if (normalized.length <= 1) return normalized;
+
+    // 双向对齐与冲突仲裁：确保任意两方 (i < j) 的关系唯一一致且不缺漏（缺失自动补为「中立」）
+    const keyToId = new Map<string, string>();
+    normalized.forEach((f) => {
+        keyToId.set(f.ID, f.ID);
+        if (f.名称 && !keyToId.has(f.名称)) keyToId.set(f.名称, f.ID);
+    });
+    const relStrength = (rel: string) => (/敌|仇|战|冲突/.test(rel) ? 3 : /友|盟/.test(rel) ? 2 : 1);
+    const pairRel = new Map<string, string>();
+    normalized.forEach((f) => {
+        Object.entries(f.关系网 || {}).forEach(([rawTarget, rel]) => {
+            const targetId = keyToId.get(取文本(rawTarget));
+            if (!targetId || targetId === f.ID) return;
+            const relText = 取文本(rel) || '中立';
+            const pairKey = [f.ID, targetId].sort().join('||');
+            const prev = pairRel.get(pairKey);
+            if (!prev || relStrength(relText) > relStrength(prev)) {
+                pairRel.set(pairKey, relText);
+            }
+        });
+    });
+    return normalized.map((f) => {
+        const nextNet: Record<string, string> = {};
+        normalized.forEach((other) => {
+            if (other.ID === f.ID) return;
+            const pairKey = [f.ID, other.ID].sort().join('||');
+            nextNet[other.ID] = pairRel.get(pairKey) || '中立';
+        });
+        return { ...f, 关系网: nextNet };
+    });
 };
 
 /**
@@ -1462,7 +1493,72 @@ const 补齐开局角色功法 = (charData: 角色数据结构, sect: 详细门�
     return { ...charData, 功法列表: [从藏经阁条目创建功法(availableBook, sect.名称, openingConfig)] };
 };
 
-const 补齐门派重要成员 = (sourceMembers: unknown): 详细门派结构['重要成员'] => {
+const 门派补位姓氏池 = ['萧', '顾', '谢', '裴', '陆', '季', '温', '程', '唐', '江', '傅', '苏', '岳', '宋', '许', '叶'];
+const 门派补位双字名池 = [
+    '玄机', '太虚', '清寒', '明远', '守拙', '望舒', '临渊', '子规',
+    '听雪', '知微', '云霁', '鹤卿', '沧溟', '问道', '景行', '扶摇',
+    '疏桐', '晚晴', '青崖', '栖迟', '怀瑾', '长风', '寒松', '归藏'
+];
+const 门派补位同义映射: Array<{ pattern: RegExp; rank: string }> = [
+    { pattern: /副掌门|副宗主|副门主|副帮主|副阁主|副庄主|副教主|少掌门|少宗主|少庄主|少主/u, rank: '副掌门' },
+    { pattern: /掌门|宗主|门主|帮主|庄主|阁主|谷主|教主|岛主|盟主|家主|掌教|观主|方丈|住持/u, rank: '掌门' },
+    { pattern: /太上|长老|首座|护法|堂主|峰主|院主|掌事师[叔伯]|传功师[叔伯]|师叔祖|师伯|师叔/u, rank: '长老' },
+    { pattern: /执事|管事|掌事|教习|总管|司务|值守|巡守|典座|知客/u, rank: '执事' },
+    { pattern: /真传|亲传|嫡传|首席弟子|大师兄|大师姐/u, rank: '真传弟子' },
+    { pattern: /内门/u, rank: '内门弟子' },
+    { pattern: /外门/u, rank: '外门弟子' },
+    { pattern: /杂役|记名|挂名|仆役|洒扫|火工|药童|书童|门丁/u, rank: '杂役弟子' }
+];
+const 门派层默认信息: Record<string, { duty: string; ageBase: number; realmRatio: number }> = {
+    掌门: { duty: '掌门宗主', ageBase: 54, realmRatio: 0.85 },
+    副掌门: { duty: '副掌门', ageBase: 46, realmRatio: 0.72 },
+    长老: { duty: '传功长老', ageBase: 42, realmRatio: 0.58 },
+    执事: { duty: '外务执事', ageBase: 32, realmRatio: 0.45 },
+    真传弟子: { duty: '真传大弟子', ageBase: 23, realmRatio: 0.32 },
+    内门弟子: { duty: '内门弟子', ageBase: 20, realmRatio: 0.2 },
+    外门弟子: { duty: '外门弟子', ageBase: 18, realmRatio: 0.1 },
+    杂役弟子: { duty: '杂役弟子', ageBase: 16, realmRatio: 0 }
+};
+
+const 解析补位成员境界 = (realmRatio: number, existingMembers?: any[], realmConfigOverride?: { levelNames?: string[] }): string => {
+    let names = realmConfigOverride?.levelNames && realmConfigOverride.levelNames.length > 0
+        ? realmConfigOverride.levelNames
+        : [];
+    if (names.length === 0 && Array.isArray(existingMembers)) {
+        const joinedRealms = existingMembers.map((m: any) => 取文本(m?.境界)).join(' ');
+        if (/炼气|筑基|金丹|元婴|化神|炼虚|合体|大乘|渡劫/.test(joinedRealms)) {
+            names = 获取境界名称列表(获取境界配置('仙侠'));
+        }
+    }
+    if (names.length === 0) {
+        names = 获取境界名称列表(获取当前境界配置());
+    }
+    if (names.length > 0) {
+        const idx = Math.min(names.length - 1, Math.max(0, Math.round(realmRatio * (names.length - 1))));
+        return names[idx];
+    }
+    return '炼气一层';
+};
+
+const 判定门派成员归属层级 = (identity: string, targetRanks: string[]): string | null => {
+    const clean = identity.trim();
+    if (!clean) return null;
+    const direct = [...targetRanks]
+        .filter((rank) => clean.includes(rank))
+        .sort((a, b) => b.length - a.length)[0];
+    if (direct) return direct;
+    for (const rule of 门派补位同义映射) {
+        if (rule.pattern.test(clean) && targetRanks.includes(rule.rank)) {
+            return rule.rank;
+        }
+    }
+    return null;
+};
+
+const 补齐门派重要成员 = (
+    sourceMembers: unknown,
+    options?: { sectName?: string; organizationKind?: string; realmConfig?: { levelNames?: string[] } }
+): 详细门派结构['重要成员'] => {
     if (!Array.isArray(sourceMembers)) return [];
     const usedIds = new Set<string>();
     const usedNames = new Set<string>();
@@ -1483,6 +1579,52 @@ const 补齐门派重要成员 = (sourceMembers: unknown): 详细门派结构['�
             ...item,
             ...(typeof item?.身份 === 'string' ? { 身份: 清洗身份混合分隔(item.身份) } : {})
         }));
+
+    // 仅在宗门已经建立起多人同门梯队（至少存在 2 名非玩家已知成员，如开局生成的 5-8 人宗门名录）时
+    // 自动补全缺失的掌门与空缺层级，确保绝不出现「无掌门」或「空层级」；
+    // 单人/零成员极简场景保留原样，避免破坏无已知同门/少量显式成员测试档案。
+    const nonPlayerCount = members.filter((m: any) => m?.是否玩家本人 !== true && !String(m?.id || '').startsWith('sect_member_player_')).length;
+    const kind = options?.organizationKind || '';
+    if (nonPlayerCount >= 2 && kind !== '轮回小队' && kind !== '营地' && kind !== '组织') {
+        const coveredRanks = new Set<string>();
+        const existingNames = new Set<string>(members.map((m: any) => 取文本(m?.姓名)).filter(Boolean));
+        for (const mem of members) {
+            const matched = 判定门派成员归属层级(取文本(mem?.身份), 标准门派职位列表);
+            if (matched) coveredRanks.add(matched);
+        }
+        const seed = 生成稳定哈希(options?.sectName || '宗门');
+        const sectDisplay = options?.sectName || '本门';
+        // 从最高层（掌门）向下补齐，确保绝对有掌门且每一层级至少有 1 人
+        [...标准门派职位列表].reverse().forEach((rank, idx) => {
+            if (coveredRanks.has(rank)) return;
+            const meta = 门派层默认信息[rank] || { duty: rank, ageBase: 24, realmRatio: 0.1 };
+            let candidateName = '';
+            for (let attempt = 0; attempt < 48; attempt += 1) {
+                const surname = 按种子取项(门派补位姓氏池, seed, idx * 7 + attempt);
+                const given = 按种子取项(门派补位双字名池, seed, idx * 13 + attempt * 3);
+                const joined = `${surname}${given}`;
+                if (!existingNames.has(joined)) {
+                    candidateName = joined;
+                    break;
+                }
+            }
+            if (!candidateName) candidateName = `沈${rank.slice(0, 1)}${idx + 1}`;
+            existingNames.add(candidateName);
+            const id = `sect_auto_${idx}_${生成稳定哈希(`${sectDisplay}_${rank}`)}`;
+            const gender = ((seed + idx) % 3 === 0) ? '女' : '男';
+            members.push({
+                id,
+                姓名: candidateName,
+                性别: gender,
+                年龄: meta.ageBase + (seed % 5),
+                身份: meta.duty,
+                境界: 解析补位成员境界(meta.realmRatio, members, options?.realmConfig),
+                简介: `${sectDisplay}${meta.duty}，镇守${rank}一职，维系宗门日常法度与传承运转。`,
+                是否在场: false
+            });
+        });
+    }
+
     return members as 详细门派结构['重要成员'];
 };
 
@@ -1837,11 +1979,11 @@ export const 创建开局门派状态 = (
         藏经阁列表: 创建默认藏经阁列表(baseName, openingConfig),
         任务列表: [],
         重要成员: 合并玩家到重要成员(创建默认同门名录(baseName, openingConfig, charData?.姓名), playerMember)
-    });
+    }, 获取境界配置(openingConfig?.题材模式, openingConfig?.modeRuntimeProfile));
     return normalized;
 };
 
-export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
+export const 规范化门派状态 = (raw?: any, realmConfig?: { levelNames?: string[] }): 详细门派结构 => {
     const base = 创建空门派状态();
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const organizationKind = 推导组织语义(source);
@@ -1964,7 +2106,7 @@ export const 规范化门派状态 = (raw?: any): 详细门派结构 => {
             ))
         : [];
     const normalizedMembers = isActiveSect
-        ? 补齐门派重要成员(sourceMembers).map((mem: any) => (
+        ? 补齐门派重要成员(sourceMembers, { sectName: displayName, organizationKind, realmConfig }).map((mem: any) => (
             mem && typeof mem === 'object'
                 ? {
                     ...mem,
@@ -2412,83 +2554,97 @@ export const 创建空剧情规划 = (): 剧情规划结构 => ({
 export const 规范化剧情规划状态 = (raw?: any): 剧情规划结构 => {
     const plan = raw && typeof raw === 'object' ? raw : {};
     const chapterRule = plan?.换章规则 && typeof plan.换章规则 === 'object' ? plan.换章规则 : {};
+    const 当前章目标 = 取字符串数组(plan?.当前章目标);
+    const 当前章任务 = Array.isArray(plan?.当前章任务)
+        ? plan.当前章任务
+            .map((item: any) => ({
+                标题: 取文本(item?.标题),
+                任务说明: 取文本(item?.任务说明),
+                计划执行时间: 取文本(item?.计划执行时间),
+                最早执行时间: 取文本(item?.最早执行时间),
+                最晚执行时间: 取文本(item?.最晚执行时间),
+                前置条件: 取字符串数组(item?.前置条件),
+                触发条件: 取字符串数组(item?.触发条件),
+                阻断条件: 取字符串数组(item?.阻断条件),
+                执行动作: 取字符串数组(item?.执行动作),
+                完成判定: 取字符串数组(item?.完成判定),
+                失败后转移: 取字符串数组(item?.失败后转移),
+                完成后沉淀: 取字符串数组(item?.完成后沉淀),
+                关联人物: 取字符串数组(item?.关联人物),
+                关联地点: 取字符串数组(item?.关联地点),
+                关联势力: 取字符串数组(item?.关联势力),
+                当前状态: 取文本(item?.当前状态)
+            }))
+            .filter((item) => item.标题 || item.任务说明)
+        : [];
+    const 跨章延续事项 = Array.isArray(plan?.跨章延续事项)
+        ? plan.跨章延续事项
+            .map((item: any) => ({
+                标题: 取文本(item?.标题),
+                延续原因: 取字符串数组(item?.延续原因),
+                当前状态: 取字符串数组(item?.当前状态),
+                延续到何时: 取文本(item?.延续到何时),
+                后续接续条件: 取字符串数组(item?.后续接续条件),
+                终止条件: 取字符串数组(item?.终止条件)
+            }))
+            .filter((item) => item.标题 || item.当前状态.length > 0)
+        : [];
+    const 待触发事件 = Array.isArray(plan?.待触发事件)
+        ? plan.待触发事件
+            .map((item: any) => ({
+                事件名: 取文本(item?.事件名),
+                事件说明: 取文本(item?.事件说明),
+                计划触发时间: 取文本(item?.计划触发时间),
+                最早触发时间: 取文本(item?.最早触发时间),
+                最晚触发时间: 取文本(item?.最晚触发时间),
+                前置条件: 取字符串数组(item?.前置条件),
+                触发条件: 取字符串数组(item?.触发条件),
+                阻断条件: 取字符串数组(item?.阻断条件),
+                成功结果: 取字符串数组(item?.成功结果),
+                失败结果: 取字符串数组(item?.失败结果),
+                当前状态: 取文本(item?.当前状态)
+            }))
+            .filter((item) => item.事件名 || item.事件说明)
+        : [];
+    const 镜头规划 = Array.isArray(plan?.镜头规划)
+        ? plan.镜头规划
+            .map((item: any) => ({
+                镜头标题: 取文本(item?.镜头标题),
+                镜头内容: 取文本(item?.镜头内容),
+                触发时间: 取文本(item?.触发时间),
+                前置条件: 取字符串数组(item?.前置条件),
+                触发条件: 取字符串数组(item?.触发条件),
+                阻断条件: 取字符串数组(item?.阻断条件),
+                关联任务: 取字符串数组(item?.关联任务),
+                关联人物: 取字符串数组(item?.关联人物),
+                关联地点: 取字符串数组(item?.关联地点),
+                沉淀内容: 取字符串数组(item?.沉淀内容),
+                当前状态: 取文本(item?.当前状态)
+            }))
+            .filter((item) => item.镜头标题 || item.镜头内容)
+        : [];
+
+    const hasActivePlan = 当前章目标.length > 0 || 当前章任务.length > 0 || 跨章延续事项.length > 0 || 待触发事件.length > 0;
+    const rawCompletion = 取字符串数组(chapterRule?.本章完成判定);
+    const rawAllow = 取字符串数组(chapterRule?.允许切章条件);
+    const rawForbid = 取字符串数组(chapterRule?.禁止切章条件);
+    const rawArchive = 取字符串数组(chapterRule?.切章后需沉淀内容);
+    const rawClear = 取字符串数组(chapterRule?.切章后需清空字段);
+    const rawRebuild = 取字符串数组(chapterRule?.切章后需重建字段);
+
     return {
-        当前章目标: 取字符串数组(plan?.当前章目标),
-        当前章任务: Array.isArray(plan?.当前章任务)
-            ? plan.当前章任务
-                .map((item: any) => ({
-                    标题: 取文本(item?.标题),
-                    任务说明: 取文本(item?.任务说明),
-                    计划执行时间: 取文本(item?.计划执行时间),
-                    最早执行时间: 取文本(item?.最早执行时间),
-                    最晚执行时间: 取文本(item?.最晚执行时间),
-                    前置条件: 取字符串数组(item?.前置条件),
-                    触发条件: 取字符串数组(item?.触发条件),
-                    阻断条件: 取字符串数组(item?.阻断条件),
-                    执行动作: 取字符串数组(item?.执行动作),
-                    完成判定: 取字符串数组(item?.完成判定),
-                    失败后转移: 取字符串数组(item?.失败后转移),
-                    完成后沉淀: 取字符串数组(item?.完成后沉淀),
-                    关联人物: 取字符串数组(item?.关联人物),
-                    关联地点: 取字符串数组(item?.关联地点),
-                    关联势力: 取字符串数组(item?.关联势力),
-                    当前状态: 取文本(item?.当前状态)
-                }))
-                .filter((item) => item.标题 || item.任务说明)
-            : [],
-        跨章延续事项: Array.isArray(plan?.跨章延续事项)
-            ? plan.跨章延续事项
-                .map((item: any) => ({
-                    标题: 取文本(item?.标题),
-                    延续原因: 取字符串数组(item?.延续原因),
-                    当前状态: 取字符串数组(item?.当前状态),
-                    延续到何时: 取文本(item?.延续到何时),
-                    后续接续条件: 取字符串数组(item?.后续接续条件),
-                    终止条件: 取字符串数组(item?.终止条件)
-                }))
-                .filter((item) => item.标题 || item.当前状态.length > 0)
-            : [],
-        待触发事件: Array.isArray(plan?.待触发事件)
-            ? plan.待触发事件
-                .map((item: any) => ({
-                    事件名: 取文本(item?.事件名),
-                    事件说明: 取文本(item?.事件说明),
-                    计划触发时间: 取文本(item?.计划触发时间),
-                    最早触发时间: 取文本(item?.最早触发时间),
-                    最晚触发时间: 取文本(item?.最晚触发时间),
-                    前置条件: 取字符串数组(item?.前置条件),
-                    触发条件: 取字符串数组(item?.触发条件),
-                    阻断条件: 取字符串数组(item?.阻断条件),
-                    成功结果: 取字符串数组(item?.成功结果),
-                    失败结果: 取字符串数组(item?.失败结果),
-                    当前状态: 取文本(item?.当前状态)
-                }))
-                .filter((item) => item.事件名 || item.事件说明)
-            : [],
-        镜头规划: Array.isArray(plan?.镜头规划)
-            ? plan.镜头规划
-                .map((item: any) => ({
-                    镜头标题: 取文本(item?.镜头标题),
-                    镜头内容: 取文本(item?.镜头内容),
-                    触发时间: 取文本(item?.触发时间),
-                    前置条件: 取字符串数组(item?.前置条件),
-                    触发条件: 取字符串数组(item?.触发条件),
-                    阻断条件: 取字符串数组(item?.阻断条件),
-                    关联任务: 取字符串数组(item?.关联任务),
-                    关联人物: 取字符串数组(item?.关联人物),
-                    关联地点: 取字符串数组(item?.关联地点),
-                    沉淀内容: 取字符串数组(item?.沉淀内容),
-                    当前状态: 取文本(item?.当前状态)
-                }))
-                .filter((item) => item.镜头标题 || item.镜头内容)
-            : [],
+        当前章目标,
+        当前章任务,
+        跨章延续事项,
+        待触发事件,
+        镜头规划,
         换章规则: {
-            本章完成判定: 取字符串数组(chapterRule?.本章完成判定),
-            允许切章条件: 取字符串数组(chapterRule?.允许切章条件),
-            禁止切章条件: 取字符串数组(chapterRule?.禁止切章条件),
-            切章后需沉淀内容: 取字符串数组(chapterRule?.切章后需沉淀内容),
-            切章后需清空字段: 取字符串数组(chapterRule?.切章后需清空字段),
-            切章后需重建字段: 取字符串数组(chapterRule?.切章后需重建字段)
+            本章完成判定: rawCompletion.length > 0 || !hasActivePlan ? rawCompletion : [当前章目标[0] || '当前章核心矛盾达成明确终局结果'],
+            允许切章条件: rawAllow.length > 0 || !hasActivePlan ? rawAllow : [当前章目标[1] || '当前阶段关键目标已落实并开启下一章契机'],
+            禁止切章条件: rawForbid.length > 0 || !hasActivePlan ? rawForbid : ['当前核心危机尚未解除或待解伏笔仍悬而未决'],
+            切章后需沉淀内容: rawArchive.length > 0 || !hasActivePlan ? rawArchive : ['将本幕核心决策结果、已核销线索与人物关系变动沉淀进历史卷宗'],
+            切章后需清空字段: rawClear.length > 0 || !hasActivePlan ? rawClear : ['剧情规划.当前章目标', '剧情规划.当前章任务', '剧情.当前章节.当前待解问题'],
+            切章后需重建字段: rawRebuild.length > 0 || !hasActivePlan ? rawRebuild : ['剧情.当前章节.标题', '剧情规划.当前章目标', '剧情规划.换章规则', '剧情规划.待触发事件']
         }
     };
 };

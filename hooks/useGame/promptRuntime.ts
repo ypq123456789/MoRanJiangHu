@@ -276,6 +276,28 @@ const 匹配酒馆COT占位符 = (content: string): boolean => (
     /\{\{\s*cot\s*\}\}/i.test(typeof content === 'string' ? content : '')
 );
 
+const 构建酒馆动态状态后缀 = (
+    contextPieces: 酒馆上下文结构['contextPieces'],
+    shortMemoryContext: string,
+    storyAppend: string
+): string => [
+    contextPieces.离场NPC档案,
+    contextPieces.剧情安排,
+    storyAppend,
+    contextPieces.在场NPC档案,
+    contextPieces.女主剧情规划状态,
+    contextPieces.世界状态,
+    contextPieces.环境状态,
+    contextPieces.角色状态,
+    contextPieces.战斗状态,
+    contextPieces.门派状态,
+    contextPieces.任务状态,
+    contextPieces.约定状态,
+    shortMemoryContext
+]
+    .filter((item) => (item || '').trim().length > 0)
+    .join('\n\n');
+
 const 构建酒馆世界书文本 = (
     contextPieces: 酒馆上下文结构['contextPieces'],
     shortMemoryContext: string,
@@ -285,6 +307,7 @@ const 构建酒馆世界书文本 = (
         COT提示词覆盖?: string;
         剧情安排后附加文本?: string;
         接管原版叙事指令?: boolean;
+        仅静态部分?: boolean;
     }
 ): string => {
     const otherPrompts = typeof options?.其他提示词覆盖 === 'string'
@@ -297,34 +320,39 @@ const 构建酒馆世界书文本 = (
     const storyAppend = typeof options?.剧情安排后附加文本 === 'string'
         ? options.剧情安排后附加文本.trim()
         : '';
-    return [
+    const staticParts = [
         主剧情叙事总约束,
         contextPieces.叙事约束提示词,
         contextPieces.worldPrompt,
         contextPieces.地图建筑状态,
         contextPieces.同人设定摘要,
         contextPieces.境界体系提示词,
-        contextPieces.离场NPC档案,
+        options?.仅静态部分 === true ? '' : contextPieces.离场NPC档案,
         otherPrompts,
         (options?.接管原版叙事指令 === true) ? '' : contextPieces.难度设置提示词,
         (options?.接管原版叙事指令 === true) ? '' : contextPieces.叙事人称提示词,
         (options?.接管原版叙事指令 === true) ? '' : contextPieces.字数设置提示词,
         contextPieces.长期记忆,
         contextPieces.中期记忆,
-        contextPieces.剧情安排,
-        storyAppend,
-        contextPieces.在场NPC档案,
-        contextPieces.女主剧情规划状态,
-        contextPieces.世界状态,
-        contextPieces.环境状态,
-        contextPieces.角色状态,
-        contextPieces.战斗状态,
-        contextPieces.门派状态,
-        contextPieces.任务状态,
-        contextPieces.约定状态,
-        shortMemoryContext,
-        includeCot ? cotPrompt : ''
-    ]
+        ...(options?.仅静态部分 === true
+            ? [includeCot ? cotPrompt : '']
+            : [
+                contextPieces.剧情安排,
+                storyAppend,
+                contextPieces.在场NPC档案,
+                contextPieces.女主剧情规划状态,
+                contextPieces.世界状态,
+                contextPieces.环境状态,
+                contextPieces.角色状态,
+                contextPieces.战斗状态,
+                contextPieces.门派状态,
+                contextPieces.任务状态,
+                contextPieces.约定状态,
+                shortMemoryContext,
+                includeCot ? cotPrompt : ''
+            ])
+    ];
+    return staticParts
         .filter((item) => (item || '').trim().length > 0)
         .join('\n\n');
 };
@@ -796,6 +824,7 @@ export const 构建酒馆预设消息链 = (params: {
     const worldbookOtherPrompts = params.context.contextPieces.文风提示词
         ? 从复合提示词中剥离子块(otherPromptsAfterFormat, params.context.contextPieces.文风提示词)
         : otherPromptsAfterFormat;
+    const prefixCacheEnabled = params.config?.启用前缀缓存优化 === true;
     const worldbookText = 构建酒馆世界书文本(
         params.context.contextPieces,
         params.context.shortMemoryContext,
@@ -804,9 +833,17 @@ export const 构建酒馆预设消息链 = (params: {
             其他提示词覆盖: worldbookOtherPrompts,
             COT提示词覆盖: resolvedCotPrompt,
             剧情安排后附加文本: params.overrideStoryAppendPrompt,
-            接管原版叙事指令: true
+            接管原版叙事指令: true,
+            仅静态部分: prefixCacheEnabled
         }
     );
+    const dynamicTurnStateRaw = prefixCacheEnabled
+        ? 构建酒馆动态状态后缀(
+            params.context.contextPieces,
+            params.context.shortMemoryContext,
+            typeof params.overrideStoryAppendPrompt === 'string' ? params.overrideStoryAppendPrompt.trim() : ''
+        )
+        : '';
     const combinedWorldbookText = [
         worldbookText,
         ...(Array.isArray(params.worldbookExtraTexts) ? params.worldbookExtraTexts : [])
@@ -822,6 +859,11 @@ export const 构建酒馆预设消息链 = (params: {
     const regexEnabledWorldbookText = classifiedRegexScripts.length > 0
         ? 对世界书执行酒馆正则(combinedWorldbookText, preset.extensions as Record<string, unknown> | undefined)
         : combinedWorldbookText;
+    const regexEnabledDynamicStateText = dynamicTurnStateRaw
+        ? (classifiedRegexScripts.length > 0
+            ? 对世界书执行酒馆正则(dynamicTurnStateRaw, preset.extensions as Record<string, unknown> | undefined)
+            : dynamicTurnStateRaw)
+        : '';
 
     const historyMessages = 构建酒馆聊天历史消息(params.chatHistory);
     const rawLatestInput = (params.latestUserInput || '').trim();
@@ -1181,6 +1223,26 @@ export const 构建酒馆预设消息链 = (params: {
             absoluteInjectionItems.forEach((item) => {
                 messages.push({ role: item.role, content: item.content, source: 'preset' as 内部消息来源 });
             });
+        }
+    }
+
+    // ─── 前缀缓存优化：把动态状态块后置到最新 user 输入前，保证前方长预设与历史前缀跨回合稳定 ───
+    if (regexEnabledDynamicStateText) {
+        const dynamicMessage: 内部酒馆消息 = {
+            role: 'user',
+            content: `【本回合实时状态快照（动态后缀）】\n${regexEnabledDynamicStateText}`,
+            source: 'preset'
+        };
+        const latestInputIdx = messages.findIndex((m) => m.source === 'latest_input');
+        if (latestInputIdx >= 0) {
+            messages.splice(latestInputIdx, 0, dynamicMessage);
+        } else {
+            const postHistIdx = messages.findIndex((m) => m.source === 'sysprompt_post_history');
+            if (postHistIdx >= 0) {
+                messages.splice(postHistIdx, 0, dynamicMessage);
+            } else {
+                messages.push(dynamicMessage);
+            }
         }
     }
 

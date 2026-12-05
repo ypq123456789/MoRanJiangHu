@@ -175,6 +175,13 @@ interface Props {
             onDirectorProgress?: (progress: PlanningProgress) => void;
             onVariableGenerationProgress?: (progress: VariableGenerationProgress) => void;
             onMapUpdateProgress?: (progress: MapUpdateProgress) => void;
+            onTokenUsageUpdate?: (stats: {
+                promptTokens: number;
+                cachedTokens: number;
+                cacheHitRate: number;
+                estimatedPromptTokens: number;
+                contextLimitTokens: number;
+            }) => void;
             onStageFailureDecision?: (params: IndependentStageFailureParams) => Promise<IndependentStageFailureDecision> | IndependentStageFailureDecision;
         }
     ) => Promise<SendResult> | SendResult;
@@ -399,6 +406,13 @@ const InputArea: React.FC<Props> = ({
         error: ''
     });
     const [parseRepairBusy, setParseRepairBusy] = useState(false);
+    const [latestTokenUsage, setLatestTokenUsage] = useState<{
+        promptTokens: number;
+        cachedTokens: number;
+        cacheHitRate: number;
+        estimatedPromptTokens: number;
+        contextLimitTokens: number;
+    } | null>(null);
     const parseRepairTextareaRef = useRef<HTMLTextAreaElement>(null);
     const parseRepairDidAutoScrollRef = useRef(false);
     const quickActionsRef = useRef<HTMLDivElement | null>(null);
@@ -574,6 +588,7 @@ const InputArea: React.FC<Props> = ({
                 onDirectorProgress: (progress) => 记录并设置队列进度('director', progress, setDirectorProgress),
                 onVariableGenerationProgress: (progress) => 记录并设置队列进度('variable', progress, setVariableGenerationProgress),
                 onMapUpdateProgress: (progress) => 记录并设置队列进度('map', progress, setMapUpdateProgress),
+                onTokenUsageUpdate: (stats) => setLatestTokenUsage(stats),
                 onStageFailureDecision: async (params) => {
                     if (params.stageId === 'planning' && (params.manualAttempt || 1) <= 1) {
                         return 'skip';
@@ -605,6 +620,7 @@ const InputArea: React.FC<Props> = ({
                     onDirectorProgress: (progress) => 记录并设置队列进度('director.retry', progress, setDirectorProgress),
                     onVariableGenerationProgress: (progress) => 记录并设置队列进度('variable.retry', progress, setVariableGenerationProgress),
                     onMapUpdateProgress: (progress) => 记录并设置队列进度('map.retry', progress, setMapUpdateProgress),
+                    onTokenUsageUpdate: (stats) => setLatestTokenUsage(stats),
                     onStageFailureDecision: async (params) => {
                         if (params.stageId === 'planning' && (params.manualAttempt || 1) <= 1) {
                             return 'skip';
@@ -1713,6 +1729,20 @@ const InputArea: React.FC<Props> = ({
                             <span>行动建议 ({normalizedOptions.length})</span>
                             <span aria-hidden="true">▴</span>
                         </button>
+                    )}
+                    {latestTokenUsage && (
+                        <span
+                            className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-mono tabular-nums ${
+                                latestTokenUsage.cacheHitRate >= 80
+                                    ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+                                    : 'border-gray-700/70 bg-black/40 text-gray-300'
+                            }`}
+                            title={`本回合输入 ${latestTokenUsage.promptTokens} tokens（缓存命中 ${latestTokenUsage.cachedTokens} tokens，本地估算 ${latestTokenUsage.estimatedPromptTokens} tokens）`}
+                        >
+                            <span>上下文 {(latestTokenUsage.promptTokens / 1000).toFixed(1)}k/{Math.round((latestTokenUsage.contextLimitTokens || 256000) / 1000)}k</span>
+                            <span className="text-gray-500">·</span>
+                            <span>缓存 {latestTokenUsage.cacheHitRate}%</span>
+                        </span>
                     )}
                     {rerollHint && (
                         <details className="action-reroll-help hidden md:block">

@@ -13,7 +13,7 @@ import { 构建开局配置提示词 } from '../../prompts/runtime/openingConfig
 import { 构建字数要求提示词 } from '../../prompts/runtime/protocolDirectives';
 import { 构建真实世界模式提示词 } from '../../prompts/runtime/realWorldMode';
 import { 构建剧情风格助手提示词 } from '../../prompts/runtime/storyStyles';
-import { 规范化文本补全消息链, 请求模型文本, type 通用消息 } from '../../services/ai/chatCompletionClient';
+import { 规范化文本补全消息链, 请求模型文本, type 通用消息, type 通用Token用量 } from '../../services/ai/chatCompletionClient';
 import { StoryResponseParseError, parseStoryRawText } from '../../services/ai/storyResponseParser';
 import type { GameResponse, 提示词结构 } from '../../types';
 import { 提取叙事约束块 } from '../../utils/narrativeConstraint';
@@ -31,6 +31,7 @@ export interface RenderedStoryTurn {
     briefOutput: SceneBriefOutput;
     elapsedMs: number;
     contextChars: number;
+    tokenUsage?: 通用Token用量;
 }
 
 const 构建V2演出协议 = (requireActionOptions: boolean): string => [
@@ -143,12 +144,13 @@ const 执行带重试故事生成 = async (params: {
         signal: AbortSignal | undefined,
         runFn: (reqSignal: AbortSignal, markActivity?: () => void) => Promise<string>
     ) => Promise<string>;
-}): Promise<{ response: GameResponse; rawText: string }> => {
+}): Promise<{ response: GameResponse; rawText: string; tokenUsage?: 通用Token用量 }> => {
     let lastError: any = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
         if (params.signal?.aborted) {
             throw params.signal.reason || new DOMException('Aborted', 'AbortError');
         }
+        let latestUsage: 通用Token用量 | undefined;
         const retryHint = attempt === 1
             ? null
             : {
@@ -164,15 +166,18 @@ const 执行带重试故事生成 = async (params: {
         const invokeOnce = (reqSignal: AbortSignal | undefined, markActivity?: () => void) => 请求模型文本(params.apiConfig, reqMessages, {
             temperature: 0.72,
             signal: reqSignal,
-            streamOptions: params.stream !== false
-                ? {
-                    stream: true,
-                    onDelta: (delta, acc) => {
+            streamOptions: {
+                stream: params.stream !== false,
+                onDelta: params.stream !== false
+                    ? (delta, acc) => {
                         markActivity?.();
                         params.onDelta?.(delta, acc);
                     }
+                    : undefined,
+                onStreamEnd: (endInfo) => {
+                    if (endInfo?.usage) latestUsage = endInfo.usage;
                 }
-                : undefined
+            }
         });
         const rawText = params.executeStreamWithTimeout && params.stream !== false
             ? await params.executeStreamWithTimeout(params.signal, (reqSignal, markActivity) => invokeOnce(reqSignal, markActivity))
@@ -204,7 +209,7 @@ const 执行带重试故事生成 = async (params: {
                     throw lenErr;
                 }
             }
-            return { response: await 应用酒馆显示规则(response, params.gameConfig), rawText };
+            return { response: await 应用酒馆显示规则(response, params.gameConfig), rawText, tokenUsage: latestUsage };
         } catch (err) {
             lastError = err;
             if (attempt === 3 || !(err instanceof StoryResponseParseError)) throw err;
@@ -372,7 +377,7 @@ export const 渲染开局回合V2 = async (
         ...briefOutput.activeCastNames
     ].filter(Boolean) as string[];
 
-    const { response, rawText } = await 执行带重试故事生成({
+    const { response, rawText, tokenUsage } = await 执行带重试故事生成({
         apiConfig,
         gameConfig: config.gameConfig,
         messages: orderedMessages,
@@ -390,7 +395,8 @@ export const 渲染开局回合V2 = async (
         rawText,
         briefOutput,
         elapsedMs: Date.now() - startMs,
-        contextChars
+        contextChars,
+        tokenUsage
     };
 };
 
@@ -515,7 +521,7 @@ export const 渲染主剧情回合V2 = async (
         ...briefOutput.activeCastNames
     ].filter(Boolean) as string[];
 
-    const { response, rawText } = await 执行带重试故事生成({
+    const { response, rawText, tokenUsage } = await 执行带重试故事生成({
         apiConfig,
         gameConfig: config.gameConfig,
         messages: orderedMessages,
@@ -537,6 +543,7 @@ export const 渲染主剧情回合V2 = async (
         rawText,
         briefOutput,
         elapsedMs: Date.now() - startMs,
-        contextChars
+        contextChars,
+        tokenUsage
     };
 };

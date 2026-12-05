@@ -856,6 +856,36 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
             <div className="space-y-3 rounded-md border border-wuxia-gold/20 bg-black/30 p-4">
                 <div className="flex items-center justify-between gap-4">
                     <div>
+                        <div className="text-sm text-wuxia-cyan font-bold">前缀缓存优化（Prompt Cache）</div>
+                        <div className="text-xs text-gray-400 mt-1">开启后把静态规则锁定在 system 前缀、每回合都会变的实时状态（属性/环境/背包/在场NPC）后置到最新 user 消息，显著提升同模型长对话缓存命中率。</div>
+                    </div>
+                    <ToggleSwitch
+                        checked={form.启用前缀缓存优化 === true}
+                        onChange={(next) => 实时应用更新({ 启用前缀缓存优化: next })}
+                        ariaLabel="切换前缀缓存优化"
+                    />
+                </div>
+            </div>
+
+            <div className="space-y-3 rounded-md border border-wuxia-gold/20 bg-black/30 p-4">
+                <div className="flex items-center justify-between gap-4">
+                    <div>
+                        <div className="text-sm text-wuxia-cyan font-bold">Agent 引擎模式（单模型工具闭环）</div>
+                        <div className="text-xs text-gray-400 mt-1">
+                            开启后主剧情改用多步 Agent Loop：单模型可按需调用工具查询背包/地图/Skill，并在本地沙箱预先校验并自修正变量命令与对白格式，再提交最终回合。建议配合上方「前缀缓存优化」与 128K~256K 支持 tools 的模型；若接口不支持工具调用会自动无缝降级回常规生成。
+                        </div>
+                    </div>
+                    <ToggleSwitch
+                        checked={form.启用Agent引擎模式 === true}
+                        onChange={(next) => 实时应用更新(next ? { 启用Agent引擎模式: true, 启用前缀缓存优化: true } : { 启用Agent引擎模式: false })}
+                        ariaLabel="切换Agent引擎模式"
+                    />
+                </div>
+            </div>
+
+            <div className="space-y-3 rounded-md border border-wuxia-gold/20 bg-black/30 p-4">
+                <div className="flex items-center justify-between gap-4">
+                    <div>
                         <div className="text-sm text-wuxia-cyan font-bold">免责声明输出要求</div>
                         <div className="text-xs text-gray-400 mt-1">开启后，AI 会在本回合最后追加独立免责声明段落；不会插入到正文中间。</div>
                     </div>

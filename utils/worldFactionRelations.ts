@@ -149,32 +149,117 @@ export const 解析势力关系条目 = (
     return relations;
 };
 
-export const 构建势力关系边列表 = (factions: unknown): 势力关系边[] => {
+const 归并冲突关系强度 = (tone: 势力关系色调): number => {
+    if (tone === 'bad') return 3;
+    if (tone === 'good') return 2;
+    return 1;
+};
+
+/**
+ * 保证无向势力图任意两方之间至多一条、且绝不同时出现「友好+敌对」矛盾边，
+ * 并基于全部有效势力节点按 C(N, 2) 补齐缺失的中立关系线。
+ */
+export const 校验势力关系完全图 = (
+    nodeCount: number,
+    edges: Array<{ sourceId: string; targetId: string }>
+): { expectedEdgeCount: number; actualEdgeCount: number; valid: boolean } => {
+    const n = Math.max(0, Math.floor(nodeCount));
+    const expectedEdgeCount = (n * (n - 1)) / 2;
+    const pairSet = new Set(
+        edges.map((e) => [e.sourceId, e.targetId].sort().join('||'))
+    );
+    return {
+        expectedEdgeCount,
+        actualEdgeCount: edges.length,
+        valid: edges.length === expectedEdgeCount && pairSet.size === expectedEdgeCount
+    };
+};
+
+export const 构建势力关系边列表 = (
+    factions: unknown,
+    extraNodes?: Array<{ id: string; name: string }>
+): 势力关系边[] => {
     const list = Array.isArray(factions) ? factions : [];
     const nameIndex = 构建势力名称索引(list);
-    const seen = new Set<string>();
-    const edges: 势力关系边[] = [];
+    const orderedNodes: Array<{ id: string; name: string }> = [];
+    const seenNodeIds = new Set<string>();
+    const canonicalByKey = new Map<string, { id: string; name: string }>();
+
+    const registerNode = (id: string, name: string) => {
+        if (!id || seenNodeIds.has(id)) return;
+        seenNodeIds.add(id);
+        const node = { id, name };
+        orderedNodes.push(node);
+        canonicalByKey.set(id, node);
+        if (name && !canonicalByKey.has(name)) {
+            canonicalByKey.set(name, node);
+        }
+    };
+
+    list.forEach((item, arrayIndex) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+        const record = item as Record<string, unknown>;
+        const id = 取文本(record.ID) || `faction-${arrayIndex + 1}`;
+        const name = 取势力显示名(record, nameIndex.get(id) || `势力 ${arrayIndex + 1}`);
+        registerNode(id, name);
+    });
+    (extraNodes || []).forEach((node) => registerNode(node.id, node.name));
+
+    const pairBest = new Map<string, 势力关系边>();
+    const 提交无向边 = (source: { id: string; name: string }, target: { id: string; name: string }, relation: string) => {
+        if (source.id === target.id) return;
+        const [first, second] = source.id <= target.id ? [source, target] : [target, source];
+        const pairKey = `${first.id}||${second.id}`;
+        const candidate: 势力关系边 = {
+            sourceId: first.id,
+            sourceName: first.name,
+            targetId: second.id,
+            targetName: second.name,
+            relation
+        };
+        const existing = pairBest.get(pairKey);
+        if (!existing) {
+            pairBest.set(pairKey, candidate);
+            return;
+        }
+        const nextTone = 归类势力关系色调(candidate.relation);
+        const prevTone = 归类势力关系色调(existing.relation);
+        // 冲突仲裁：同一对势力不得同时既友好又敌对，高优先冲突（敌对 > 友好 > 中立）覆盖低优先
+        if (归并冲突关系强度(nextTone) > 归并冲突关系强度(prevTone)) {
+            pairBest.set(pairKey, candidate);
+        }
+    };
 
     list.forEach((item, arrayIndex) => {
         if (!item || typeof item !== 'object' || Array.isArray(item)) return;
         const record = item as Record<string, unknown>;
         const sourceId = 取文本(record.ID) || `faction-${arrayIndex + 1}`;
-        const sourceName = 取势力显示名(record, nameIndex.get(sourceId) || `势力 ${arrayIndex + 1}`);
+        const sourceNode = canonicalByKey.get(sourceId);
+        if (!sourceNode) return;
         解析势力关系条目(record.关系网, nameIndex).forEach((relation) => {
-            if (relation.targetId === sourceId || relation.targetName === sourceName) return;
-            const pairKey = [sourceId, relation.targetId].sort().join('|');
-            const dedupeKey = `${pairKey}|${relation.relation}`;
-            if (seen.has(dedupeKey)) return;
-            seen.add(dedupeKey);
-            edges.push({
-                sourceId,
-                sourceName,
-                targetId: relation.targetId,
-                targetName: relation.targetName,
-                relation: relation.relation
-            });
+            const targetNode = canonicalByKey.get(relation.targetId) || canonicalByKey.get(relation.targetName);
+            if (!targetNode || targetNode.id === sourceNode.id) return;
+            提交无向边(sourceNode, targetNode, relation.relation);
         });
     });
+
+    // 按 C(N, 2) 补全所有节点两两之间缺失的默认「中立」关系边
+    const edges: 势力关系边[] = [];
+    for (let i = 0; i < orderedNodes.length; i += 1) {
+        for (let j = i + 1; j < orderedNodes.length; j += 1) {
+            const a = orderedNodes[i];
+            const b = orderedNodes[j];
+            const [first, second] = a.id <= b.id ? [a, b] : [b, a];
+            const pairKey = `${first.id}||${second.id}`;
+            edges.push(pairBest.get(pairKey) || {
+                sourceId: first.id,
+                sourceName: first.name,
+                targetId: second.id,
+                targetName: second.name,
+                relation: '中立'
+            });
+        }
+    }
 
     return edges;
 };
@@ -255,7 +340,7 @@ export const 构建势力关系图数据 = (factions: unknown, playerFactionId?:
         nodeByKey.set(node.name, node);
     });
 
-    const edges = 构建势力关系边列表(list)
+    const edges = 构建势力关系边列表(list, nodes.map((n) => ({ id: n.id, name: n.name })))
         .map((edge) => {
             const source = nodeByKey.get(edge.sourceId) || nodeByKey.get(edge.sourceName);
             const target = nodeByKey.get(edge.targetId) || nodeByKey.get(edge.targetName);

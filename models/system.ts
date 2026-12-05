@@ -1282,6 +1282,10 @@ export interface 游戏设置结构 {
     启用行动选项: boolean; // Whether to require action_options output
     启用COT伪装注入: boolean; // Inject pseudo historical COT message before latest user input
     启用GPT模式: boolean; // Main-story normal mode: send current user input directly as the user trigger message
+    /** 开启后把静态规则锁定在 system 前缀、每回合动态状态后置到最新 user 消息，提高单模型长对话的 Prefix Cache 命中率。 */
+    启用前缀缓存优化?: boolean;
+    /** 开启后主剧情启用单模型多步 Agent Loop（OpenAI tools / tool_calls 自修正闭环）；不支持工具的模型自动降级回常规模式。 */
+    启用Agent引擎模式?: boolean;
     主剧情消息模式: 主剧情消息模式类型; // Main-story prompt/message compatibility mode
     DeepSeek策略: DeepSeek策略结构; // DeepSeek main-story stability strategy
     GLM策略: GLM策略结构; // GLM main-story stability strategy

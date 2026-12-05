@@ -617,10 +617,47 @@ export const 执行变量模型校准工作流 = async (
         fandomEnabled: params.openingConfig?.同人融合?.enabled === true
     });
     const templateNameBlacklistPrompt = 构建模板姓名黑名单提示词();
+    const existingItems = Array.isArray(params.baseState.角色?.物品列表) ? params.baseState.角色.物品列表 : [];
+    const needsInventoryDedupAudit = existingItems.length > 0 && (
+        params.isOpeningRound === true
+        || existingItems.some((item: any) => (
+            (typeof item?.ID === 'string' && item.ID.startsWith('bg_item_'))
+            || item?.类型 === '储物'
+            || /储物|乾坤袋|纳戒/.test(String(item?.名称 || ''))
+        ))
+    );
+    const inventoryDedupAuditPrompt = needsInventoryDedupAudit
+        ? [
+            '【已有物品与储物容器防重清单】',
+            '以下物品已存在于当前 `角色.物品列表`（请优先核对索引与 ID；需要补充属性/类型/描述/耐久/词条时请直接 `set 角色.物品列表[i].字段 = ...`，严禁再次 `push 角色.物品列表` 新增同名物品或第二个同类储物袋）：',
+            ...existingItems.map((item: any, idx: number) => (
+                `- [${idx}] ID=${String(item?.ID || '无')} | 名称=${String(item?.名称 || '未命名')} | 类型=${String(item?.类型 || '杂物')} | 当前装备部位=${String(item?.当前装备部位 || '无')}`
+            ))
+        ].join('\n')
+        : '';
+    const sectRosterAuditPrompt = (() => {
+        if (params.isOpeningRound !== true) return '';
+        const roleSectId = String(params.baseState.角色?.所属门派ID || '').trim();
+        const sectId = String(params.baseState.玩家门派?.ID || '').trim();
+        const sectName = String(params.baseState.玩家门派?.名称 || '').trim();
+        const isUnjoined = (!roleSectId || roleSectId === 'none' || roleSectId === '无')
+            && (!sectId || sectId === 'none' || sectId === '无')
+            && (!sectName || sectName === '无门无派' || sectName === '散修');
+        if (isUnjoined) return '';
+        const existingMembers = Array.isArray(params.baseState.玩家门派?.重要成员) ? params.baseState.玩家门派.重要成员 : [];
+        if (existingMembers.filter((m: any) => m?.是否玩家本人 !== true).length >= 8) return '';
+        return [
+            '【开局门派梯队完整性强制要求】',
+            `- 当前主角已存在所属宗门/组织（门派名：${sectName || sectId || roleSectId}），不得只在 \`玩家门派.重要成员[]\` 中保留主角本人。`,
+            '- 本回合必须补全 `玩家门派.重要成员[]` 完整晋升梯队：绝对必须包含至少 1 名最高层级的 `掌门`，且 `杂役弟子、外门弟子、内门弟子、真传弟子、执事、长老、副掌门、掌门` 这 8 个层级每层至少有 1 名具名成员（可结合世界观与宗门设定现场拟定姓名、身份、境界与性格简介）。'
+        ].join('\n');
+    })();
     const mergedExtraPrompt = [
         runtimeExtraPrompt,
         playerXianxiaAuditPrompt,
         playerPrivateArchiveAuditPrompt,
+        inventoryDedupAuditPrompt,
+        sectRosterAuditPrompt,
         weatherAuditPrompt,
         按功能开关过滤提示词内容(构建世界书注入文本({
             books: Array.isArray(params.worldbooks) ? params.worldbooks : [],

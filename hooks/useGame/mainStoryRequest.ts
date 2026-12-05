@@ -25,6 +25,7 @@ import {
 import { 获取剧情风格内置槽位, 获取内置提示词槽位内容 } from '../../utils/builtinPrompts';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
 import { 包装繁体任务提示, 获取繁体输出指令 } from '../../utils/traditionalChinese';
+import { 构建Agent引擎系统指令 } from './agentTools';
 
 export type 有序消息角色 = 'system' | 'user' | 'assistant';
 
@@ -206,6 +207,15 @@ export const 构建主剧情请求参数 = (
 		            ],
 	            overrideStoryAppendPrompt: novelDecompositionPrompt
 	        });
+        if (runtimeGameConfig.启用Agent引擎模式 === true) {
+            messageEntries.push({
+                id: 'tavern_agent_engine_guide',
+                title: 'Agent引擎工作流规范',
+                category: '系统',
+                role: 'system',
+                content: 构建Agent引擎系统指令(runtimeGameConfig)
+            });
+        }
         tavernMessages.forEach((message, index) => {
             const trimmed = (message?.content || '').trim();
             if (!trimmed) return;
@@ -275,52 +285,108 @@ export const 构建主剧情请求参数 = (
             });
         };
 
+        const 前缀缓存优化 = runtimeGameConfig.启用前缀缓存优化 === true;
+
+        // 1) 静态前缀区：在前缀缓存优化开启时，system 前缀只放跨回合稳定的规则与世界观，
+        //    避免每回合属性/环境微调破坏整段 Prompt Prefix Cache。
         pushEntry('narrative_constraint', '叙事约束', '系统', 'system', params.builtContext.contextPieces.叙事约束提示词 || '');
         pushEntry('ai_role', 'AI角色声明', '系统', 'system', params.builtContext.contextPieces.AI角色声明);
+        if (runtimeGameConfig.启用Agent引擎模式 === true) {
+            pushEntry(
+                'agent_engine_guide',
+                'Agent引擎工作流规范',
+                '系统',
+                'system',
+                构建Agent引擎系统指令(runtimeGameConfig)
+            );
+        }
         pushEntry('world_prompt', '世界观提示词', '系统', 'system', params.builtContext.contextPieces.worldPrompt);
         pushEntry('world_map', '地图与空间锚点', '系统', 'system', params.builtContext.contextPieces.地图建筑状态);
         pushEntry('fandom_summary', '同人设定摘要', '系统', 'system', params.builtContext.contextPieces.同人设定摘要);
         pushEntry('realm_template', '境界体系提示词', '系统', 'system', params.builtContext.contextPieces.境界体系提示词);
-        pushEntry('npc_away', '以下为不在场角色', '系统', 'system', params.builtContext.contextPieces.离场NPC档案);
+        if (!前缀缓存优化) {
+            pushEntry('npc_away', '以下为不在场角色', '系统', 'system', params.builtContext.contextPieces.离场NPC档案);
+        }
         pushEntry('other_prompts', '叙事/规则提示词', '系统', 'system', params.builtContext.contextPieces.otherPrompts);
         pushEntry('difficulty_prompts', '难度设置提示词', '系统', 'system', params.builtContext.contextPieces.难度设置提示词);
         pushEntry('perspective_prompt', '叙事人称提示词', '系统', 'system', params.builtContext.contextPieces.叙事人称提示词);
         pushEntry('length_prompt', '字数要求提示词', '系统', 'system', params.builtContext.contextPieces.字数设置提示词);
         pushEntry('memory_long', '长期记忆', '记忆', 'system', params.builtContext.contextPieces.长期记忆);
         pushEntry('memory_mid', '中期记忆', '记忆', 'system', params.builtContext.contextPieces.中期记忆);
-        pushEntry('story_plan', '剧情安排', '系统', 'system', params.builtContext.contextPieces.剧情安排);
-        pushEntry('novel_decomposition', '小说分解注入', '系统', 'system', novelDecompositionPrompt);
-        pushEntry('npc_present', '以下为在场角色', '系统', 'system', params.builtContext.contextPieces.在场NPC档案);
-        pushEntry('heroine_plan', '女主剧情规划', '系统', 'system', params.builtContext.contextPieces.女主剧情规划状态);
-        pushEntry('state_world', '世界', '系统', 'system', params.builtContext.contextPieces.世界状态);
-        pushEntry('state_environment', '当前环境', '系统', 'system', params.builtContext.contextPieces.环境状态);
-        pushEntry('state_role', '用户角色数据', '系统', 'system', params.builtContext.contextPieces.角色状态);
-        pushEntry('state_battle', '战斗', '系统', 'system', params.builtContext.contextPieces.战斗状态);
-        pushEntry('state_sect', '玩家门派', '系统', 'system', params.builtContext.contextPieces.门派状态);
-        pushEntry('state_tasks', '任务列表', '系统', 'system', params.builtContext.contextPieces.任务状态);
-        pushEntry('state_agreements', '约定列表', '系统', 'system', params.builtContext.contextPieces.约定状态);
-        pushEntry('memory_short', '短期记忆', '记忆', 'system', params.builtContext.shortMemoryContext);
 
-        // 场外对话（侧聊）暂存原文：紧贴短期记忆之后注入，主回合负责把对话写进正文并同步状态。
-        pushEntry('role_chat', '场外对话记录', '记忆', 'system', params.场外对话提示 || '');
+        if (前缀缓存优化) {
+            pushEntry('style_assistant', '剧情风格助手消息', '系统', 'system', styleAssistantPrompt);
+            pushEntry('real_world_mode', '真实世界模式消息', '系统', 'system', realWorldModePrompt);
+            pushEntry('deepseek_mode', 'DeepSeek兼容模式', '系统', 'system', deepSeekModePrompt);
+            pushEntry('glm_mode', 'GLM兼容模式', '系统', 'system', glmModePrompt);
+            pushEntry('traditional_chinese', '繁体中文输出要求', '系统', 'system', traditionalChinesePrompt);
+            pushEntry('format_prompt', '输出格式提示词', '系统', 'system', params.builtContext.contextPieces.格式提示词);
+            pushEntry('cot_core', 'COT提示词', '系统', 'system', params.builtContext.contextPieces.COT提示词);
+            pushEntry('role_chat', '场外对话记录', '记忆', 'system', params.场外对话提示 || '');
+            pushEntry('script', '即时剧情回顾', '历史', 'system', scriptSectionText);
 
-        pushEntry('script', '即时剧情回顾', '历史', 'system', scriptSectionText);
-        pushEntry('style_assistant', '剧情风格助手消息', '系统', 'system', styleAssistantPrompt);
-        pushEntry('real_world_mode', '真实世界模式消息', '系统', 'system', realWorldModePrompt);
-        pushEntry('deepseek_mode', 'DeepSeek兼容模式', '系统', 'system', deepSeekModePrompt);
-        pushEntry('glm_mode', 'GLM兼容模式', '系统', 'system', glmModePrompt);
-        pushEntry('traditional_chinese', '繁体中文输出要求', '系统', 'system', traditionalChinesePrompt);
-        pushEntry('extra_prompt', '额外要求提示词', '用户', 'user', normalizedRuntimeExtraPrompt);
-        pushEntry('disclaimer_requirement', '免责声明输出要求', '用户', 'user', disclaimerRequirementPrompt || '');
-        pushEntry('format_prompt', '输出格式提示词', '系统', 'system', params.builtContext.contextPieces.格式提示词);
-        pushEntry('cot_core', 'COT提示词', '系统', 'system', params.builtContext.contextPieces.COT提示词);
-        pushEntry(
-            'length_requirement_final',
-            '本回合硬性字数要求',
-            '用户',
-            'user',
-            lengthRequirementPrompt
-        );
+            const 动态状态区块 = [
+                params.builtContext.contextPieces.离场NPC档案,
+                params.builtContext.contextPieces.剧情安排,
+                novelDecompositionPrompt,
+                params.builtContext.contextPieces.在场NPC档案,
+                params.builtContext.contextPieces.女主剧情规划状态,
+                params.builtContext.contextPieces.世界状态,
+                params.builtContext.contextPieces.环境状态,
+                params.builtContext.contextPieces.角色状态,
+                params.builtContext.contextPieces.战斗状态,
+                params.builtContext.contextPieces.门派状态,
+                params.builtContext.contextPieces.任务状态,
+                params.builtContext.contextPieces.约定状态,
+                params.builtContext.shortMemoryContext,
+                normalizedRuntimeExtraPrompt,
+                disclaimerRequirementPrompt || '',
+                lengthRequirementPrompt
+            ].map((item) => String(item || '').trim()).filter(Boolean);
+            if (动态状态区块.length > 0) {
+                pushEntry(
+                    'dynamic_turn_state',
+                    '本回合实时状态快照',
+                    '用户',
+                    'user',
+                    `【本回合实时状态快照（动态后缀）】\n${动态状态区块.join('\n\n')}`
+                );
+            }
+        } else {
+            pushEntry('story_plan', '剧情安排', '系统', 'system', params.builtContext.contextPieces.剧情安排);
+            pushEntry('novel_decomposition', '小说分解注入', '系统', 'system', novelDecompositionPrompt);
+            pushEntry('npc_present', '以下为在场角色', '系统', 'system', params.builtContext.contextPieces.在场NPC档案);
+            pushEntry('heroine_plan', '女主剧情规划', '系统', 'system', params.builtContext.contextPieces.女主剧情规划状态);
+            pushEntry('state_world', '世界', '系统', 'system', params.builtContext.contextPieces.世界状态);
+            pushEntry('state_environment', '当前环境', '系统', 'system', params.builtContext.contextPieces.环境状态);
+            pushEntry('state_role', '用户角色数据', '系统', 'system', params.builtContext.contextPieces.角色状态);
+            pushEntry('state_battle', '战斗', '系统', 'system', params.builtContext.contextPieces.战斗状态);
+            pushEntry('state_sect', '玩家门派', '系统', 'system', params.builtContext.contextPieces.门派状态);
+            pushEntry('state_tasks', '任务列表', '系统', 'system', params.builtContext.contextPieces.任务状态);
+            pushEntry('state_agreements', '约定列表', '系统', 'system', params.builtContext.contextPieces.约定状态);
+            pushEntry('memory_short', '短期记忆', '记忆', 'system', params.builtContext.shortMemoryContext);
+
+            // 场外对话（侧聊）暂存原文：紧贴短期记忆之后注入，主回合负责把对话写进正文并同步状态。
+            pushEntry('role_chat', '场外对话记录', '记忆', 'system', params.场外对话提示 || '');
+
+            pushEntry('script', '即时剧情回顾', '历史', 'system', scriptSectionText);
+            pushEntry('style_assistant', '剧情风格助手消息', '系统', 'system', styleAssistantPrompt);
+            pushEntry('real_world_mode', '真实世界模式消息', '系统', 'system', realWorldModePrompt);
+            pushEntry('deepseek_mode', 'DeepSeek兼容模式', '系统', 'system', deepSeekModePrompt);
+            pushEntry('glm_mode', 'GLM兼容模式', '系统', 'system', glmModePrompt);
+            pushEntry('traditional_chinese', '繁体中文输出要求', '系统', 'system', traditionalChinesePrompt);
+            pushEntry('extra_prompt', '额外要求提示词', '用户', 'user', normalizedRuntimeExtraPrompt);
+            pushEntry('disclaimer_requirement', '免责声明输出要求', '用户', 'user', disclaimerRequirementPrompt || '');
+            pushEntry('format_prompt', '输出格式提示词', '系统', 'system', params.builtContext.contextPieces.格式提示词);
+            pushEntry('cot_core', 'COT提示词', '系统', 'system', params.builtContext.contextPieces.COT提示词);
+            pushEntry(
+                'length_requirement_final',
+                '本回合硬性字数要求',
+                '用户',
+                'user',
+                lengthRequirementPrompt
+            );
+        }
         if (!runtimeGptMode) {
             pushEntry(
                 'player_input_as_model',

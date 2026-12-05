@@ -77,9 +77,10 @@ const 移动势力图颜色 = (tone: 势力关系图边['tone']): { line: string
 
 const 移动势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: 势力关系图边[] }> = ({ nodes, edges }) => {
     const [筛选色调, 设置筛选色调] = useState<势力关系图边['tone'] | null>(null);
-    // 与桌面端一致：中立灰线默认不显示，点「灰 中立」才展开。
-    const [显示中立线, 设置显示中立线] = useState(false);
+    // 默认显示中立灰线，点「灰 中立」可随时隐藏/展开。
+    const [显示中立线, 设置显示中立线] = useState(true);
     if (!nodes.length) return null;
+    const expectedPairs = (nodes.length * Math.max(0, nodes.length - 1)) / 2;
     const 可见边 = (筛选色调 ? edges.filter((edge) => edge.tone === 筛选色调) : edges)
         .filter((edge) => 显示中立线 || 筛选色调 === 'neutral' || edge.tone !== 'neutral');
     const 切换筛选 = (tone: 势力关系图边['tone']) => {
@@ -95,7 +96,7 @@ const 移动势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: �
         <div className="world-faction-graph rounded-3xl border border-orange-900/25 bg-black/35 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="text-[11px] font-bold tracking-widest text-orange-300">势力关系图</div>
-                <div className="text-[10px] text-gray-500">{筛选色调 ? `${可见边.length} / ${edges.length}` : edges.length} 条</div>
+                <div className="text-[10px] text-gray-500">{筛选色调 ? `${可见边.length} / ${edges.length}` : edges.length} 条（C({nodes.length},2)={expectedPairs}）</div>
             </div>
             <div className="world-faction-graph-canvas relative aspect-square min-h-[260px] overflow-hidden rounded-2xl border border-gray-800 bg-[radial-gradient(circle_at_center,rgba(120,72,24,0.22),rgba(0,0,0,0.18)_60%,rgba(0,0,0,0.35))]">
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" role="img" aria-label="势力关系连线图">
@@ -109,8 +110,9 @@ const 移动势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: �
                                 x2={edge.targetX}
                                 y2={edge.targetY}
                                 stroke={color}
-                                strokeWidth={edge.tone === 'neutral' ? 0.48 : 0.72}
-                                strokeOpacity={edge.tone === 'neutral' ? 0.62 : 0.9}
+                                strokeWidth={edge.tone === 'neutral' ? 0.36 : 0.72}
+                                strokeOpacity={edge.tone === 'neutral' ? 0.34 : 0.9}
+                                strokeDasharray={edge.tone === 'neutral' ? '1.6 1.4' : undefined}
                                 vectorEffect="non-scaling-stroke"
                             />
                         );

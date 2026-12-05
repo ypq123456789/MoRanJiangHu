@@ -535,8 +535,8 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-6">
-                                     <div className="bg-black/30 border border-gray-700 p-6 rounded-lg">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                     <div className="bg-black/30 border border-gray-700 p-6 rounded-lg md:col-span-2">
                                         <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{文案.rankPath}</h4>
                                         <PromotionPyramid
                                             ladder={文案.rankLadder}
@@ -545,7 +545,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                             当前职级={显示职位(sectData.玩家职位)}
                                             标题="同门晋升之路"
                                         />
-                                        <div className="space-y-4 relative">
+                                        <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3 relative">
                                             {文案.rankLadder.map(({ rank, lvl, required, perks }) => {
                                                 const currentLvl = 当前职位步骤?.lvl || 0;
                                                 const isCurrent = rank === 当前职位名称;
@@ -577,7 +577,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
 
                                   </div>
                                      </div>
-                                     <div className="bg-black/30 border border-gray-700 p-6 rounded-lg">
+                                     <div className="bg-black/30 border border-gray-700 p-6 rounded-lg md:col-span-2">
                                           <h4 className="text-gray-100 font-bold text-sm uppercase tracking-widest mb-4">{文案.contribution}总览</h4>
                                          <div className="grid grid-cols-2 gap-3 text-sm">
                                              <div className="rounded border border-wuxia-gold/20 bg-wuxia-gold/5 p-4">
