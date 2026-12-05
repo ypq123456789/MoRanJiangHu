@@ -1543,6 +1543,26 @@ export const 执行开场剧情生成工作流 = async (
             finalEnv = 细化环境所在房间(finalWorld, finalEnv, finalSocial);
             finalSocial = 同步在场NPC当前位置(finalSocial, finalEnv, finalWorld);
             finalWorld = 补录环境所在房间(finalWorld, finalEnv);
+            // 玩家反馈：女主跟主角同场、档案里也在场，地图上却看不到人。
+            // 位置同步只改了 NPC 档案的 当前位置/位置路径，地图节点的 人物ID列表 仍是空的，
+            // GridMapScene 只按这个列表显示「人物 N」。这里把在场 NPC 落到当前最深层节点上。
+            const 当前节点名 = String(finalEnv?.具体地点 || '').split('>').pop()?.trim();
+            if (当前节点名 && Array.isArray(finalWorld?.地图层级)) {
+                const 在场ID = finalSocial
+                    .filter((npc: any) => npc?.是否在场 === true)
+                    .map((npc: any) => String(npc?.ID || npc?.姓名 || '').trim())
+                    .filter(Boolean);
+                if (在场ID.length) {
+                    finalWorld = {
+                        ...finalWorld,
+                        地图层级: finalWorld.地图层级.map((node: any) => (
+                            node?.名称 === 当前节点名
+                                ? { ...node, 人物ID列表: Array.from(new Set([...(node.人物ID列表 || []), ...在场ID])) }
+                                : node
+                        ))
+                    };
+                }
+            }
             // 全部开局阶段（主剧情 / 导演推演 / 变量生成 / 地图）此时才落盘完毕，衣着保险只能放在这里：
             // 提前到 AI 数据落地之前会先占住槽位，把 AI 生成的衣物挤成背包里的重复件。
             finalRole = deps.规范化角色物品容器映射(
