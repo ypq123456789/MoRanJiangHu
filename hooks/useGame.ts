@@ -3492,6 +3492,7 @@ export const useGame = () => {
                 角色规范化选项: {
                     启用饱腹口渴系统: gameConfig?.启用饱腹口渴系统,
                     题材模式: 开局配置?.题材模式,
+                    modeRuntimeProfile: 开局配置?.modeRuntimeProfile,
                     补建缺失装备引用: options?.补建缺失装备引用 === true
                 },
                 境界配置: 获取境界配置(开局配置?.题材模式, 开局配置?.modeRuntimeProfile),

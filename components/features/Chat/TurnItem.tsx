@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { GameLog, GameResponse, NPC结构, 视觉设置结构 } from '../../../types';
+import { GameLog, GameResponse, NPC结构, OpeningConfig, 视觉设置结构 } from '../../../types';
 import type { 地图层级结构, 势力结构 } from '../../../models/world';
 import { NarratorRenderer, CharacterRenderer, JudgmentRenderer, RewardRenderer, TavernHtmlRenderer } from './MessageRenderers';
 import type { 酒馆沙箱动作 } from '../../../models/system';
@@ -24,6 +24,7 @@ interface Props {
     lineHeight?: number;
     collapseThinkingStream?: boolean;
     visualConfig?: 视觉设置结构;
+    openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null;
     socialList?: NPC结构[];
     playerProfile?: { 姓名?: string; 头像图片URL?: string; 天赋列表?: any[]; 出身背景?: any };
     onOpenNpcDetail?: (npcId: string) => void;
@@ -144,6 +145,7 @@ const TurnItem: React.FC<Props> = ({
     lineHeight = 1.6,
     collapseThinkingStream = true,
     visualConfig,
+    openingConfig,
     socialList,
     playerProfile,
     onOpenNpcDetail,
@@ -281,19 +283,49 @@ const TurnItem: React.FC<Props> = ({
         sender.trim() === '奖励'
         || /【\s*(?:任务完成|奖励到账)\s*】/.test(text)
     );
+    // 兼容旧版拆分写入的两条同任务奖励日志（先【任务完成】后【奖励到账】），合并成一张奖励卡片。
+    const 合并同任务奖励日志 = (logs: typeof displayLogs) => {
+        const merged: typeof displayLogs = [];
+        const 提取任务名 = (text: string) => text.match(/「([^」]+)」/)?.[1]?.trim() || '';
+        for (const log of logs) {
+            const prev = merged[merged.length - 1];
+            const currText = String(log?.text || '');
+            const prevText = String(prev?.text || '');
+            if (
+                prev
+                && 是否奖励日志(prev.sender || '', prevText)
+                && 是否奖励日志(log.sender || '', currText)
+                && prevText.includes('【任务完成】')
+                && !prevText.includes('【奖励到账】')
+                && currText.includes('【奖励到账】')
+                && 提取任务名(prevText)
+                && 提取任务名(prevText) === 提取任务名(currText)
+            ) {
+                merged[merged.length - 1] = {
+                    ...prev,
+                    text: `${prevText.trim()}\n${currText.trim()}`,
+                    rawText: [prev.rawText, log.rawText].filter(Boolean).join('\n') || prev.rawText
+                };
+                continue;
+            }
+            merged.push(log);
+        }
+        return merged;
+    };
+    const renderLogs = 合并同任务奖励日志(displayLogs);
     const judgeBlocks = Array.isArray(response.judge_blocks)
         ? response.judge_blocks.filter(block => ((block?.text || block?.raw || '').trim().length > 0))
         : [];
     const 判定日志索引映射 = useMemo(() => {
         let currentJudgmentIndex = -1;
-        return displayLogs.map((log) => {
+        return renderLogs.map((log) => {
             if (是否判定日志文本(log.sender) || 是否判定日志文本(log.text)) {
                 currentJudgmentIndex += 1;
                 return currentJudgmentIndex;
             }
             return -1;
         });
-    }, [displayLogs]);
+    }, [renderLogs]);
     const 正文文本 = displayLogs.map(log => log.text || '').join('\n');
     const 中文计数 = (正文文本.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) || []).length;
     const commands = Array.isArray(response.tavern_commands) ? response.tavern_commands : [];
@@ -683,7 +715,7 @@ const TurnItem: React.FC<Props> = ({
             )}
 
             <div className="mt-2 space-y-2">
-                {displayLogs.map((log, idx) => {
+                {renderLogs.map((log, idx) => {
                     const matchedJudgeBlock = 判定日志索引映射[idx] >= 0 ? judgeBlocks[判定日志索引映射[idx]] : undefined;
                     const rawSender = log.sender || '';
                     const rawText = log.text || '';
@@ -723,7 +755,7 @@ const TurnItem: React.FC<Props> = ({
                     } else if (senderJudgmentPrefix || textStartsWithJudgment) {
                         const prefix = senderJudgmentPrefix || textJudgmentPrefix || rawSender;
                         const isNsfw = prefix.includes('NSFW');
-                        renderedLog = <JudgmentRenderer text={rawText} thoughtBlock={matchedJudgeBlock} isNsfw={isNsfw} visualConfig={visualConfig} prefix={prefix} onOpenRawResponse={openThisRawLog} />;
+                        renderedLog = <JudgmentRenderer text={rawText} thoughtBlock={matchedJudgeBlock} isNsfw={isNsfw} visualConfig={visualConfig} openingConfig={openingConfig} prefix={prefix} onOpenRawResponse={openThisRawLog} />;
                     } else {
                         renderedLog = <CharacterRenderer sender={rawSender} text={rawText} visualConfig={visualConfig} socialList={socialList} playerProfile={playerProfile} onOpenNpcDetail={onOpenNpcDetail} inventoryItems={inventoryItems} onOpenInventoryItem={onOpenInventoryItem} mapNodes={mapNodes} onOpenMapLocation={onOpenMapLocation} factions={factions} onOpenFaction={onOpenFaction} onOpenRawResponse={openThisRawLog} />;
                     }
@@ -767,6 +799,7 @@ const 回合渲染属性相等 = (prev: Props, next: Props): boolean => {
     if (prev.lineHeight !== next.lineHeight) return false;
     if (prev.collapseThinkingStream !== next.collapseThinkingStream) return false;
     if (prev.visualConfig !== next.visualConfig) return false;
+    if (prev.openingConfig !== next.openingConfig) return false;
     if (prev.socialList !== next.socialList) return false;
     if (prev.playerProfile !== next.playerProfile) return false;
     if (prev.inventoryItems !== next.inventoryItems) return false;

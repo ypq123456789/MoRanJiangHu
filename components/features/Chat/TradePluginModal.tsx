@@ -18,7 +18,6 @@ import type {
     角色数据结构
 } from '../../../types';
 import { 获取交易币制, 读取交易钱袋 } from '../../../engine/plugins/tradeCurrency';
-import { 角色对话确认键 } from '../../../utils/roleChatLocation';
 
 interface Props {
     open: boolean;
@@ -69,7 +68,6 @@ const TradePluginModal: React.FC<Props> = ({
 
     const [mode, setMode] = useState<'npc' | 'venue'>('npc');
     const [selectedNpcKey, setSelectedNpcKey] = useState('');
-    const [confirmedLocationKey, setConfirmedLocationKey] = useState('');
     const [offerQtys, setOfferQtys] = useState<Record<string, number>>({});
     const [buyQtys, setBuyQtys] = useState<Record<string, number>>({});
     const [cashPaidBase, setCashPaidBase] = useState<number | undefined>(undefined);
@@ -89,7 +87,6 @@ const TradePluginModal: React.FC<Props> = ({
         setCashPaidBase(undefined);
         setCashReceivedBase(undefined);
         setBarterNote('');
-        setConfirmedLocationKey('');
         const firstEligible = npcCandidates.find((c) => c.eligibility.eligible) || npcCandidates[0];
         if (!firstEligible?.eligibility.eligible && venueInfo.available) {
             setMode('venue');
@@ -123,9 +120,8 @@ const TradePluginModal: React.FC<Props> = ({
 
     if (!open) return null;
 
-    const npcConfirmKey = selectedEntry?.npc ? 角色对话确认键(selectedEntry.npc, env) : '';
     const locationConfirmed = mode === 'venue'
-        || Boolean(selectedEntry && (!selectedEntry.eligibility.locationCheck.需要确认 || (npcConfirmKey && confirmedLocationKey === npcConfirmKey)));
+        || Boolean(selectedEntry?.eligibility.eligible && selectedEntry.eligibility.locationCheck.可选);
 
     const activeMultiplier = mode === 'venue' ? 1.05 : (selectedEntry?.eligibility.priceMultiplier ?? 1);
     const canTradeWithCurrentTarget = mode === 'venue'
@@ -256,7 +252,7 @@ const TradePluginModal: React.FC<Props> = ({
                                 <label className="text-xs text-gray-400">选择在场人物：</label>
                                 <select
                                     value={selectedEntry ? selectedNpcKey : ''}
-                                    onChange={(e) => { setSelectedNpcKey(e.target.value); resetCart(); setConfirmedLocationKey(''); }}
+                                    onChange={(e) => { setSelectedNpcKey(e.target.value); resetCart(); }}
                                     className="flex-1 min-w-[220px] max-w-sm bg-black/70 border border-gray-700 rounded px-2.5 py-1.5 text-xs text-paper-white outline-none focus:border-wuxia-gold"
                                 >
                                     {!selectedEntry && <option value="">{npcCandidates.length ? '请选择交易对象' : '暂无已建档人物'}</option>}
@@ -279,15 +275,6 @@ const TradePluginModal: React.FC<Props> = ({
                             {selectedEntry && (
                                 <div className={`text-xs leading-6 ${selectedEntry.eligibility.eligible ? 'text-gray-300' : 'text-red-300'}`}>
                                     {selectedEntry.eligibility.reason}
-                                    {selectedEntry.eligibility.eligible && selectedEntry.eligibility.locationCheck.需要确认 && !locationConfirmed && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setConfirmedLocationKey(npcConfirmKey)}
-                                            className="ml-2 px-2.5 py-0.5 rounded border border-amber-400/60 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40"
-                                        >
-                                            确认对方此刻就在面前可当面交易
-                                        </button>
-                                    )}
                                 </div>
                             )}
                         </div>

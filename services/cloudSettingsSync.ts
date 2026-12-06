@@ -440,7 +440,15 @@ const 记录同步诊断 = (stage: string, detail: Record<string, unknown>): voi
     recordDiagnosticLog('info', [`[cloud-settings-sync] ${stage}`, detail]);
 };
 
-/** 同步失败时自动上报一次诊断（同一错误只报一次），便于远程定位用户侧问题。 */
+/** 允许自动上报诊断的账号白名单：目前只给 bacon（作者本人）。 */
+const 自动上报诊断账号白名单 = ['bacon'];
+
+/**
+ * 同步失败诊断记录。
+ * 自动上报只对白名单账号开放：其他用户如果也自动上报，服务端会按 IP 白名单拒绝并返回 403，
+ * 反而在设置页刷出「诊断日志上报入口返回异常」的噪音错误（老板反馈）。
+ * 非白名单账号：只在本地记一条 error 日志，不发起任何网络请求。
+ */
 const 上报同步失败诊断 = (stage: string, error: unknown, detail: Record<string, unknown>): void => {
     const reason = error instanceof Error ? error.message : String(error);
     const dedupe = `${stage}:${reason}`;
@@ -448,12 +456,21 @@ const 上报同步失败诊断 = (stage: string, error: unknown, detail: Record<
         const last = localStorage.getItem(诊断去重键) || '';
         if (last === dedupe) return;
         localStorage.setItem(诊断去重键, dedupe);
-    } catch { /* 存储失败仍尝试上报 */ }
+    } catch { /* 存储失败仍继续 */ }
     recordDiagnosticLog('error', [
         `[cloud-settings-sync] ${stage} 失败`,
         { reason, ...detail }
     ]);
-    void submitLightweightDiagnosticReport(`cloud-settings-sync ${stage}`).catch(() => undefined);
+    let accountName = '';
+    try {
+        accountName = String(读取云端游玩会话()?.username || '').trim();
+    } catch {
+        accountName = '';
+    }
+    if (!自动上报诊断账号白名单.includes(accountName.toLowerCase())) {
+        return;
+    }
+    void submitLightweightDiagnosticReport(`cloud-settings-sync ${stage}`, { accountName }).catch(() => undefined);
 };
 
 /** 简易非加密哈希，仅用于判断本地设置快照是否变化，避免重复上传。 */

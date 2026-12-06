@@ -97,5 +97,25 @@ describe('酒馆预设接管原版叙事指令', () => {
     it('世界书注入主剧情叙事总约束（防止 NPC 无理由围绕主角）', () => {
         expect(allText).toContain('叙事必须去魅主');
         expect(allText).toContain('不要让 NPC 或群体无理由地围绕主角倾倒');
+        expect(allText).toContain('严禁正文上帝视角切镜头与明牌剧透');
+        expect(allText).toContain('口风底线');
+        expect(allText).toContain('禁止跨回合重复复读');
+    });
+
+    it('开启酒馆预设保留内置文风时，仍保留 write_style 白描短句约束', () => {
+        const keepStyleMessages = 构建酒馆预设消息链({
+            config: {
+                ...config,
+                酒馆预设保留内置文风: true,
+            } as any,
+            context: 构建测试上下文() as any,
+            chatHistory: [],
+            latestUserInput: '我走进客栈。',
+            playerName: '杨培强',
+            playerRole: null,
+        });
+        const keepStyleText = keepStyleMessages.map((m) => m.content).join('\n\n');
+        expect(keepStyleText).toContain('雪中悍刀行');
+        expect(keepStyleText).toContain('遵守剧情法则');
     });
 });

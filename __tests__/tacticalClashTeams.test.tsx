@@ -28,22 +28,17 @@ const click = (name: RegExp | string) => {
 };
 
 describe('战术交锋的实际出招入口', () => {
-    it('距离不明和同在附近均须确认，切换目标和地点后重新确认', () => {
+    it('同房/在场目标无需手动勾选确认即可直接出招，换到其他地点后禁止出招', () => {
         const inputs = props([hostile, npc('追兵', { 关系状态: '死敌', 当前位置: '云州' })]);
         const { rerender } = render(<TacticalClashModal {...inputs} env={{ 大地点: '云州', ...env }} />);
         const move = () => screen.getByRole<HTMLButtonElement>('button', { name: /卸力借势/ });
-        expect(move().disabled).toBe(true);
-        fireEvent.click(move());
-        expect(screen.queryByLabelText('出招拆解实录')).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: /确认敌将在交手距离内/ }));
+        expect(screen.queryByRole('button', { name: /确认.*在交手距离内/ })).toBeNull();
         expect(move().disabled).toBe(false);
         const target = screen.getByRole('combobox', { name: '当前交锋目标' });
         fireEvent.change(target, { target: { value: 'npc:追兵' } });
-        expect(move().disabled).toBe(true);
-        fireEvent.click(screen.getByRole('button', { name: /确认追兵在交手距离内/ }));
         expect(move().disabled).toBe(false);
-        rerender(<TacticalClashModal {...inputs} env={{ 大地点: '云州', 具体地点: '东门' }} />);
-        expect(move().disabled).toBe(true);
+        rerender(<TacticalClashModal {...inputs} env={{ 大地点: '洛阳', 具体地点: '东门' }} />);
+        expect(screen.queryByRole('button', { name: /卸力借势/ })).toBeNull();
     });
 
     it('旧战斗生命归零排除切磋与己方，明确离队优先于关系和来源', () => {

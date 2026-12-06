@@ -287,7 +287,7 @@ export type 响应命令处理依赖 = {
     规范化同人剧情规划状态: (raw?: any) => 同人剧情规划结构 | undefined;
     规范化同人女主剧情规划状态: (raw?: any) => 同人女主剧情规划结构 | undefined;
     规范化角色物品容器映射: (raw?: any, options?: { 当前时间?: unknown; 事件文本?: string; 启用饱腹口渴系统?: boolean; 题材模式?: unknown }) => 角色数据结构;
-    角色规范化选项?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; 补建缺失装备引用?: boolean };
+    角色规范化选项?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; modeRuntimeProfile?: any; 补建缺失装备引用?: boolean };
     境界配置?: 境界配置;
     战斗结束自动清空: (battle: 战斗状态结构, story?: 剧情系统结构) => 战斗状态结构;
     设置角色?: (value: 角色数据结构) => void;
@@ -440,6 +440,10 @@ const 同行强确认事实正则 = /(同行|随行|随队|随我|随主角|同�
 // 也要先被这里排除，避免与提示词"短暂同行保持 是否队友=false"自相矛盾。
 const 同行临时或否定事实正则 = /(短暂|暂时|临时|片刻|一程|一段路|婉拒|拒绝|谢绝|推辞|回绝|不曾|并未)/;
 const 同行离队事实正则 = /(离队|退队|不再同行|不再随行|分道扬镳|各自行动|分头行动|留守|待命|退下|退走|离开|散去|走远|留在|驻守)/;
+// 已有队友（是否队友=true）的自动移出必须有明确"脱离队伍/分道扬镳"语义，
+// 绝不能因"留在暗处警戒""提议离开枯井返回前堂""待外人散去"这类常规场景动作或对白话术误撤队友身份。
+const 明确离队事实正则 = /(离队|退队|退出队伍|脱离队伍|不再同行|不再随行|分道扬镳|各自行动|分头行动|暂别离去|告别离去|独留原地|留在原地)/;
+const 否定离队正则 = /(并未离队|没有离队|未曾离队|不曾离队|并未分开|没有分开|不曾分开|仍同行|一同离开|一起离开|随我离开|随你离开|随主角离开|随队离开|陪.{0,6}离开)/;
 const 敌对或阻拦事实正则 = /(敌方|敌人|敌军|敌阵|敌手|对手|贼人|杀手|守卫|护院|拦路|拦住|阻拦|围住|围攻|袭击|攻击|交战|厮杀|追杀|堵截|拔刀相向|兵刃相向)/;
 const 随行者占位名正则 = /^随行者([1-9]\d*)$/;
 
@@ -725,7 +729,7 @@ const 用实名替换随行占位 = (response: GameResponse, list: any[], player
     return changed ? next : list;
 };
 
-const 应用同行事实到队伍 = (
+export const 应用同行事实到队伍 = (
     response: GameResponse,
     socialList: any[],
     playerName?: string
@@ -741,7 +745,10 @@ const 应用同行事实到队伍 = (
         if (!name || 归一化文本键(name) === 归一化文本键(playerName)) return npc;
         const relatedSentences = sentences.filter((sentence) => sentence.includes(name));
         if (relatedSentences.length <= 0) return npc;
-        if (relatedSentences.some((sentence) => 同行离队事实正则.test(sentence))) {
+        const relatedNarrativeSentences = relatedSentences
+            .map((sentence) => 剔除对白片段(sentence))
+            .filter((narrative) => narrative.includes(name));
+        if (relatedNarrativeSentences.some((narrative) => 明确离队事实正则.test(narrative) && !否定离队正则.test(narrative))) {
             if (npc.是否队友 !== true) return npc;
             changed = true;
             return { ...npc, 是否队友: false };

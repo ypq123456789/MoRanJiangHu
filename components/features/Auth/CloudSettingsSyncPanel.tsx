@@ -115,8 +115,8 @@ const CloudSettingsSyncPanel: React.FC<{ compact?: boolean }> = ({ compact = fal
         setManualBusy('diag');
         setDiagMessage('正在上传诊断日志...');
         try {
-            // 轻量上报：不读存档快照，避免多存档用户内存过载。
-            const result = await submitLightweightDiagnosticReport('panel manual');
+            // 轻量上报：不读存档快照，避免多存档用户内存过载；面板按钮属于手动触发，不走 autoUpload。
+            const result = await submitLightweightDiagnosticReport('panel manual', { autoUpload: false });
             setDiagMessage(result
                 ? `已上传（ID: ${result.id.slice(-12)}），请将该 ID 发给维护人员定位。`
                 : '暂无可上报的诊断日志，请先触发一次同步。');

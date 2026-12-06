@@ -85,9 +85,18 @@ const getTrustedDiagnosticIps = (env: any): string[] => {
     return Array.from(new Set([...DEFAULT_TRUSTED_DIAGNOSTIC_IPS, ...configured]));
 };
 
-const isTrustedDiagnosticClient = (request: Request, env: any): boolean => {
+/**
+ * 自动上报的放行判定。
+ * 1) IP 白名单：作者固定出口 IP；
+ * 2) 账号白名单 bacon：作者在外地/移动网络（动态 IP）时仍能自动上报。
+ * 前端已只对 bacon 账号发起自动上报，这里再做一次服务端校验。
+ */
+const 自动上报放行账号 = ['bacon'];
+const isTrustedDiagnosticClient = (request: Request, env: any, body?: any): boolean => {
     const ip = getClientIp(request);
-    return Boolean(ip && getTrustedDiagnosticIps(env).includes(ip));
+    if (ip && getTrustedDiagnosticIps(env).includes(ip)) return true;
+    const accountName = readString((body as any)?.client?.accountName).trim().toLowerCase();
+    return Boolean(accountName) && 自动上报放行账号.includes(accountName);
 };
 
 const describeTrustedDiagnosticClient = (request: Request): { ip: string; location?: string } => {
@@ -219,7 +228,7 @@ const enforceDailyLimit = async (request: Request, env: any, body: any): Promise
     const bucket = getBucket(env);
     if (!bucket) return { remaining: DAILY_REPORT_LIMIT };
 
-    const trustedAutoUpload = isAutoUploadReport(body) && isTrustedDiagnosticClient(request, env);
+    const trustedAutoUpload = isAutoUploadReport(body) && isTrustedDiagnosticClient(request, env, body);
     const dailyLimit = trustedAutoUpload ? TRUSTED_AUTO_REPORT_LIMIT : DAILY_REPORT_LIMIT;
     const today = getChinaDateKey();
     const reporterKey = `${isAutoUploadReport(body) ? 'auto' : 'manual'}-${await buildReporterKey(request, body)}`;
@@ -385,7 +394,7 @@ export async function onRequestPost({ request, env, waitUntil }: any): Promise<R
         if (!body || typeof body !== 'object') {
             return buildJsonResponse({ error: 'Invalid diagnostic payload' }, 400);
         }
-        if (isAutoUploadReport(body) && !isTrustedDiagnosticClient(request, env)) {
+        if (isAutoUploadReport(body) && !isTrustedDiagnosticClient(request, env, body)) {
             return buildJsonResponse({ error: 'Automatic diagnostic upload is not enabled for this IP' }, 403);
         }
 

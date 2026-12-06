@@ -398,3 +398,32 @@ describe('房间里人物超出单行容量时的聚合标记', () => {
         expect(聚合?.name).toBe('+2');
     });
 });
+
+describe('同道队友身份保护（防止场景动作或对白误撤队友）', () => {
+    it('留在暗处把风、提议离开枯井、待雾散去与对白提及“离开”都不应撤销已有队友身份', async () => {
+        const { 应用同行事实到队伍 } = await import('../hooks/useGame/responseCommandProcessor');
+        const 俞月荷 = { id: 'npc_yu', 姓名: '俞月荷', 是否在场: true, 是否队友: true };
+        const scene = {
+            logs: [{ sender: '俞月荷', text: '外头眼线还未散去，我们先别急着离开。' }],
+            正文: [
+                '俞月荷留在后门暗处替你把风警戒，低声道：「外头眼线还未散去，我们先别急着离开。」',
+                '待门外灰袍修士散去，俞月荷提议离开枯井一同返回前堂。'
+            ].join('\n')
+        } as any;
+
+        const next = 应用同行事实到队伍(scene, [{ ...俞月荷 }], '杨培强');
+        expect(next[0].是否队友).toBe(true);
+    });
+
+    it('只有明确分道扬镳或离队退队时才自动撤销队友身份', async () => {
+        const { 应用同行事实到队伍 } = await import('../hooks/useGame/responseCommandProcessor');
+        const 俞月荷 = { id: 'npc_yu', 姓名: '俞月荷', 是否在场: true, 是否队友: true };
+        const scene = {
+            logs: [],
+            正文: '俞月荷与你在此分道扬镳，各自朝相反方向离去。'
+        } as any;
+
+        const next = 应用同行事实到队伍(scene, [{ ...俞月荷 }], '杨培强');
+        expect(next[0].是否队友).toBe(false);
+    });
+});

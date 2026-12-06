@@ -16,7 +16,7 @@ import {
     type TacticalMoveId
 } from '../../../engine/plugins/clashPlugin';
 import type { NPC结构, 场外战果暂存结构, 战斗状态结构, 角色数据结构 } from '../../../types';
-import { 判断角色对话位置, 角色对话确认键 } from '../../../utils/roleChatLocation';
+import { 判断角色对话位置 } from '../../../utils/roleChatLocation';
 
 interface Props {
     open: boolean;
@@ -187,7 +187,6 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
     const [mode, setMode] = useState<TeamClashSession['mode']>('生死交锋');
     const [sparringKey, setSparringKey] = useState('');
     const [useSignature, setUseSignature] = useState(false);
-    const [confirmedLocationKey, setConfirmedLocationKey] = useState('');
     const [encounter, setEncounter] = useState(() => ({ roster, session: 创建阵营交锋会话(roster, '生死交锋') }));
     const [committedMsg, setCommittedMsg] = useState('');
     const [showRules, setShowRules] = useState(false);
@@ -203,8 +202,7 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
     const enemyProfile = enemies.find((fighter) => fighter.key === session?.targetKey)?.profile;
     const targetNpc = social.find((npc) => npc && 'npc:' + (npc.id || npc.姓名) === session?.targetKey);
     const location = targetNpc ? 判断角色对话位置(targetNpc, env) : undefined;
-    const confirmKey = targetNpc ? 角色对话确认键(targetNpc, env) : '';
-    const locationConfirmed = !location || (location.可选 && (!location.需要确认 || confirmedLocationKey === confirmKey));
+    const locationConfirmed = !location || location.可选;
     const validRecords = pendingClashes.filter((entry) => typeof entry?.战果摘要 === 'string' && entry.战果摘要.trim());
 
     const restartSession = (nextMode: TeamClashSession['mode'], key = '') => {
@@ -296,12 +294,6 @@ const ClashPanel: React.FC<Props & { roster: ClashRoster }> = ({
                         </div>
                     ) : (
                         <>
-                            {!locationConfirmed && location?.可选 && targetNpc && (
-                                <button type="button" onClick={() => setConfirmedLocationKey(confirmKey)}
-                                    className="rounded-lg border border-current px-3 py-2 text-sm text-wuxia-gold">
-                                    确认{targetNpc.姓名}在交手距离内
-                                </button>
-                            )}
                             {/* Rules & Victory Guide */}
                             <div className="rounded-xl border border-wuxia-gold/25 bg-black/35 px-3 py-2 text-xs text-gray-300 space-y-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">

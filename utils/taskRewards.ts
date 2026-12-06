@@ -1,6 +1,7 @@
 import type { GameResponse } from '../types';
 import type { ModeRuntimeProfile } from '../models/system';
 import {
+    获取货币显示模式,
     toBaseAmount,
     底层总值转角色金钱,
     获取角色金钱BaseAmount,
@@ -39,13 +40,28 @@ const 旧货币奖励映射: Array<{ label: string; key: '上层货币' | '中�
     { label: '上层货币', key: '上层货币' },
     { label: '金元宝', key: '上层货币' },
     { label: '元宝', key: '上层货币' },
+    { label: '上品灵石', key: '上层货币' },
+    { label: '灵玉', key: '上层货币' },
+    { label: '金币', key: '上层货币' },
+    { label: '安全通行牌', key: '上层货币' },
     { label: 'C级支线剧情', key: '上层货币' },
     { label: '中层货币', key: '中层货币' },
     { label: '银子', key: '中层货币' },
     { label: '银两', key: '中层货币' },
+    { label: '中品灵石', key: '中层货币' },
+    { label: '灵晶', key: '中层货币' },
+    { label: '银币', key: '中层货币' },
+    { label: '物资券', key: '中层货币' },
+    { label: '物资票', key: '中层货币' },
     { label: 'D级支线剧情', key: '中层货币' },
     { label: '底层货币', key: '底层货币' },
     { label: '铜钱', key: '底层货币' },
+    { label: '下品灵石', key: '底层货币' },
+    { label: '灵石', key: '底层货币' },
+    { label: '铜币', key: '底层货币' },
+    { label: '营地信用点', key: '底层货币' },
+    { label: '信用点', key: '底层货币' },
+    { label: '通用点数', key: '底层货币' },
     { label: '奖励点', key: '底层货币' }
 ];
 
@@ -66,11 +82,11 @@ const 获取运行时配置 = (params: {
 
 const 匹配单位奖励 = (part: string, unitLabel: string): number | null => {
     const unit = 转义正则文本(unitLabel);
-    const unitFirst = new RegExp(`(?:^|[\\s【】「」"'“”])${unit}\\s*[+＋]\\s*(\\d+)(?:$|[\\s。！!，,、；;])`, 'u');
+    const unitFirst = new RegExp(`(?:^|[\\s【】「」"'“”])${unit}\\s*(?:[+＋x×*]|[:：]\\s*[+＋]?)\\s*(\\d+)(?:$|[枚块张两文贯锭点\\s。！!，,、；;])`, 'iu');
     const unitFirstMatch = part.match(unitFirst);
     if (unitFirstMatch) return Math.max(0, Math.trunc(Number(unitFirstMatch[1])));
 
-    const amountFirst = new RegExp(`(?:获得|奖励|到账|收入|得到|取得|发放)?\\s*(\\d+)\\s*${unit}(?:$|[\\s。！!，,、；;])`, 'u');
+    const amountFirst = new RegExp(`(?:获得|奖励|到账|收入|得到|取得|发放)?\\s*(\\d+)\\s*(?:枚|块|张|两|文|贯|锭|点)?\\s*${unit}(?:$|[\\s。！!，,、；;])`, 'u');
     const amountFirstMatch = part.match(amountFirst);
     if (amountFirstMatch) return Math.max(0, Math.trunc(Number(amountFirstMatch[1])));
 
@@ -135,18 +151,24 @@ const 增加旧货币奖励 = (
     role: any,
     key: '上层货币' | '中层货币' | '底层货币',
     amount: number,
-    runtimeProfile?: ModeRuntimeProfile | null
+    runtimeProfile?: ModeRuntimeProfile | null,
+    currencyDisplayMode?: any,
+    aliasLabel?: string
 ) => {
+    const mode = currencyDisplayMode || runtimeProfile?.economy?.currencyDisplayMode;
     const currentBaseAmount = 获取角色金钱BaseAmount(
         role.金钱,
         runtimeProfile,
-        runtimeProfile?.economy?.currencyDisplayMode as any
+        mode
     );
     role.金钱[key] = Math.max(0, 取数字(role.金钱[key])) + amount;
+    if (aliasLabel && Object.hasOwn(role.金钱, aliasLabel)) {
+        role.金钱[aliasLabel] = Math.max(0, 取数字(role.金钱[aliasLabel])) + amount;
+    }
     role.金钱.baseAmount = currentBaseAmount + amount * 获取货币层级倍率(
         key,
         runtimeProfile,
-        runtimeProfile?.economy?.currencyDisplayMode as any
+        mode
     );
     role.金钱 = 规范化角色金钱(role.金钱);
 };
@@ -195,6 +217,12 @@ export const 结算已完成任务奖励 = (
     const role = state.角色 || {};
     const sect = state.玩家门派 || {};
     const runtimeProfile = 获取运行时配置(params);
+    const currencyDisplayMode = 获取货币显示模式(
+        params.roleNormalizeOptions?.题材模式
+            ? ({ 题材模式: params.roleNormalizeOptions.题材模式, modeRuntimeProfile: runtimeProfile } as any)
+            : (runtimeProfile ? ({ modeRuntimeProfile: runtimeProfile } as any) : null),
+        role
+    );
     role.金钱 = 规范化角色金钱(role.金钱);
     role.物品列表 = Array.isArray(role.物品列表) ? role.物品列表 : [];
     role.技艺 = Array.isArray(role.技艺) ? role.技艺 : [];
@@ -234,23 +262,23 @@ export const 结算已完成任务奖励 = (
                 return;
             }
 
-            const legacyMoney = 解析旧货币奖励(part);
-            if (legacyMoney) {
-                const key = legacyMoney.key;
-                const amount = legacyMoney.amount;
-                if (amount > 0) {
-                    增加旧货币奖励(role, key, amount, runtimeProfile);
-                    rewardRecords.push(`${legacyMoney.label} +${amount}`);
-                    changed = true;
-                }
-                return;
-            }
-
             const dynamicMoney = 解析动态货币奖励(part, runtimeProfile);
             if (dynamicMoney) {
                 增加角色BaseAmount(role, dynamicMoney.baseAmount, runtimeProfile);
                 rewardRecords.push(`${dynamicMoney.label} +${dynamicMoney.amount}`);
                 changed = true;
+                return;
+            }
+
+            const legacyMoney = 解析旧货币奖励(part);
+            if (legacyMoney) {
+                const key = legacyMoney.key;
+                const amount = legacyMoney.amount;
+                if (amount > 0) {
+                    增加旧货币奖励(role, key, amount, runtimeProfile, currencyDisplayMode, legacyMoney.label);
+                    rewardRecords.push(`${legacyMoney.label} +${amount}`);
+                    changed = true;
+                }
                 return;
             }
 
@@ -304,9 +332,9 @@ export const 结算已完成任务奖励 = (
         if (!奖励日志已存在(response, taskTitle)) {
             const completionText = `【任务完成】「${taskTitle}」已由${issuer}确认完成。`;
             const rewardText = `【奖励到账】「${taskTitle}」由${issuer}发放：${finalRecords.join('、')}。贡献、货币、技艺和属性点已同步更新；物品奖励仅记录到账，背包物品必须由AI变量命令写入。`;
-            response.logs.push({ sender: '奖励', text: completionText });
-            response.logs.push({ sender: '奖励', text: rewardText });
-            visibleRewardLogs.push(completionText, rewardText);
+            const combinedText = `${completionText}\n${rewardText}`;
+            response.logs.push({ sender: '奖励', text: combinedText });
+            visibleRewardLogs.push(combinedText);
         }
 
         changed = true;

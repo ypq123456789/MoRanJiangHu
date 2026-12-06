@@ -828,7 +828,8 @@ export const 构建酒馆预设消息链 = (params: {
             params.context.contextPieces.格式提示词
         )
         : params.context.contextPieces.otherPrompts;
-    const worldbookOtherPrompts = params.context.contextPieces.文风提示词
+    const keepBuiltinStyle = params.config?.酒馆预设保留内置文风 === true;
+    const worldbookOtherPrompts = (!keepBuiltinStyle && params.context.contextPieces.文风提示词)
         ? 从复合提示词中剥离子块(otherPromptsAfterFormat, params.context.contextPieces.文风提示词)
         : otherPromptsAfterFormat;
     const prefixCacheEnabled = params.config?.启用前缀缓存优化 === true;
@@ -1234,6 +1235,38 @@ export const 构建酒馆预设消息链 = (params: {
                 messages.push({ role: item.role, content: item.content, source: 'preset' as 内部消息来源 });
             });
         }
+    }
+
+    // ─── 酒馆预设末位防线：防止后续预设指令把上帝视角切镜与反派降智全招重新覆盖回来 ───
+    const injectNearLatestInput = (msg: 内部酒馆消息) => {
+        const latestInputIdx = messages.findIndex((m) => m.source === 'latest_input');
+        if (latestInputIdx >= 0) {
+            messages.splice(latestInputIdx, 0, msg);
+            return;
+        }
+        const postHistIdx = messages.findIndex((m) => m.source === 'sysprompt_post_history');
+        if (postHistIdx >= 0) {
+            messages.splice(postHistIdx, 0, msg);
+            return;
+        }
+        messages.push(msg);
+    };
+
+    if (keepBuiltinStyle && params.context.contextPieces.文风提示词?.trim()) {
+        injectNearLatestInput({
+            role: 'system',
+            content: [
+                '【最高优先级文风与防降智覆盖（已开启“保留内置白描短句文风”）】',
+                '若历史正文、世界书或当前酒馆预设的文风要求与本段冲突，本回合一律按以下规则执行：',
+                '1. 严格保持单句一行、分段留白（每条【旁白】约 12~40 字、1 句一换行），对话口语化短句接短句；',
+                '2. 严禁【旁白】内用“与此同时 / 另一边 / 百丈外茶棚……”切去描写主角不在场的密谋或心理剧透；',
+                '3. 对手与知情者严守口风底线，绝不刚被拿住就把全套口令与幕后真主使竹筒倒豆子全招，必有保留、误导或延迟反制；',
+                '4. 前两回合写过的环境灯光雾气与摸手心动作禁止复读。',
+                '',
+                params.context.contextPieces.文风提示词.trim()
+            ].join('\n'),
+            source: 'preset'
+        });
     }
 
     // ─── 前缀缓存优化：把动态状态块后置到最新 user 输入前，保证前方长预设与历史前缀跨回合稳定 ───

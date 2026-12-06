@@ -4,20 +4,19 @@ import { 判断角色对话位置, 角色对话确认键 } from '../utils/roleCh
 const 环境 = { 大地点: '临安城', 中地点: '城南', 小地点: '仁心堂', 具体地点: '后院药房' };
 
 describe('角色对话位置判定', () => {
-    it('同一具体地点仍要求玩家确认真实交谈距离', () => {
+    it('同一具体地点直接允许交互，无需额外手动确认距离', () => {
         const result = 判断角色对话位置({ id: 'a', 姓名: '沈听澜', 是否在场: true, 当前位置: '后院药房' }, 环境);
-        expect(result).toMatchObject({ 可选: true, 需要确认: true, 状态: 'nearby' });
+        expect(result).toMatchObject({ 可选: true, 需要确认: false, 状态: 'nearby' });
     });
 
-    it('只记录到上级地点时标记距离不确定，不擅自判断很近', () => {
+    it('只记录到上级地点但在场时标记位置粗略，仍可直接交互', () => {
         const result = 判断角色对话位置({ id: 'a', 姓名: '沈听澜', 是否在场: true, 当前位置: '临安城' }, 环境);
-        expect(result).toMatchObject({ 可选: true, 需要确认: true, 状态: 'uncertain' });
+        expect(result).toMatchObject({ 可选: true, 需要确认: false, 状态: 'uncertain' });
     });
 
-    it('在场者确实缺少位置时显示记录不足，并要求确认距离', () => {
+    it('在场者缺少位置记录时也可直接交互，不再要求手动勾选确认', () => {
         const result = 判断角色对话位置({ 姓名: '同场人物', 是否在场: true }, 环境);
-        expect(result).toMatchObject({ 状态: 'uncertain', 可选: true, 需要确认: true, 地点摘要: '位置未记录' });
-        expect(result.原因).toContain('记录不足');
+        expect(result).toMatchObject({ 状态: 'uncertain', 可选: true, 需要确认: false, 地点摘要: '位置未记录' });
     });
 
     it('明确位于另一具体地点时禁止直接聊天', () => {
