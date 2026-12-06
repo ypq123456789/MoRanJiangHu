@@ -210,6 +210,25 @@ export const readVariableCommandValue = (state: any, rawKey: string): any => {
     return value;
 };
 
+// “亲密边界档案”的子字段长挂在 `社交[i].亲密边界档案.*` 下。模型偶尔把基准矜持度这类子字段
+// 写成扁平路径 `社交[i].基准矜持度`，注册表会按未登记路径拦截。只要没有任何 NPC 把它当顶层
+// 字段用过，就在这里改写成正确的嵌套路径；有既有用法时尊重现状，不做改写。
+const 亲密边界档案子字段集合 = new Set([
+    '基准矜持度', 'ASD基准值', '欲望基准', '场合敏感度', '公开场合克制', '关系门槛', 'ASD部位阈值', '部位边界', '越界反应'
+]);
+
+export const 归一化亲密边界档案命令键 = (cmd: TavernCommand, stateLike: any): TavernCommand => {
+    if (!cmd || typeof cmd.key !== 'string') return cmd;
+    const key = normalizeStateCommandKey(cmd.key);
+    const match = key.match(/^gameState\.社交\[(\d+)\]\.([^.[\]]+)$/u);
+    if (!match || !亲密边界档案子字段集合.has(match[2])) return cmd;
+    const socialList = Array.isArray(stateLike?.社交) ? stateLike.社交 : [];
+    const field = match[2];
+    const usedTopLevel = socialList.some((item: any) => item && typeof item === 'object' && !Array.isArray(item) && field in item);
+    if (usedTopLevel) return cmd;
+    return { ...cmd, key: `gameState.社交[${match[1]}].亲密边界档案.${field}` };
+};
+
 // 生成/审查共用路径与动作入口。审查进一步执行严格类型检查，避免旧档兼容转换成为写入依据。
 export const validateVariableCommandBasics = (cmd: TavernCommand, state: any, strictTypes = false): { code: VariableCommandRejectionCode; reason: string } | null => {
     if (!['set', 'add', 'sub', 'push', 'delete'].includes(cmd?.action)) return { code: 'invalidAction', reason: '非法 action' };

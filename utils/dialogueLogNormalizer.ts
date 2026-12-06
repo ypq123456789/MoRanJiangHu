@@ -1,7 +1,7 @@
 import { isMultilingualNpcName, hasNpcNamePollution } from './npcName';
 import type { GameLog } from '../types';
 
-import { 是否可信角色发送者, 是否含姓名叙事污染, 规范化正文发送者名 } from './dialogueSpeakerGuard';
+import { 是否可信角色发送者, 是否含姓名叙事污染, 规范化正文发送者名, 是否临场身份称呼, 是否可推断人物主语 } from './dialogueSpeakerGuard';
 import { 提取并清理Judge区块 } from './judgeBlockExtractor';
 import { 拆分正文内嵌入判定日志, 是否判定日志文本 } from './judgmentFormat';
 import { 识别旁白引号归属 } from './narratedDialogue';
@@ -9,6 +9,9 @@ import { 识别旁白引号归属 } from './narratedDialogue';
 type NormalizeOptions = {
     knownSpeakers?: string[];
 };
+
+// 引导句叫不出说话人时，界面用这个占位标签把台词从旁白里单独显示出来。
+export const 无名说话人占位 = '？？？';
 
 const 开头引号正则 = /^[“"「『]/;
 const 结尾引号正则 = /[”"」』]$/;
@@ -42,7 +45,12 @@ const 合并原始片段 = (left?: string, right?: string): string => {
     return Array.from(new Set(parts)).join('\n');
 };
 
-const 清理说话人 = (value: string, confirmedSpeakers?: Set<string>): string => {
+// 协议允许无名角色用身份称呼当说话人（如【店小二】“……”），只在标签后紧跟引号台词时放行。
+const 是身份称呼对白标签 = (name: string, body: string): boolean => (
+    开头引号正则.test((body || '').trim()) && 是否临场身份称呼(name) && !非单一说话人正则.test(规范化正文发送者名(name))
+);
+
+const 清理说话人 = (value: string, confirmedSpeakers?: Set<string>, speechBody?: string): string => {
     if (/[\p{Cc}\p{Cf}<>＝=]/u.test(value)) return '';
     let text = (value || '')
         .replace(/[（(][^）)]{1,16}[）)]/g, '')
@@ -51,6 +59,7 @@ const 清理说话人 = (value: string, confirmedSpeakers?: Set<string>): string
     const special = 规范化正文发送者名(text);
     if (special === '奖励') return special;
     if (special === '你' || special === '我') return special;
+    if (是身份称呼对白标签(text, speechBody || '')) return special;
     if (是否含姓名叙事污染(text)) return '';
 
     // [修复] 如果原始 sender 已在确认名单中，直接通过，避免二次验证误杀
@@ -139,7 +148,7 @@ export const 剥离外层引号 = (text: string): string => {
 };
 
 const 是否无效角色对白 = (sender: string, text: string): boolean => {
-    const normalizedSender = 清理说话人(sender);
+    const normalizedSender = 清理说话人(sender, undefined, text);
     if (!normalizedSender || 非单一说话人正则.test(normalizedSender)) return true;
     const speech = 剥离外层引号(text);
     if (!speech || (拟声词正则.test(speech) && !角色发声拟声词正则.test(speech))) return true;
@@ -218,8 +227,10 @@ const 取首段引号对白与余文 = (text: string): { speech: string; rest: s
 };
 
 const 是否可抽取方括号对白 = (speakerName: string, body: string): { speaker: string; speech: string; rest: string } | null => {
-    const speaker = 清理说话人(speakerName);
-    if (!speaker || 非单一说话人正则.test(speaker) || 泛称说话人正则.test(speaker)) return null;
+    const bodyText = (body || '').trim();
+    const speaker = 清理说话人(speakerName)
+        || (是身份称呼对白标签(speakerName, bodyText) ? 规范化正文发送者名(speakerName) : '');
+    if (!speaker || 非单一说话人正则.test(speaker) || (泛称说话人正则.test(speaker) && !是否临场身份称呼(speaker))) return null;
     const text = (body || '').trim();
     if (!text || 是否Judge残留文本(text)) return null;
 
@@ -502,7 +513,7 @@ const 拆分旁白夹杂无标签对白 = (log: GameLog): GameLog[] => {
                 && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 4)
                 && (hasQuotedSpeech || !可疑方括号无引号旁白标签正则.test(bracketSpeakerName))
                 && !非单一说话人正则.test(bracketSpeakerName)
-                && !泛称说话人正则.test(bracketSpeakerName)
+                && (!泛称说话人正则.test(bracketSpeakerName) || (hasQuotedSpeech && 是否临场身份称呼(bracketSpeakerName)))
                 && !拟声词正则.test(speech)
             ) {
                 result.push(附加原始片段({ sender: bracketSpeakerName, text: speech }, rawSource));
@@ -540,7 +551,7 @@ const 拆分旁白中的裸名引号对白 = (log: GameLog): GameLog[] => {
                 && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 4)
                 && (hasQuotedSpeech || !可疑方括号无引号旁白标签正则.test(bracketSpeakerName))
                 && !非单一说话人正则.test(bracketSpeakerName)
-                && !泛称说话人正则.test(bracketSpeakerName)
+                && (!泛称说话人正则.test(bracketSpeakerName) || (hasQuotedSpeech && 是否临场身份称呼(bracketSpeakerName)))
                 && !拟声词正则.test(speech)
             ) {
                 result.push(附加原始片段({ sender: bracketSpeakerName, text: speech }, rawSource));
@@ -552,11 +563,11 @@ const 拆分旁白中的裸名引号对白 = (log: GameLog): GameLog[] => {
         if (bareMatch) {
             const rawName = (bareMatch[1] || '').trim();
             const rawSpeech = (bareMatch[2] || '').trim();
-            const speaker = 清理说话人(rawName);
+            const speaker = 清理说话人(rawName, undefined, rawSpeech);
             if (
                 speaker
                 && !非单一说话人正则.test(speaker)
-                && !泛称说话人正则.test(speaker)
+                && (!泛称说话人正则.test(speaker) || 是否临场身份称呼(speaker))
                 && !拟声词正则.test(rawSpeech)
             ) {
                 result.push(附加原始片段({ sender: speaker, text: rawSpeech }, rawSource));
@@ -587,6 +598,139 @@ const 拆分旁白行中引号对白 = (log: GameLog, confirmed: Set<string>): G
         if (after.trim()) parts.push(附加原始片段({ sender: '旁白', text: after }, rawSource));
     }
     return recovered ? 合并相邻同发送者(parts) : [log];
+};
+
+// 模型偶尔不给说话人标签，而是写成“【旁白】某人赔笑着传上：”加下一行裸引号台词。
+// 行尾冒号是明确的引导关系；只有引导句带说话证据、且不是题字或转述时，才把引号行接回说话人。
+const 冒号收尾正则 = /[：:]\s*$/u;
+const 说话引导证据正则 = /说|道|问|喊|嚷|叫|吼|骂|答|劝|吩咐|提醒|开口|接话|插话|插嘴|嘟囔|嘀咕|呵斥|喝斥|怒喝|低喝|笑|哭|叹|声|音|腔|语气|口吻|告饶|求饶|讨饶|回话|应声|唱|吟|念叨|数落|训斥|斥责|质问|反问|追问|申辩|辩解|吱声|吭声|作声|搭腔|回嘴|顶嘴/u;
+const 引文来源正则 = /刻着|刻的|写着|写的是|写道|题着|题为|题字|落款|纸条|信纸|书信|信上|告示|榜文|匾额|石碑|碑上|碑文|墓志|诏书|圣旨|文书|卷轴|书页|书上|书中|经文|口诀|心法|符箓|符纸|招牌|楹联|对联|字条|留言|笔记|日记|账本|账册|契约|公文|想起|记得|回忆|浮现|脑海|脑中|记忆里|梦中|传闻|听说|据说|据传|谣言|流言|转述|复述|朗读|念出|念了|背诵|读出|读到|看到|看见|瞥见|注意到/u;
+// “打断了小二的告饶：”里的小二是被打断的人，冒号后的台词属于别人。
+const 打断他人发言正则 = /(?:打断|截断|止住|拦住|截住|掐断|压过|盖过|盖住|淹没|堵回|逼退|斥退|喝退|拦回|驳回)\s*了?\s*$/u;
+const 说话线索词源 = '声音|嗓音|话音|语气|口吻|腔调|笑声|赔笑|冷笑|苦笑|轻笑|低笑|闷笑|奸笑|干笑|嘲笑|讥笑|嗤笑|失笑|哭腔|哭喊|哭声|喊声|呼喊|叫喊|吼声|吼叫|骂声|怒喝|低喝|呵斥|喝斥|告饶|求饶|讨饶|嘟囔|嘀咕|开口|接话|插话|插嘴|吩咐|劝|说道|问道|喊道|答道|喝道|骂道|吼道|叹道|笑道|说了句|回了句|补了句|嚷道|叫道|应道|怒道|低声道|沉声道|冷声道|柔声道|轻声道';
+const 说话线索紧邻正则 = new RegExp(`^(?:那|为|的)?[^，。！？；：\\n]{0,14}?(?:${说话线索词源})`, 'u');
+// 说话人只可能出现在分句开头，或“传来/响起”这类引出声响的动词之后。
+const 分句起始锚点正则 = /(?:^|[，。！？；：\n])\s*(?:紧接着|随即|接着|随后|然后|忽然|突然|这时|此时|只听|只闻|但闻|耳畔|耳边)*/gu;
+const 声源动词锚点正则 = /(?:传来|响起|传出|冒出|迸出|飘来|飘上|飘过|透出|落下|炸开|钻出|挤进|插进|摸出)(?:了|一声|一句|一阵|一个|一串|几声)*/gu;
+const 名字禁用字符正则 = /[的了着地得很太极更最也都又还便就才正]/u;
+const 台词特征正则 = /[。！？…，]|[我你咱他她]|[吧吗呢啊呀嘛呗喂]|住手|站住|救命/u;
+
+const 是否引号台词起句 = (line: string): boolean => {
+    const source = (line || '').trim();
+    if (!开头引号正则.test(source)) return false;
+    const closingIndex = 查找首段闭合引号位置(source);
+    if (closingIndex <= 0) return false;
+    const speech = source.slice(1, closingIndex).trim();
+    if (!speech || 拟声词正则.test(speech)) return false;
+    return speech.length >= 6 || 台词特征正则.test(speech);
+};
+
+const 是否说话引导句 = (leadIn: string): boolean => (
+    Boolean(leadIn) && 冒号收尾正则.test(leadIn) && 说话引导证据正则.test(leadIn) && !引文来源正则.test(leadIn)
+);
+
+// 整行只有一段带句末语气的引号台词：这是没标说话人的对白，不是引用字词或拟声。
+export const 是否整行引号台词 = (line: string): boolean => (
+    是完整引号对白((line || '').trim())
+    && 台词特征正则.test(剥离外层引号(line))
+    && !拟声词正则.test(剥离外层引号(line))
+);
+
+// 题字、书信、回忆和转述后面的引号是引文，不算当场对白。
+export const 是否引文来源引导句 = (line: string): boolean => 引文来源正则.test(line || '');
+
+const 是可署名说话人 = (name: string, confirmed: Set<string>): boolean => (
+    /^[\u4e00-\u9fa5]{2,6}$/u.test(name)
+    && !名字禁用字符正则.test(name)
+    && (confirmed.has(name) || 是否可推断人物主语(name, confirmed) || 是否临场身份称呼(name))
+);
+
+// 从 start 起取名字，要求它后面（同一分句内、最多隔 14 个字）紧跟嗓音或言说线索。
+const 取锚点处说话人 = (source: string, start: number, confirmed: Set<string>, 需领属: boolean): string => {
+    const rest = source.slice(start);
+    const lead = rest.match(/^[\u4e00-\u9fa5]{2,6}/u)?.[0] || '';
+    for (let length = lead.length; length >= 2; length -= 1) {
+        const name = lead.slice(0, length);
+        if (!是可署名说话人(name, confirmed)) continue;
+        const tail = rest.slice(length);
+        if (需领属 && !/^(?:那|为|的)/u.test(tail)) continue;
+        if (!说话线索紧邻正则.test(tail)) continue;
+        return name;
+    }
+    return '';
+};
+
+const 推断引导句说话人 = (leadIn: string, quoteLine: string, confirmed: Set<string>): string => {
+    const source = leadIn.replace(/[：:]\s*$/u, '');
+    // 已出场角色沿用同一行内的归属规则。
+    const direct = 识别旁白引号归属(`${source}${quoteLine.trim()}`, confirmed);
+    if (direct?.speaker) return direct.speaker;
+    // 其余情况在“嗓音/笑语/言说”所在分句里找紧挨着它的人名；多人出现时以最靠近冒号的那位为准。
+    const anchors: Array<{ start: number; 需领属: boolean }> = [];
+    for (const pattern of [分句起始锚点正则, 声源动词锚点正则]) {
+        pattern.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = pattern.exec(source)) !== null) {
+            if (match[0].length === 0) { pattern.lastIndex += 1; continue; }
+            anchors.push({ start: pattern.lastIndex, 需领属: pattern === 声源动词锚点正则 });
+        }
+    }
+    let speaker = '';
+    anchors.sort((a, b) => a.start - b.start);
+    anchors.forEach((anchor) => {
+        if (打断他人发言正则.test(source.slice(0, anchor.start))) return;
+        const name = 取锚点处说话人(source, anchor.start, confirmed, anchor.需领属);
+        if (name) speaker = name;
+    });
+    return speaker;
+};
+
+const 恢复冒号引导的跨行对白 = (
+    logs: GameLog[],
+    confirmed: Set<string>,
+    options: { 允许无名占位: boolean }
+): GameLog[] => {
+    const hasQuoteLine = logs.some((item) => (item?.sender || '旁白') === '旁白'
+        && String(item?.text || '').replace(/\r\n/g, '\n').split('\n').some((line) => 开头引号正则.test(line.trim())));
+    if (!hasQuoteLine) return logs;
+    const result: GameLog[] = [];
+    let leadIn = '';
+    logs.forEach((item) => {
+        const rawSender = (item?.sender || '旁白').trim() || '旁白';
+        const text = typeof item?.text === 'string' ? item.text : String(item?.text ?? '');
+        if (rawSender !== '旁白' || 是否判定日志文本(text)) {
+            result.push(item);
+            leadIn = '';
+            return;
+        }
+        const rawSource = 读取日志原始片段(item);
+        const buffer: string[] = [];
+        let recovered = false;
+        text.replace(/\r\n/g, '\n').split('\n').forEach((rawLine) => {
+            const line = rawLine.trim();
+            const canRecover = Boolean(line) && Boolean(leadIn) && 是否说话引导句(leadIn) && 是否引号台词起句(line);
+            const speaker = canRecover ? 推断引导句说话人(leadIn, line, confirmed) : '';
+            if (canRecover && (speaker || options.允许无名占位)) {
+                const narration = buffer.join('\n').trim();
+                buffer.length = 0;
+                if (narration) result.push(附加原始片段({ sender: '旁白', text: narration }, rawSource));
+                result.push(...拆分角色行(附加原始片段({ sender: speaker || 无名说话人占位, text: line }, rawSource)).map((part) => (
+                    part.sender === '旁白' && part.text.startsWith(无名说话人占位)
+                        ? { ...part, text: part.text.slice(无名说话人占位.length) }
+                        : part
+                )));
+                recovered = true;
+                leadIn = '';
+                return;
+            }
+            buffer.push(rawLine);
+            if (line) leadIn = line;
+        });
+        const rest = buffer.join('\n');
+        if (!recovered) result.push(item);
+        else if (rest.trim()) result.push(附加原始片段({ sender: '旁白', text: rest.trim() }, rawSource));
+    });
+    return result;
 };
 
 const 解码轻量HTML实体 = (value: string): string => (
@@ -653,13 +797,13 @@ export const 规范化可渲染对白日志 = (logs: GameLog[] | undefined): Gam
         const sourceText = typeof item?.text === 'string' ? item.text.trim() : String(item?.text ?? '').trim();
         const rawText = 提取并清理Judge区块(sourceText).cleanText;
         const rawSource = 读取日志原始片段(item);
-        const text = 拆分过长旁白段落(rawSender === '旁白' ? '旁白' : 清理说话人(rawSender, confirmedSpeakers) || '旁白', rawText);
+        const text = 拆分过长旁白段落(rawSender === '旁白' ? '旁白' : 清理说话人(rawSender, confirmedSpeakers, rawText) || '旁白', rawText);
         if (是否Judge残留文本(text)) return [];
         if (是否判定日志文本(rawSender) || 是否判定日志文本(text)) {
             if (是否判定日志文本(rawSender) && !完整判定文本特征正则.test(text)) return [];
             return [附加原始片段({ sender: rawSender, text }, rawSource)];
         }
-        const sender = 清理说话人(rawSender, confirmedSpeakers) || '旁白';
+        const sender = 清理说话人(rawSender, confirmedSpeakers, text) || '旁白';
         if (!text) return [];
         if (sender === '旁白') {
             return 拆分旁白中的显式方括号对白(附加原始片段({ sender, text }, rawSource))
@@ -676,7 +820,7 @@ export const 规范化可渲染对白日志 = (logs: GameLog[] | undefined): Gam
                 : part
         );
     });
-    return 合并相邻同发送者(normalized);
+    return 合并相邻同发送者(恢复冒号引导的跨行对白(normalized, confirmedSpeakers, { 允许无名占位: true }));
 };
 
 export const 规范化对白日志 = (
@@ -698,12 +842,12 @@ export const 规范化对白日志 = (
             const text = 拆分过长旁白段落(rawSender, typeof item?.text === 'string' ? item.text : String(item?.text ?? ''));
             if (是否判定日志文本(rawSender) || 是否判定日志文本(text)) return [附加原始片段({ sender: rawSender, text }, rawSource)];
             if (rawSender === '奖励') return [附加原始片段({ sender: rawSender, text }, rawSource)];
-            const sender = rawSender === '旁白' ? '旁白' : (清理说话人(rawSender, confirmedSpeakers) || '旁白');
+            const sender = rawSender === '旁白' ? '旁白' : (清理说话人(rawSender, confirmedSpeakers, typeof item?.text === 'string' ? item.text : String(item?.text ?? '')) || '旁白');
             const log = 附加原始片段({ sender, text }, rawSource);
             if (sender !== '旁白') return 拆分角色行(log);
             return 拆分旁白中的显式方括号对白(log)
                 .flatMap(item => item.sender === '旁白' ? 拆分旁白夹杂无标签对白(item) : [item])
                 .flatMap(item => item.sender === '旁白' ? 拆分旁白行中引号对白(item, confirmedSpeakers) : [item]);
         });
-    return 合并相邻同发送者(normalized);
+    return 合并相邻同发送者(恢复冒号引导的跨行对白(normalized, confirmedSpeakers, { 允许无名占位: false }));
 };

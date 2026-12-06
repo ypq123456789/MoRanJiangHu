@@ -189,7 +189,27 @@ const 社交NPC可新增字段 = new Set([
     '左腿状态',
     '右腿当前血量',
     '右腿最大血量',
-    '右腿状态'
+    '右腿状态',
+    // NSFW 档案字段：提示词要求变量生成写“亲密边界档案/初夜/失贞/子宫”等长期档案，
+    // 新 NPC 或尚未建档的字段也要允许首次写入，否则命令会被整批拦截。
+    '亲密边界档案',
+    '是否处女',
+    '初夜夺取者',
+    '初夜时间',
+    '初夜描述',
+    '失贞档案',
+    '首次亲密记录',
+    '子宫',
+    '胸部描述',
+    '小穴描述',
+    '屁穴描述',
+    '肉棒描述',
+    '名器档案',
+    '男娘设定',
+    '扶她设定',
+    '性癖',
+    '敏感点',
+    '性转记录'
 ]);
 
 const 角色可新增字段 = new Set([
@@ -318,7 +338,7 @@ export const 校验变量命令是否登记 = (
         return { allowed: true, normalizedKey };
     }
 
-    if ((cmd.action === 'set' || cmd.action === 'add') && (在同数组对象中存在字段(rootValue, tokens) || 是允许新增社交NPC字段(parsed.root, tokens) || 是允许新增角色字段(parsed.root, tokens))) {
+    if ((cmd.action === 'set' || cmd.action === 'add' || cmd.action === 'push') && (在同数组对象中存在字段(rootValue, tokens) || 是允许新增社交NPC字段(parsed.root, tokens) || 是允许新增角色字段(parsed.root, tokens))) {
         return { allowed: true, normalizedKey };
     }
 

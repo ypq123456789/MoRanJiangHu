@@ -255,3 +255,39 @@ describe('variableRegistry', () => {
         expect(Object.keys(result.heroinePlan || {}).sort()).toEqual(['女主互动事件', '女主条目', '女主镜头规划', '阶段推进']);
     });
 });
+
+describe('NSFW 长期档案字段', () => {
+    it('允许新 NPC 首次写入亲密边界档案嵌套字段与初夜/失贞档案', () => {
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].亲密边界档案.基准矜持度',
+            value: 70
+        }, baseState).allowed).toBe(true);
+
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].是否处女',
+            value: false
+        }, baseState).allowed).toBe(true);
+
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].失贞档案.是否失贞',
+            value: true
+        }, baseState).allowed).toBe(true);
+
+        expect(校验变量命令是否登记({
+            action: 'push',
+            key: '社交[0].子宫.内射记录',
+            value: { 时间: '4219:09:17' }
+        }, baseState).allowed).toBe(true);
+    });
+
+    it('仍然拦截与档案无关的自创字段', () => {
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].心情指数',
+            value: 1
+        }, baseState).allowed).toBe(false);
+    });
+});

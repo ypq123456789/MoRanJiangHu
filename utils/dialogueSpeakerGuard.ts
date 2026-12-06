@@ -28,6 +28,19 @@ const 是否像临场角色称谓 = (value: string): boolean => (
     && 角色称谓核心词正则.test(value)
     && 角色称谓限定词正则.test(value)
 );
+// 无名角色可以按身份称呼当说话人（如【店小二】【灰衣壮汉】【领头修士】）。只在标签后紧跟引号台词时放行，
+// 不参与社交名单等处的姓名校验，避免把泛称写进角色档案。
+const 身份称呼后缀正则 = /(?:人|汉|者|士|客|卒|仆|婢|哥|姐|叔|伯|婶|婆|爷|郎|娃|匠|商|僧|尼|官|娘|嫂|妇|丁|卫|师|傅|生|吏|差|夫|兵|丐|奴|小二|伙计|掌柜|老板|店家|大夫|先生|公子|小姐|夫人|姑娘|少侠|道友|前辈|晚辈|兄台|壮士|侠士|大侠|少爷|老爷|太太|大人|将军|公公|管家|管事|执事|长老|供奉|护法|堂主|舵主|寨主|帮主|门主|宗主|峰主|香主|统领|队长|头目|头领|首领|弟子|门人|修士|散修|剑修|刀修|魔修|妖修|刀客|剑客|镖师|捕快|捕头|衙役|侍女|侍卫|护卫|随从|喽啰|打手|大汉|壮汉|汉子|男子|女子|少年|少女|老者|老人|小子|丫头|丫鬟|小厮|车夫|船夫|马夫|更夫|下人|书童|道人|和尚|道士|真人|仙子|魔头|妖女|刺客|杀手|探子|暗哨|哨探|信使|伙夫|厨子|药师|铁匠|账房|牙人|货郎|乞丐|流民|难民|村民|镇民|路人|行人|香客|旅客|住客|镖头|大娘|大叔|婶子|嫂子|兄弟|妹子|师太|施主|贫道|老衲|本座|在下)$/u;
+const 身份称呼叙事痕迹正则 = /[的了吗呢吧啊呀说着看望抬低点摇转身手声音话语]/u;
+// “对方”“那人”一类代词式泛称仍然不是可署名的说话人。
+const 身份称呼代词前缀正则 = /^(?:对方|那人|这人|此人|有人|无人|旁人|来人|众人|大家|全场|所有人|人群|群声|齐声)/u;
+export const 是否临场身份称呼 = (value: string): boolean => {
+    const name = 规范化正文发送者名(value);
+    return /^[\u4e00-\u9fa5]{2,8}$/u.test(name)
+        && 身份称呼后缀正则.test(name)
+        && !身份称呼叙事痕迹正则.test(name.slice(0, -1))
+        && !身份称呼代词前缀正则.test(name);
+};
 const 是否像中文姓名 = (value: string): boolean => (
     /^[\u4e00-\u9fa5]{2,4}$/u.test(value)
     && (value.length < 4 || 常见复姓列表.some(surname => value.startsWith(surname)) || 额外常见姓氏.has(value[0]))
@@ -115,7 +128,7 @@ export const 是否疑似叙事说话人提取候选 = (
 
 export const 是否可信角色发送者 = (
     senderRaw: string,
-    options?: { knownSpeakers?: string[]; allowUnknownName?: boolean; declaredNames?: Set<string> }
+    options?: { knownSpeakers?: string[]; allowUnknownName?: boolean; declaredNames?: Set<string>; allowRoleTitle?: boolean }
 ): boolean => {
     if (/[\p{Cc}\p{Cf}<>＝=]/u.test(senderRaw)) return false;
     const sender = 规范化正文发送者名(senderRaw);
@@ -123,6 +136,7 @@ export const 是否可信角色发送者 = (
 
     // 玩家主角标签（【你】/【我】）应识别为说话人，正文生成阶段即可渲染主角对话框。
     if (sender === '你' || sender === '我') return true;
+    if (options?.allowRoleTitle && 是否临场身份称呼(sender)) return true;
 
     if (/^(?:未命名NPC|未命名|未知|无名|角色|NPC)\d*$/iu.test(sender)) return false;
     if (!isNpcNameFormatValid(sender)) return false;
@@ -148,7 +162,7 @@ export const 是否可信角色发送者 = (
 
 export const 是否可信正文标签发送者 = (
     senderRaw: string,
-    options?: { knownSpeakers?: string[]; allowUnknownName?: boolean; declaredNames?: Set<string> }
+    options?: { knownSpeakers?: string[]; allowUnknownName?: boolean; declaredNames?: Set<string>; allowRoleTitle?: boolean }
 ): boolean => {
     const sender = 规范化正文发送者名(senderRaw);
     return 是否特殊正文发送者(sender) || 是否可信角色发送者(sender, options);

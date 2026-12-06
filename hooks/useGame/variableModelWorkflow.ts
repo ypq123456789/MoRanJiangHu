@@ -1,4 +1,4 @@
-import { validateVariableCommandBasics, 校验变量命令角色安全 } from './variableCommandValidation';
+import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键 } from './variableCommandValidation';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { normalizeNpcNameKey, isMultilingualNpcName } from '../../utils/npcName';
 import * as textAIService from '../../services/ai/text';
@@ -765,6 +765,7 @@ export const 执行变量模型校准工作流 = async (
 
         const rejectedReports: string[] = [];
         const dedupedCommands = (Array.isArray(result.commands) ? result.commands : [])
+            .map((cmd) => 归一化亲密边界档案命令键(cmd, params.baseState))
             .filter((cmd) => {
                 const validation = validateVariableCommandBasics(cmd, params.baseState);
                 if (validation) {

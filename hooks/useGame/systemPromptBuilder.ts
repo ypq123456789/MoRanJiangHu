@@ -1492,7 +1492,8 @@ export const 构建系统提示词 = ({
     });
     const 应用写作设置 = (promptId: string, content: string) => {
         if (promptId !== 'write_req') return content;
-        const lengthRule = `<字数>本次<正文>标签内内容必须达到${normalizedGameConfig.字数要求}字以上。</字数>`;
+        // 字数只规定“写多少件事”，不放宽文风：否则模型会为了凑字把旁白拉成长段、堆回形容词。
+        const lengthRule = `<字数>本次<正文>标签内内容必须达到${normalizedGameConfig.字数要求}字以上。字数靠多写事情凑够：多推进几个动作、观察、对话轮次和人物心里盘算，每一条【旁白】仍然只写一句话（约 12~40 字）。绝不靠拉长句子、堆砌形容词副词、添加比喻或重复描写环境来凑字数。</字数>`;
         if (/<字数>[\s\S]*?<\/字数>/m.test(content)) {
             return content.replace(/<字数>[\s\S]*?<\/字数>/m, lengthRule);
         }

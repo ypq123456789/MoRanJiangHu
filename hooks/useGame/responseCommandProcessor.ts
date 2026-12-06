@@ -4,7 +4,7 @@ import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import type { TavernCommand } from '../../types';
 import { hasExplicitReviewTimeEvidence, reviewNarratorTimeFacts } from './variableReviewTimeEvidence';
 import { 校准角色数值范围 } from './variableCalibration';
-import { validateVariableCommandBasics, 校验变量命令角色安全, variableCommandProtectionCode, type VariableCommandRejectionCode } from './variableCommandValidation';
+import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, variableCommandProtectionCode, type VariableCommandRejectionCode } from './variableCommandValidation';
 import type { NpcTemplateNameContext } from '../../utils/npcTemplateNamePolicy';
 import { normalizeNpcNameKey, isMultilingualNpcName, isNpcNameFormatValid, hasNpcNamePollution, textMentionsNpcName, 是代称式NPC称呼, 生成NPC稳定ID } from '../../utils/npcName';
 import { 是否含姓名叙事污染 } from '../../utils/dialogueSpeakerGuard';
@@ -1970,6 +1970,9 @@ export const 执行响应命令处理 = (
     const dialogueSenderKeys = 提取对白发送者集合(response, charBuffer?.姓名);
     const retargetedItemIds = new Map<string, string>();
     if (Array.isArray(response.tavern_commands)) {
+        // 主剧情偶尔把“亲密边界档案”的子字段写成扁平路径，先改写成注册表接受的嵌套路径再校验。
+        response.tavern_commands = response.tavern_commands
+            .map((cmd) => 归一化亲密边界档案命令键(cmd, { 社交: socialBuffer }));
         const deathRiskCommandIndices = 提取NPC死亡风险命令索引(response.tavern_commands, socialBuffer, response);
         const realmRegressionCommandIndices = 提取NPC境界回退风险命令索引(
             response.tavern_commands,

@@ -1,7 +1,7 @@
 import { GameResponse } from '../../types';
-import { 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
+import { 规范化对白日志, 是否整行引号台词, 是否引文来源引导句 } from '../../utils/dialogueLogNormalizer';
 import { 识别旁白引号归属 } from '../../utils/narratedDialogue';
-import { 是否可推断人物主语, 是否可信正文标签发送者, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
+import { 是否可推断人物主语, 是否可信正文标签发送者, 规范化正文发送者名, 是否临场身份称呼 } from '../../utils/dialogueSpeakerGuard';
 import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
 import { 提取并清理Judge区块 } from '../../utils/judgeBlockExtractor';
 import { parseJsonWithRepair } from '../../utils/jsonRepair';
@@ -1258,7 +1258,9 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
         if (match) {
             const sender = 规范化日志发送者(match[1]);
             const text = (match[2] || '').trim();
-            if (!是否可信正文标签发送者(sender, { declaredNames })) {
+            // 无名角色可以按身份称呼署名（如【店小二】“……”），只在标签后紧跟引号台词时放行。
+            const roleTitleSpeech = /^[“"「『]/u.test(text) && 是否临场身份称呼(sender);
+            if (!roleTitleSpeech && !是否可信正文标签发送者(sender, { declaredNames })) {
                 写入旁白行(rawLine.trimEnd());
                 continue;
             }
@@ -1421,8 +1423,12 @@ const 检测正文对白格式问题 = (body: string, declaredNames?: Set<string
             if (sender === '旁白') {
                 const attribution = 识别旁白引号归属(text, confirmedSpeakers);
                 if (attribution && !attribution.recover) return `疑似角色「${attribution.speaker}」的对白写在【旁白】行内`;
+                // 整行引号台词却没有说话人标签（常见于“【旁白】某人赔笑道：”的下一行），题字与转述引文除外。
+                if (是否整行引号台词(text) && !是否引文来源引导句(lines[index - 1] || '')) {
+                    return `正文第${index + 1}行的引号台词写在【旁白】行内，没有标明说话人；无名角色也要用身份称呼作标签（如【店小二】、【黑衣修士】）`;
+                }
             } else {
-                if (text && 是否可信正文标签发送者(sender, { declaredNames })) confirmedSpeakers.add(sender);
+                if (text && (是否可信正文标签发送者(sender, { declaredNames }) || (/^[“"「『]/u.test(text) && 是否临场身份称呼(sender)))) confirmedSpeakers.add(sender);
                 const trailingNarration = 提取首段正文引号对白余文(text);
                 if (trailingNarration) {
                     return `正文第${index + 1}行的【${sender}】对白闭合后又接了旁白「${trailingNarration.slice(0, 40)}」；必须拆成【${sender}】对白行和【旁白】叙事行`;

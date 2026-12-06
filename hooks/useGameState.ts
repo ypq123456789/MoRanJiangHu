@@ -49,6 +49,7 @@ import {
     创建空剧情规划,
     创建空门派状态
 } from './useGame/storyState';
+import { 同步提示词池内置原文 } from './useGame/promptPoolSync';
 import { 规范化导演圣经, type DirectorWorldBible } from '../models/directorBible';
 import { isNativeCapacitorEnvironment } from '../utils/nativeRuntime';
 import { 订阅云端设置回填 } from '../services/cloudSettingsSync';
@@ -355,7 +356,7 @@ export const useGameState = () => {
                 }
                 const savedPrompts = await dbService.读取设置(设置键.提示词池);
                 if (savedPrompts) {
-                    setPrompts(savedPrompts as 提示词结构[]);
+                    setPrompts(await 同步提示词池内置原文(savedPrompts as 提示词结构[]));
                     setPromptsReady(true);
                 }
                 const savedFestivals = await dbService.读取设置(设置键.节日配置);
@@ -406,7 +407,10 @@ export const useGameState = () => {
                 }
                 if (关注.has(设置键.提示词池)) {
                     const value = await dbService.读取设置(设置键.提示词池);
-                    if (Array.isArray(value)) { setPrompts(value as 提示词结构[]); setPromptsReady(true); }
+                    if (Array.isArray(value)) {
+                        setPrompts(await 同步提示词池内置原文(value as 提示词结构[]));
+                        setPromptsReady(true);
+                    }
                 }
                 if (关注.has(设置键.节日配置)) {
                     const value = await dbService.读取设置(设置键.节日配置);

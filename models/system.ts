@@ -1527,6 +1527,8 @@ export interface 提示词结构 {
     内容: string;
     类型: PromptCategory;
     启用: boolean;
+    // 内置提示词上次同步时的内容指纹；内容仍与它一致说明玩家没改过，新版本可以直接升级。
+    内置指纹?: string;
 }
 
 export interface 节日结构 {
