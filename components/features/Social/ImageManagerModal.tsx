@@ -4202,7 +4202,7 @@ const ImageManagerModal: React.FC<Props> = ({
                                                 <span className="font-mono text-[10px] text-gray-500">{格式化时间(task.创建时间)}</span>
                                                 <div className="flex gap-2">
                                                     {task.状态 === 'failed' && task.构图 !== '部位特写' && onRetryImage && (
-                                                        <button type="button" onClick={() => { void handleRetryImage(从任务标识提取NPCID(task.NPC标识)); }} disabled={busyActionKey === `retry_${task.NPC标识}`} className={次级按钮样式()}>重试</button>
+                                                        <button type="button" onClick={() => { void onRetryImage(从任务标识提取NPCID(task.NPC标识)); }} disabled={busyActionKey === `retry_${task.NPC标识}`} className={次级按钮样式()}>重试</button>
                                                     )}
                                                     {onDeleteQueueTask && (
                                                         <button type="button" onClick={() => { void handleDeleteQueueTask(task.id); }} disabled={busyActionKey === `delete_queue_${task.id}`} className={次级按钮样式(true)}>删除</button>

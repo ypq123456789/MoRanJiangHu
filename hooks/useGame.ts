@@ -103,6 +103,9 @@ import {
 } from './useGame/storyState';
 import type { 开场命令基态 } from './useGame/storyState';
 import { 执行世界演变更新工作流 } from './useGame/worldEvolutionWorkflow';
+// 地图自动更新在「生成失败后点重新生成」的路径会走到下面的 执行地图自动更新 回调，
+// 这里必须显式导入；漏掉时运行时报 ReferenceError「生成地图更新 is not defined」。
+import { 生成地图更新 } from './useGame/mapUpdateWorkflow';
 import { 主角角色锚点标识, 创建图片预设工作流, 提取NPC生图基础数据附带私密描述 } from './useGame/imagePresetWorkflow';
 import { 创建设置持久化工作流 } from './useGame/config/settingsPersistenceWorkflow';
 import { 创建历史回合工作流 } from './useGame/historyTurnWorkflow';
