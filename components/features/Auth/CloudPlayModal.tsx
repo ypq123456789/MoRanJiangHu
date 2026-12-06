@@ -997,19 +997,20 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         </div>
     );
 
+    // 同一局的进度点必须排在**同一条横线**上（卡片 → 箭头 → 卡片）。
+    // 旧实现把子节点放进下方缩进块，连续进度会走成阶梯，看起来像"第二列"。
+    // 只有真正的分支（同一节点后有多个子节点）才在同一父节点右侧并排展开。
     const renderCloudNode = (item: 云端时间树节点, root = false): React.ReactNode => (
-        <div key={item.cloudId} className="inline-flex flex-col items-start">
-            <div className="flex items-center">
-                {!root && (
-                    <div className="flex w-14 shrink-0 items-center sm:w-20" aria-hidden="true">
-                        <div className="h-px flex-1 bg-wuxia-gold/40" />
-                        <div className="h-2 w-2 rotate-45 border-r border-t border-wuxia-gold/75" />
-                    </div>
-                )}
-                {renderCloudCard(item)}
-            </div>
+        <div key={item.cloudId} className="flex flex-row items-stretch">
+            {!root && (
+                <div className="flex w-8 shrink-0 items-center sm:w-12" aria-hidden="true">
+                    <div className="h-px flex-1 bg-wuxia-gold/40" />
+                    <div className="h-2 w-2 shrink-0 rotate-45 border-r border-t border-wuxia-gold/75" />
+                </div>
+            )}
+            <div className="self-start">{renderCloudCard(item)}</div>
             {item.children.length > 0 && (
-                <div className="ml-28 mt-3 flex items-start gap-4 border-t border-wuxia-gold/20 pt-3 sm:ml-32">
+                <div className="flex flex-row items-start">
                     {item.children.map((child) => renderCloudNode(child))}
                 </div>
             )}
