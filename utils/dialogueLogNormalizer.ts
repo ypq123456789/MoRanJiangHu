@@ -3,7 +3,7 @@ import type { GameLog } from '../types';
 
 import { 是否可信角色发送者, 是否含姓名叙事污染, 规范化正文发送者名 } from './dialogueSpeakerGuard';
 import { 提取并清理Judge区块 } from './judgeBlockExtractor';
-import { 是否判定日志文本 } from './judgmentFormat';
+import { 拆分正文内嵌入判定日志, 是否判定日志文本 } from './judgmentFormat';
 import { 识别旁白引号归属 } from './narratedDialogue';
 
 type NormalizeOptions = {
@@ -99,7 +99,8 @@ const 合并相邻同发送者 = (logs: GameLog[]): GameLog[] => {
         const rawText = 读取日志原始片段(item);
         if (!text) return;
         const previous = merged[merged.length - 1];
-        if (previous && previous.sender === sender) {
+        const canMergeSameSender = !是否判定日志文本(sender) && sender !== '奖励';
+        if (canMergeSameSender && previous && previous.sender === sender) {
             previous.text = `${previous.text}\n${text}`.trim();
             const mergedRaw = 合并原始片段(previous.rawText, rawText);
             if (mergedRaw) previous.rawText = mergedRaw;
@@ -645,7 +646,9 @@ export const 规范化可渲染对白日志 = (logs: GameLog[] | undefined): Gam
             confirmedSpeakers.add(s);
         }
     }
-    const normalized = 保护引号换行日志(logs).flatMap((item) => {
+    const normalized = 保护引号换行日志(logs)
+        .flatMap(item => 拆分正文内嵌入判定日志(item))
+        .flatMap((item) => {
         const rawSender = (item?.sender || '旁白').trim() || '旁白';
         const sourceText = typeof item?.text === 'string' ? item.text.trim() : String(item?.text ?? '').trim();
         const rawText = 提取并清理Judge区块(sourceText).cleanText;
@@ -688,6 +691,7 @@ export const 规范化对白日志 = (
         if (s && s !== '旁白' && s !== '奖励') confirmedSpeakers.add(s);
     }
     const normalized = 保护引号换行日志(logs)
+        .flatMap(item => 拆分正文内嵌入判定日志(item))
         .flatMap((item) => {
             const rawSender = (item?.sender || '旁白').trim() || '旁白';
             const rawSource = 读取日志原始片段(item);

@@ -232,7 +232,7 @@ const SettingsModal: React.FC<Props> = ({
             );
         }
         if (activeTab === 'prompt') return <PromptManager prompts={prompts} onUpdate={onUpdatePrompts} requestConfirm={requestConfirm} runtimePromptStates={contextSnapshot?.runtimePromptStates} />;
-        if (activeTab === 'world') return <WorldSettings festivals={festivals || []} onUpdate={onUpdateFestivals} requestConfirm={requestConfirm} />;
+        if (activeTab === 'world') return <WorldSettings festivals={festivals || []} openingConfig={openingConfig} onUpdate={onUpdateFestivals} requestConfirm={requestConfirm} />;
         if (activeTab === 'theme') return <ThemeSettings currentTheme={currentTheme} onThemeChange={onThemeChange} />;
         if (activeTab === 'visual') return <VisualSettings settings={visualConfig} onSave={onSaveVisual} />;
         if (activeTab === 'npc_management') {

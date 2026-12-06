@@ -1,22 +1,40 @@
 
-import React, { useState } from 'react';
-import { 节日结构 } from '../../../types';
+import React, { useMemo, useState } from 'react';
+import { OpeningConfig, 节日结构 } from '../../../types';
+import { 获取题材默认节日列表, 是否系统内置默认节日列表 } from '../../../data/world';
+import { 获取题材风味档案 } from '../../../utils/topicFlavorProfiles';
 import GameButton from '../../ui/GameButton';
 
 interface Props {
     festivals: 节日结构[];
+    openingConfig?: OpeningConfig;
     onUpdate: (festivals: 节日结构[]) => void;
     requestConfirm?: (options: { title?: string; message: string; confirmText?: string; cancelText?: string; danger?: boolean }) => Promise<boolean>;
 }
 
-const WorldSettings: React.FC<Props> = ({ festivals, onUpdate, requestConfirm }) => {
+const WorldSettings: React.FC<Props> = ({ festivals, openingConfig, onUpdate, requestConfirm }) => {
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editForm, setEditForm] = useState<节日结构 | null>(null);
     const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const topicFlavor = useMemo(() => 获取题材风味档案(openingConfig), [openingConfig]);
+    const isUsingPresetDefault = useMemo(() => 是否系统内置默认节日列表(festivals), [festivals]);
 
     const pushNotice = (type: 'success' | 'error', text: string) => {
         setNotice({ type, text });
         window.setTimeout(() => setNotice(null), 2200);
+    };
+
+    const handleResetToTopicDefault = async () => {
+        if (!isUsingPresetDefault && requestConfirm) {
+            const ok = await requestConfirm({
+                title: '恢复题材默认节日',
+                message: `确定恢复为「${topicFlavor.label}」的默认节日设置吗？自定义修改将被覆盖，之后会随新开/读取存档的题材自动切换。`,
+                confirmText: '恢复默认'
+            });
+            if (!ok) return;
+        }
+        onUpdate(获取题材默认节日列表(openingConfig));
+        pushNotice('success', `已恢复「${topicFlavor.label}」默认节日`);
     };
 
     const handleEdit = (festival: 节日结构) => {
@@ -32,8 +50,8 @@ const WorldSettings: React.FC<Props> = ({ festivals, onUpdate, requestConfirm })
             pushNotice('error', '月份必须在 1-12 之间');
             return;
         }
-        if (editForm.日 < 1 || editForm.日 > 30) {
-             pushNotice('error', '日期必须在 1-30 之间');
+        if (editForm.日 < 1 || editForm.日 > 31) {
+             pushNotice('error', '日期必须在 1-31 之间');
              return;
         }
 
@@ -43,7 +61,7 @@ const WorldSettings: React.FC<Props> = ({ festivals, onUpdate, requestConfirm })
         }
         
         // Sort by date
-        newList.sort((a, b) => (a.月 * 30 + a.日) - (b.月 * 30 + b.日));
+        newList.sort((a, b) => (a.月 * 31 + a.日) - (b.月 * 31 + b.日));
         
         onUpdate(newList);
         setEditingId(null);
@@ -99,7 +117,7 @@ const WorldSettings: React.FC<Props> = ({ festivals, onUpdate, requestConfirm })
                         <div className="space-y-1 flex-1">
                             <label className="text-xs text-gray-400">日</label>
                             <input 
-                                type="number" min="1" max="30"
+                                type="number" min="1" max="31"
                                 className="w-full bg-black/30 border border-gray-600/50 p-2 text-wuxia-gold font-mono focus:border-wuxia-gold outline-none"
                                 value={editForm.日}
                                 onChange={e => setEditForm({...editForm, 日: parseInt(e.target.value) || 1})}
@@ -146,9 +164,19 @@ const WorldSettings: React.FC<Props> = ({ festivals, onUpdate, requestConfirm })
                     {notice.text}
                 </div>
             )}
-            <div className="flex justify-between items-center">
-                 <h3 className="text-wuxia-gold font-serif font-bold text-lg">世界节日设定</h3>
-                 <GameButton onClick={handleAddNew} variant="primary" className="text-xs px-3 py-2">新增节日</GameButton>
+            <div className="flex flex-wrap justify-between items-center gap-2">
+                 <div className="flex flex-wrap items-center gap-2">
+                     <h3 className="text-wuxia-gold font-serif font-bold text-lg">世界节日设定</h3>
+                     <span className="text-[11px] px-2 py-0.5 rounded border border-wuxia-gold/30 bg-wuxia-gold/10 text-wuxia-gold">
+                         当前题材：{topicFlavor.label}{isUsingPresetDefault ? '（自动适配）' : '（已自定义）'}
+                     </span>
+                 </div>
+                 <div className="flex items-center gap-2">
+                     {!isUsingPresetDefault && (
+                         <GameButton onClick={handleResetToTopicDefault} variant="secondary" className="text-xs px-3 py-2">恢复题材默认</GameButton>
+                     )}
+                     <GameButton onClick={handleAddNew} variant="primary" className="text-xs px-3 py-2">新增节日</GameButton>
+                 </div>
             </div>
 
             <div className="space-y-2 max-h-[500px] overflow-y-auto custom-scrollbar pr-2">

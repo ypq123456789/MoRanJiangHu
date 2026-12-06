@@ -18,7 +18,7 @@ import { 环境时间转标准串 } from './timeUtils';
 import { 规范化环境信息, 构建完整地点文本 } from './stateTransforms';
 import { 剥离外层引号, 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
 import { 是否可信正文标签发送者, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
-import { 拆分判定日志与后续正文, 提取判定日志前缀, 是否判定日志文本 } from '../../utils/judgmentFormat';
+import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
 import { 构建运行时额外提示词 } from '../../prompts/runtime/nsfw';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
 import { 是否裸标准游戏时间行, 检测裸标准游戏时间行, 是否正文段泄漏行 } from '../../utils/bodyTextSanitizer';
@@ -177,18 +177,6 @@ const 规范化正文发送者 = (senderRaw: string): string => {
     return 规范化正文发送者名(senderRaw);
 };
 
-const 解析判定正文行 = (line: string): { sender: string; text: string; trailingBody?: string } | null => {
-    const text = (line || '').trim();
-    const prefix = 提取判定日志前缀(text);
-    if (!prefix) return null;
-    const split = 拆分判定日志与后续正文(text);
-    return {
-        sender: prefix,
-        text: split?.judgmentText || text,
-        trailingBody: split?.trailingBody
-    };
-};
-
 const 是否应合并硬换行片段 = (previousText: string, nextLine: string): boolean => {
     const previous = (previousText || '').trim();
     const next = (nextLine || '').trim();
@@ -211,9 +199,9 @@ const 合并正文续行 = (previousText: string, nextLine: string): string => {
 };
 
 export const 解析正文日志文本 = (bodyText: string, options?: { declaredNames?: Set<string> }): 正文日志结构 => {
-    const source = (bodyText || '').trim();
+    const source = 规范化正文协议字面换行(bodyText).trim();
     if (!source) return [];
-    const lines = source.replace(/\r\n/g, '\n').split('\n');
+    const lines = source.split('\n');
     const logs: 正文日志结构 = [];
     let current: { sender: string; text: string } | null = null;
     let pendingDialogueSender = '';
@@ -235,13 +223,11 @@ export const 解析正文日志文本 = (bodyText: string, options?: { declaredN
         // 正文段泄漏兜底：酒馆预设/模型偶尔把变量命令、规划、选项、动态世界、命令等混进正文，
         // 这些内容一般粘在正文尾部，遇到即停止收集，避免被当成旁白续行渲染进正文。
         if (是否正文段泄漏行(line)) break;
-        const judgmentLine = 解析判定正文行(line);
-        if (judgmentLine) {
+        if (提取判定日志前缀(line)) {
             pendingDialogueSender = '';
-            current = { sender: judgmentLine.sender, text: judgmentLine.text };
-            logs.push(current);
-            if (judgmentLine.trailingBody) {
-                current = { sender: '旁白', text: judgmentLine.trailingBody };
+            const segments = 拆分判定链与后续旁白(line);
+            for (const segment of segments) {
+                current = { sender: segment.sender, text: segment.text };
                 logs.push(current);
             }
             continue;

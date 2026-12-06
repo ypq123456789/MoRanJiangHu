@@ -241,49 +241,49 @@ export const parseJudgmentText = (text: string): ParsedJudgment => {
             matched = true;
             continue;
         }
-        const winnerMatch = part.match(/^胜方[:：]\s*(.+)$/);
+        const winnerMatch = part.match(/^胜方(?:\s*[:：]\s*|\s+)(.+)$/);
         if (winnerMatch) {
             parsed.winner = winnerMatch[1].trim();
             matched = true;
             continue;
         }
-        const loserMatch = part.match(/^败方[:：]\s*(.+)$/);
+        const loserMatch = part.match(/^败方(?:\s*[:：]\s*|\s+)(.+)$/);
         if (loserMatch) {
             parsed.loser = loserMatch[1].trim();
             matched = true;
             continue;
         }
-        const deltaMatch = part.match(/^差值\s*([+\-]?\d+(?:\.\d+)?)$/);
+        const deltaMatch = part.match(/^差值(?:\s*[:：]\s*|\s+)([+\-]?\d+(?:\.\d+)?)$/);
         if (deltaMatch) {
             parsed.delta = Number(deltaMatch[1]);
             matched = true;
             continue;
         }
-        const damageMatch = part.match(/^伤害值\s*([+\-]?\d+(?:\.\d+)?)$/);
+        const damageMatch = part.match(/^伤害值(?:\s*[:：]\s*|\s+)([+\-]?\d+(?:\.\d+)?)$/);
         if (damageMatch) {
             parsed.damage = Number(damageMatch[1]);
             matched = true;
             continue;
         }
-        const costMatch = part.match(/^消耗[:：]\s*(.+)$/);
+        const costMatch = part.match(/^消耗(?:\s*[:：]\s*|\s+)(.+)$/);
         if (costMatch) {
             parsed.cost = costMatch[1].trim();
             matched = true;
             continue;
         }
-        const remainingMatch = part.match(/^剩余[:：]\s*(.+)$/);
+        const remainingMatch = part.match(/^剩余(?:\s*[:：]\s*|\s+)(.+)$/);
         if (remainingMatch) {
             parsed.remaining = remainingMatch[1].trim();
             matched = true;
             continue;
         }
-        const consequenceMatch = part.match(/^后果[:：]\s*(.+)$/);
+        const consequenceMatch = part.match(/^后果(?:\s*[:：]\s*|\s+)(.+)$/);
         if (consequenceMatch) {
             parsed.consequence = consequenceMatch[1].trim();
             matched = true;
             continue;
         }
-        const discoveryMatch = part.match(/^发现度[:：]\s*(.+)$/);
+        const discoveryMatch = part.match(/^发现度(?:\s*[:：]\s*|\s+)(.+)$/);
         if (discoveryMatch) {
             parsed.discovery = discoveryMatch[1].trim();
             matched = true;
