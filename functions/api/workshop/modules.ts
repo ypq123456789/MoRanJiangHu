@@ -253,17 +253,29 @@ const readIndex = async (env: any): Promise<{ entries: WorkshopModuleEntry[]; wa
             return null;
         });
         if (!listed || !Array.isArray(listed.objects)) break;
-        const keys = listed.objects.map((object: any) => object?.key).filter((key: unknown): key is string => typeof key === 'string');
-        for (let offset = 0; offset < keys.length; offset += 50) {
-            const pageKeys = keys.slice(offset, offset + 50);
-            const objects = await Promise.all(pageKeys.map((key) => bucket.get(key)));
+        const items = listed.objects.filter((object: any) => typeof object?.key === 'string');
+        for (let offset = 0; offset < items.length; offset += 50) {
+            const pageItems = items.slice(offset, offset + 50);
+            const objects = await Promise.all(pageItems.map(async (item: any) => {
+                // D1 dbStore.list() 已附带 json()/text()，未分片时直接解析即可，避免再查一遍 D1。
+                if (typeof item?.json === 'function') {
+                    const inlineParsed = await item.json().catch(() => null) as { id?: string; _chunked?: boolean } | null;
+                    if (inlineParsed && !inlineParsed._chunked) {
+                        return { preParsed: inlineParsed };
+                    }
+                }
+                return { fetched: await bucket.get(item.key) };
+            }));
             for (let i = 0; i < objects.length; i++) {
-                const object = objects[i];
-                const delta = object ? await object.json().catch(() => null) as { id?: string; deleted?: boolean; entry?: WorkshopModuleEntry } | null : null;
+                const resolved = objects[i];
+                const object = resolved.fetched;
+                const delta = resolved.preParsed
+                    ? resolved.preParsed as { id?: string; deleted?: boolean; entry?: WorkshopModuleEntry }
+                    : (object ? await object.json().catch(() => null) as { id?: string; deleted?: boolean; entry?: WorkshopModuleEntry } | null : null);
                 if (!delta?.id) {
-                    if (object) {
+                    if (resolved.preParsed || object) {
                         corruptDeltas += 1;
-                        console.error('[workshop] index delta row is corrupt and was skipped:', pageKeys[i]);
+                        console.error('[workshop] index delta row is corrupt and was skipped:', pageItems[i].key);
                     }
                     continue;
                 }

@@ -179,4 +179,20 @@ describe('dbStore D1 分块存储原子性', () => {
         for (let i = 0; i < 3; i++) expect(table?.has(`k::chunk-${i}`)).toBe(false);
         expect(await bucket.get('k')).toBeNull();
     });
+
+    it('包含中文与代理对字符的超大文本分块切分不破坏字符且字节长度准确', async () => {
+        const d1 = createFakeD1();
+        const bucket = getDbBucket(d1, 't');
+        // 每个 '测𠀀' 占用 7 字节 UTF-8（3 + 4）与 3 个 UTF-16 码元，重复 130,000 次 ≈ 910KB
+        const nonAsciiValue = '测𠀀'.repeat(130_000);
+        await bucket.put('unicode', nonAsciiValue);
+        const obj = await bucket.get('unicode');
+        expect(obj).not.toBeNull();
+        expect(await obj?.text()).toBe(nonAsciiValue);
+        expect(obj?.size).toBe(new TextEncoder().encode(nonAsciiValue).length);
+        const chunk0 = d1.__tables.get('t')?.get('unicode::chunk-0')?.value || '';
+        const chunk1 = d1.__tables.get('t')?.get('unicode::chunk-1')?.value || '';
+        expect(new TextEncoder().encode(chunk0).length).toBeLessThanOrEqual(600 * 1024);
+        expect(new TextEncoder().encode(chunk1).length).toBeLessThanOrEqual(600 * 1024);
+    });
 });

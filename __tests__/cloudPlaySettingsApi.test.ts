@@ -144,4 +144,60 @@ describe('云端游玩设置同步 API', () => {
         }), env } as any);
         expect(await res.json()).toEqual({ ok: true, exists: false });
     });
+
+    it('大体积设置走免二次序列化热路径且含转义字符与旧顺序时也能准确回退还原', async () => {
+        const bucket = await 创建用户桶('bacon', 'pwd123456');
+        const env = 构建环境(bucket);
+        const bigBase64 = 'QWxhZGRpbjpvcGVuIHNlc2FtZQ=='.repeat(40_000); // ~1.12MB
+
+        const upRes = await onRequestPost({ request: 构建请求('settings-upload', {
+            username: 'bacon',
+            password: 'pwd123456',
+            payload: bigBase64
+        }), env } as any);
+        expect(upRes.status).toBe(200);
+
+        const downRes = await onRequestPost({ request: 构建请求('settings-download', {
+            username: 'bacon',
+            password: 'pwd123456'
+        }), env } as any);
+        expect(downRes.status).toBe(200);
+        const downJson = await downRes.json();
+        expect(downJson.ok).toBe(true);
+        expect(downJson.exists).toBe(true);
+        expect(downJson.payload).toBe(bigBase64);
+
+        // 含转义引号/反斜杠时也能自动回退安全处理
+        const escapedPayload = 'line1\\n"quoted"\n\t\\\\end';
+        const upEscRes = await onRequestPost({ request: 构建请求('settings-upload', {
+            username: 'bacon',
+            password: 'pwd123456',
+            payload: escapedPayload
+        }), env } as any);
+        expect(upEscRes.status).toBe(200);
+        const downEscRes = await onRequestPost({ request: 构建请求('settings-download', {
+            username: 'bacon',
+            password: 'pwd123456'
+        }), env } as any);
+        expect((await downEscRes.json()).payload).toBe(escapedPayload);
+
+        // 旧字段顺序（payload 在前）也能通过兜底路径读取
+        const settingsKey = `${前缀}/users/${await sha256Hex('bacon')}/settings.json`;
+        bucket.values.set(settingsKey, JSON.stringify({
+            payload: 'legacy-order',
+            format: 'moranjianghu-cloud-play-settings',
+            version: 1,
+            updatedAt: '2026-06-01T00:00:00.000Z'
+        }));
+        const downLegacyRes = await onRequestPost({ request: 构建请求('settings-download', {
+            username: 'bacon',
+            password: 'pwd123456'
+        }), env } as any);
+        expect(await downLegacyRes.json()).toEqual({
+            ok: true,
+            exists: true,
+            payload: 'legacy-order',
+            updatedAt: '2026-06-01T00:00:00.000Z'
+        });
+    });
 });

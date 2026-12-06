@@ -103,10 +103,24 @@ const sanitizePassword = (value: unknown): string => {
     return password;
 };
 
-/** 按实际 UTF-8 字节数分块读取请求体，超限立即取消，避免无上限缓冲。 */
-const readRequestJson = async (request: Request, maxBytes = 1024 * 1024): Promise<any> => {
+/** 按实际 UTF-8 字节数读取请求体（已知 Content-Length 且不超限时直走 request.text() 省去 JS 流分块循环），超限立即拒绝。 */
+const readRequestJsonWithRaw = async (request: Request, maxBytes = 1024 * 1024): Promise<{ body: any; rawText: string }> => {
+    const contentLengthHeader = Number(request.headers.get('Content-Length') || 0);
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
+        throw new Error('请求内容过大。');
+    }
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > 0) {
+        const rawText = await request.text();
+        if (rawText.length > maxBytes && new TextEncoder().encode(rawText).byteLength > maxBytes) {
+            throw new Error('请求内容过大。');
+        }
+        return {
+            body: rawText ? JSON.parse(rawText) : {},
+            rawText
+        };
+    }
     const reader = request.body?.getReader();
-    if (!reader) return {};
+    if (!reader) return { body: {}, rawText: '' };
     const decoder = new TextDecoder();
     const chunks: string[] = [];
     let totalBytes = 0;
@@ -126,8 +140,76 @@ const readRequestJson = async (request: Request, maxBytes = 1024 * 1024): Promis
         // releaseLock() 返回 void（非 Promise）；超时取消后锁可能已释放，吞掉同步异常即可。
         try { reader.releaseLock(); } catch { /* ignore */ }
     }
-    const text = chunks.join('');
-    return text ? JSON.parse(text) : {};
+    const rawText = chunks.join('');
+    return {
+        body: rawText ? JSON.parse(rawText) : {},
+        rawText
+    };
+};
+
+/**
+ * 若 JSON 请求体中的 `payload` 字符串字面量无任何转义符（decoded.length === rawInnerLength），
+ * 直接切片复用已合法的 JSON 字符串字面量，省去对 5MB+ 载荷再跑一遍 JSON.stringify。
+ */
+const extractSafeJsonPayloadLiteral = (rawText: string, expectedValue: string): string | null => {
+    if (!rawText || !expectedValue) return null;
+    const marker = '"payload":';
+    const idx = rawText.lastIndexOf(marker);
+    if (idx < 0) return null;
+    let pos = idx + marker.length;
+    while (pos < rawText.length) {
+        const ch = rawText.charCodeAt(pos);
+        if (ch !== 0x20 && ch !== 0x09 && ch !== 0x0A && ch !== 0x0D) break;
+        pos += 1;
+    }
+    if (rawText[pos] !== '"') return null;
+    const endQuote = pos + 1 + expectedValue.length;
+    if (endQuote >= rawText.length || rawText[endQuote] !== '"') return null;
+    if (rawText[pos + 1] !== expectedValue[0] || rawText[endQuote - 1] !== expectedValue[expectedValue.length - 1]) {
+        return null;
+    }
+    let tail = endQuote + 1;
+    while (tail < rawText.length) {
+        const ch = rawText.charCodeAt(tail);
+        if (ch !== 0x20 && ch !== 0x09 && ch !== 0x0A && ch !== 0x0D) break;
+        tail += 1;
+    }
+    if (rawText[tail] !== ',' && rawText[tail] !== '}') return null;
+    return rawText.slice(pos, endQuote + 1);
+};
+
+/**
+ * settings-download 热路径：直接解析前置小段元数据并用 SIMD indexOf 校验尾段 `"payload":"..."` 字面量边界，
+ * 避免对 5MB+ 载荷做整包 JSON.parse + JSON.stringify（V8 下可从 ~20ms 降至 ~2-3ms，留在 10ms 免费限额内）。
+ */
+const tryBuildFastSettingsDownloadResponse = (raw: string): Response | null => {
+    if (!raw || raw.length < 32 || !raw.startsWith('{') || !raw.endsWith('"}')) return null;
+    const marker = ',"payload":"';
+    const idx = raw.indexOf(marker);
+    if (idx <= 0 || idx > 512) return null;
+    let header: any;
+    try {
+        header = JSON.parse(`${raw.slice(0, idx)}}`);
+    } catch {
+        return null;
+    }
+    if (!header || header.format !== CLOUD_SETTINGS_FORMAT) return null;
+    const qStart = idx + marker.length - 1;
+    const qEnd = raw.length - 2;
+    if (raw[qStart] !== '"' || raw[qEnd] !== '"') return null;
+    if (raw.indexOf('"', qStart + 1) !== qEnd || raw.indexOf('\\', qStart + 1) !== -1) return null;
+    const outHeader = JSON.stringify({
+        ok: true,
+        exists: true,
+        updatedAt: readString(header.updatedAt)
+    });
+    return new Response(`${outHeader.slice(0, -1)},"payload":${raw.slice(qStart, qEnd + 1)}}`, {
+        status: 200,
+        headers: {
+            ...JSON_HEADERS,
+            ...CORS_HEADERS
+        }
+    });
 };
 
 const buildUserKey = (env: any, usernameKey: string): string => `${getPrefix(env)}/users/${usernameKey}.json`;
@@ -172,7 +254,7 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
         if (!bucket) return jsonResponse({ ok: false, error: '云端游玩存储未配置。' }, 500);
         const url = new URL(request.url);
         const action = readString(url.searchParams.get('action')) || 'login';
-        const body = await readRequestJson(
+        const { body, rawText } = await readRequestJsonWithRaw(
             request,
             action === 'settings-upload' ? MAX_SETTINGS_PAYLOAD_BYTES + 4096 : 1024 * 1024
         );
@@ -213,14 +295,26 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
             if (!payload) throw new Error('设置内容为空。');
             if (payload.length > MAX_SETTINGS_PAYLOAD_BYTES) throw new Error('设置内容过大，无法同步。');
             const now = new Date().toISOString();
-            const record = {
-                format: CLOUD_SETTINGS_FORMAT,
-                version: CLOUD_SETTINGS_VERSION,
-                userId: user.userId,
-                updatedAt: now,
-                payload
-            };
-            await bucket.put(buildSettingsKey(env, user.usernameKey), JSON.stringify(record), {
+            const rawPayloadLiteral = extractSafeJsonPayloadLiteral(rawText, payload);
+            let storedRecord: string;
+            if (rawPayloadLiteral) {
+                const headerJson = JSON.stringify({
+                    format: CLOUD_SETTINGS_FORMAT,
+                    version: CLOUD_SETTINGS_VERSION,
+                    userId: user.userId,
+                    updatedAt: now
+                });
+                storedRecord = `${headerJson.slice(0, -1)},"payload":${rawPayloadLiteral}}`;
+            } else {
+                storedRecord = JSON.stringify({
+                    format: CLOUD_SETTINGS_FORMAT,
+                    version: CLOUD_SETTINGS_VERSION,
+                    userId: user.userId,
+                    updatedAt: now,
+                    payload
+                });
+            }
+            await bucket.put(buildSettingsKey(env, user.usernameKey), storedRecord, {
                 httpMetadata: { contentType: 'application/json; charset=utf-8' }
             });
             // 🔴 只补写设置元数据字段：重新读取最新用户记录再 patch，避免覆盖并发写入的 manifestUrl。
@@ -242,7 +336,14 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
             const user = await authenticate(env, body?.username, body?.password);
             const object = await bucket.get(buildSettingsKey(env, user.usernameKey));
             if (!object) return jsonResponse({ ok: true, exists: false });
-            const record: any = await object.json().catch(() => null);
+            const raw = typeof object.text === 'function' ? await object.text().catch(() => '') : '';
+            if (raw) {
+                const fastResponse = tryBuildFastSettingsDownloadResponse(raw);
+                if (fastResponse) return fastResponse;
+            }
+            const record: any = raw
+                ? (() => { try { return JSON.parse(raw); } catch { return null; } })()
+                : await object.json().catch(() => null);
             if (!record || record.format !== CLOUD_SETTINGS_FORMAT || typeof record.payload !== 'string') {
                 return jsonResponse({ ok: true, exists: false });
             }

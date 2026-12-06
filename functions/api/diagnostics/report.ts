@@ -261,25 +261,26 @@ const cleanupExpiredReports = async (env: any): Promise<void> => {
     if (!bucket) return;
     const now = Date.now();
     const prefix = `${getPrefix(env)}/index/`;
-    let cursor: string | undefined;
-    let checked = 0;
-
-    do {
-        const page = await bucket.list({ prefix, cursor, limit: 50 });
-        cursor = page.truncated ? page.cursor : undefined;
-        for (const object of page.objects) {
-            if (checked >= 200) return;
-            checked += 1;
-            const indexObject = await bucket.get(object.key);
-            const index = indexObject ? await indexObject.json<{ key?: string; expiresAt?: string }>().catch(() => null) : null;
-            const expiresAt = Date.parse(index?.expiresAt || '');
-            if (expiresAt && expiresAt < now) {
-                const reportKey = readString(index?.key);
-                if (reportKey) await bucket.delete(reportKey).catch(() => undefined);
-                await bucket.delete(object.key).catch(() => undefined);
-            }
+    // 每次最多清理少量过期索引，避免大报告上传后的 waitUntil 扫表超出 Worker 10ms CPU 预算。
+    const page = await bucket.list({ prefix, limit: 20 });
+    const expiredObjects: Array<{ indexKey: string; reportKey: string }> = [];
+    for (const object of page.objects) {
+        const indexObj = typeof object?.json === 'function' ? object : await bucket.get(object.key);
+        const index = indexObj ? await indexObj.json<{ key?: string; expiresAt?: string }>().catch(() => null) : null;
+        const expiresAt = Date.parse(index?.expiresAt || '');
+        if (expiresAt && expiresAt < now) {
+            expiredObjects.push({
+                indexKey: object.key,
+                reportKey: readString(index?.key)
+            });
         }
-    } while (cursor);
+    }
+    if (expiredObjects.length === 0) return;
+    await Promise.all(expiredObjects.flatMap(({ indexKey, reportKey }) => {
+        const tasks: Promise<unknown>[] = [bucket.delete(indexKey).catch(() => undefined)];
+        if (reportKey) tasks.push(bucket.delete(reportKey).catch(() => undefined));
+        return tasks;
+    }));
 };
 
 const readBearerToken = (request: Request): string => {
@@ -403,7 +404,8 @@ export async function onRequestPost({ request, env, waitUntil }: any): Promise<R
         const key = buildObjectKey(env, report.id, report.createdAt);
         const indexKey = buildIndexKey(env, report.id);
 
-        await bucket.put(key, JSON.stringify(report, null, 2), {
+        const reportJson = JSON.stringify(report);
+        await bucket.put(key, reportJson, {
             httpMetadata: {
                 contentType: 'application/json'
             },
@@ -423,10 +425,12 @@ export async function onRequestPost({ request, env, waitUntil }: any): Promise<R
             }
         });
 
-        if (typeof waitUntil === 'function') {
-            waitUntil(cleanupExpiredReports(env));
-        } else {
-            cleanupExpiredReports(env).catch(() => undefined);
+        if (reportJson.length <= 400 * 1024) {
+            if (typeof waitUntil === 'function') {
+                waitUntil(cleanupExpiredReports(env));
+            } else {
+                cleanupExpiredReports(env).catch(() => undefined);
+            }
         }
 
         return buildJsonResponse({
