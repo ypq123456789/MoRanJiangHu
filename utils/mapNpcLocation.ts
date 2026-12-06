@@ -227,7 +227,6 @@ export const 校验人物房间层级 = (
 /**
  * 主角落点必须细到房间：停在「场所（区地点）」且该场所还没有任何房间时，
  * 舆图只能把主角画在建筑框上，等于「主角不在房间层级」。
- * 这是地图阶段能自己修好的缺陷（补登记房间即可），所以要触发重新生成。
  */
 export const 检查主角落点房间 = (tree: { 当前节点: 地点树节点 | null }): string => {
     const current = tree?.当前节点;
@@ -236,6 +235,247 @@ export const 检查主角落点房间 = (tree: { 当前节点: 地点树节点 |
     if (current.层级 !== '区地点') return '';
     if ((current.子节点 || []).some(child => child.层级 === '子地点')) return '';
     return `主角所在场所「${current.名称}」还没有房间节点，主角只能停在场所层。请为该场所登记房间（子地点），让主角落到具体房间。`;
+};
+
+export type 子地点线索来源 = 'social' | 'env' | 'body' | 'derived';
+
+const 非房间占位词正则 = /^(?:未知|不明|未指定|待定|无|这里|此处|原地|附近|周围|四周|门口|门外|门前|门内|里面|内部|外面|外部|之中|中间|默认|占位|系统)(?:地点|位置|房间)?$/u;
+const 房间名方向前缀 = '(?:东|西|南|北|中|前|后|左|右|上|下|内|外|偏|旧|小|大|破|废弃|天字[甲乙丙丁一二三四五]?号?|地字[甲乙丙丁一二三四五]?号?|[一二三四五六七八九十甲乙丙丁0-9]{1,2}号)';
+const 房间核心词根 = '(?:杂物室|值班室|值守室|休息室|储藏室|地下室|暗室|密室|石室|静室|卧室|卧房|客房|厢房|偏房|耳房|柴房|书房|药房|丹房|厨房|牢房|正堂|大堂|前厅|后堂|内堂|偏厅|客厅|议事厅|大厅|后院|前院|中庭|庭院|天井|闸室|水闸|闸口|棚屋|草棚|木屋|破屋|仓库|货仓|库房|茶室|配殿|禅房|暖阁|阁楼|船舱|甲板|车厢|帐篷|营帐)';
+const 正文房间锚定前置正则 = new RegExp(`(?:在|于|身处|位于|醒在|躺在|缩在|躲在|藏在|蹲在|站在|坐在|走进|推开|来到)[^，。！？；\\n]{0,4}?(${房间名方向前缀}?${房间核心词根})`, 'u');
+const 正文房间锚定后置正则 = new RegExp(`(${房间名方向前缀}?${房间核心词根})(?=(?:的[窗门墙地角梁榻床桌梯瓦槛]|内|里|中|深处|门口|一角|角落))`, 'u');
+const 正文房间直接正则 = new RegExp(`(${房间名方向前缀}?${房间核心词根})`, 'u');
+
+const 是合法子地点候选 = (candidate: string, forbiddenKeys: Set<string>): boolean => {
+    const clean = 取文本(candidate);
+    if (!clean || clean.length < 2 || clean.length > 16) return false;
+    if (非房间占位词正则.test(clean)) return false;
+    if (/(?:默认|占位|未命名)/u.test(clean)) return false;
+    return !forbiddenKeys.has(归一化NPC地图文本(clean));
+};
+
+const 派生场所默认子地点名 = (venueName: string): string => {
+    const name = 取文本(venueName);
+    if (/(?:渠|沟)$/u.test(name)) return '渠内深处';
+    if (/(?:河|溪|涧|潭|池|沼|泽)$/u.test(name)) return '水畔近处';
+    if (/(?:港|渡|渡口|码头|坞|滩|岸|桥)$/u.test(name)) return '临水近处';
+    if (/(?:洞|窟|坑|矿|隧|隧道|甬道|暗道|通道|下水道)$/u.test(name)) return '深处一隅';
+    if (/(?:街|巷|路|道|市|坊|场|广场|台|亭|坡|岭|峰|谷|林|原|野|荒|废墟)$/u.test(name)) return '近处一隅';
+    if (/(?:客栈|旅店|旅社|酒楼|茶楼|酒馆|茶馆|驿站|驿)$/u.test(name)) return '大堂';
+    if (/(?:院|宅|府|邸|庄|居|舍|屋|棚|庙|寺|观|庵|殿|阁|楼|堂|馆|铺|店|房|室|营|寨|堡|基地|医院|学校|大厦|中心|署|衙)$/u.test(name)) return '内室';
+    return '内部一隅';
+};
+
+/**
+ * 零成本提取当前场所（区地点）的子地点候选名：
+ * 优先级：同分支在场 NPC 明确位置 > 环境具体地点括号/尾段 > 本回合正文房间线索 > 场所语义派生名。
+ */
+export const 提取场所子地点候选 = (params: {
+    venueName: string;
+    layers?: any[];
+    env?: Partial<环境信息结构> | null;
+    social?: any[];
+    bodyText?: string;
+}): { roomName: string; source: 子地点线索来源 } => {
+    const venueName = 取文本(params.venueName);
+    const venueKey = 归一化NPC地图文本(venueName);
+    const forbiddenKeys = new Set<string>();
+    if (venueKey) forbiddenKeys.add(venueKey);
+    [params.env?.大地点, params.env?.中地点, params.env?.小地点].forEach((part) => {
+        const k = 归一化NPC地图文本(part);
+        if (k) forbiddenKeys.add(k);
+    });
+    (Array.isArray(params.layers) ? params.layers : []).forEach((node) => {
+        if (node?.层级 !== '子地点') {
+            const k = 归一化NPC地图文本(node?.名称);
+            if (k) forbiddenKeys.add(k);
+        }
+    });
+    const socialList = Array.isArray(params.social) ? params.social : [];
+    socialList.forEach((npc) => {
+        const npcNameKey = 归一化NPC地图文本(npc?.姓名 || npc?.名称);
+        if (npcNameKey) forbiddenKeys.add(npcNameKey);
+    });
+
+    // 1. 同分支在场人物明确记录了场所下级子地点
+    for (const npc of socialList) {
+        if (npc?.是否在场 !== true) continue;
+        for (const record of 提取NPC位置记录(npc)) {
+            const segments = record.split(/[>＞／/\\·•\-—|｜]+/u).map(取文本).filter(Boolean);
+            const venueIndex = segments.findIndex((seg) => 归一化NPC地图文本(seg) === venueKey);
+            if (venueIndex >= 0 && venueIndex + 1 < segments.length) {
+                const candidate = segments[venueIndex + 1];
+                if (是合法子地点候选(candidate, forbiddenKeys)) {
+                    return { roomName: candidate, source: 'social' };
+                }
+            }
+        }
+    }
+
+    // 2. 环境具体地点里的括号/附注子地点
+    const rawSpecific = 取文本(params.env?.具体地点);
+    if (rawSpecific) {
+        const parenMatch = rawSpecific.match(/^(.+?)[（(]([^()（）]{2,14})[）)]$/u);
+        if (parenMatch && 地图文本相互命中(parenMatch[1], venueName) && 是合法子地点候选(parenMatch[2], forbiddenKeys)) {
+            return { roomName: 取文本(parenMatch[2]), source: 'env' };
+        }
+    }
+
+    // 3. 本回合正文里的明确空间锚定线索
+    const bodyText = 取文本(params.bodyText);
+    if (bodyText) {
+        const anchoredMatches = [
+            bodyText.match(正文房间锚定后置正则)?.[1],
+            bodyText.match(正文房间锚定前置正则)?.[1],
+            bodyText.slice(0, 500).match(正文房间直接正则)?.[1]
+        ].map(取文本).filter(Boolean);
+        for (const candidate of anchoredMatches) {
+            if (是合法子地点候选(candidate, forbiddenKeys)) {
+                return { roomName: candidate, source: 'body' };
+            }
+        }
+    }
+
+    // 4. 确定性场景语义派生兜底（0成本，确保始终落到具体子地点）
+    const derived = 派生场所默认子地点名(venueName);
+    const roomName = 是合法子地点候选(derived, forbiddenKeys) ? derived : '内部一隅';
+    return { roomName, source: 'derived' };
+};
+
+export interface 缺失子地点补录方案 {
+    venue: 地点树节点;
+    roomNode: {
+        ID: string;
+        名称: string;
+        层级: '子地点';
+        父级ID: string;
+        描述: string;
+        控制势力: string;
+        势力影响: string;
+        势力标签: string[];
+        房间格序: number;
+        归属: { 大地点: string; 中地点: string; 小地点: string };
+    };
+    nextSpecificLocation: string;
+    source: 子地点线索来源;
+}
+
+const 分配新地图节点ID = (layers: any[]): string => {
+    const usedIds = new Set(
+        (Array.isArray(layers) ? layers : [])
+            .map((node) => 取文本(node?.ID || node?.id))
+            .filter(Boolean)
+    );
+    let seq = 0;
+    for (const id of usedIds) {
+        const matched = /^DT-(\d+)$/i.exec(id);
+        if (matched && Number.isSafeInteger(Number(matched[1]))) {
+            seq = Math.max(seq, Number(matched[1]));
+        }
+    }
+    let nextId = '';
+    do {
+        seq += 1;
+        nextId = `DT-${String(seq).padStart(3, '0')}`;
+    } while (usedIds.has(nextId));
+    return nextId;
+};
+
+/**
+ * 当主角当前落点停在「尚无任何子地点（房间）的区地点（场所）」时，
+ * 零成本构造自动补齐的子地点节点与同步细化后的 环境.具体地点。
+ */
+export const 构建缺失子地点补录方案 = (params: {
+    layers: any[];
+    env?: Partial<环境信息结构> | null;
+    social?: any[];
+    bodyText?: string;
+}): 缺失子地点补录方案 | null => {
+    const layers = Array.isArray(params.layers) ? params.layers : [];
+    if (layers.length === 0) return null;
+    const social = Array.isArray(params.social) ? params.social : [];
+    const tree = 构建地点树(
+        { 地图层级: layers } as unknown as 世界数据结构,
+        (params.env || null) as 环境信息结构 | null,
+        social as any
+    );
+    if (!检查主角落点房间(tree)) return null;
+    const venue = tree.当前节点;
+    if (!venue || venue.层级 !== '区地点') return null;
+
+    const { roomName, source } = 提取场所子地点候选({
+        venueName: venue.名称,
+        layers,
+        env: params.env,
+        social,
+        bodyText: params.bodyText
+    });
+
+    const pickByLayer = (layerName: 地点树节点['层级']) =>
+        tree.面包屑.find((node) => node.层级 === layerName)?.名称 || '';
+
+    const roomNode = {
+        ID: 分配新地图节点ID(layers),
+        名称: roomName,
+        层级: '子地点' as const,
+        父级ID: venue.ID,
+        描述: `${venue.名称}内的${roomName}。`,
+        控制势力: 取文本(venue.控制势力),
+        势力影响: 取文本(venue.势力影响),
+        势力标签: Array.isArray(venue.势力标签) ? [...venue.势力标签] : [],
+        房间格序: 0,
+        归属: {
+            大地点: pickByLayer('大地点') || 取文本(params.env?.大地点),
+            中地点: pickByLayer('中地点') || 取文本(params.env?.中地点),
+            小地点: pickByLayer('小地点') || 取文本(params.env?.小地点)
+        }
+    };
+
+    const rawSpecific = 取文本(params.env?.具体地点);
+    const specificSegments = rawSpecific
+        ? rawSpecific.split(/[>＞／/\\·•\-—|｜]+/u).map(取文本).filter(Boolean)
+        : [];
+    const alreadyHasRoom = specificSegments.some((seg) => 归一化NPC地图文本(seg) === 归一化NPC地图文本(roomName));
+    const nextSpecificLocation = alreadyHasRoom
+        ? rawSpecific
+        : (rawSpecific ? `${rawSpecific} > ${roomName}` : `${venue.名称} > ${roomName}`);
+
+    return { venue, roomNode, nextSpecificLocation, source };
+};
+
+/**
+ * 流程终态兜底：若地图更新被关闭/跳过或旧逻辑未落房，直接以 0 成本自动补齐房间与环境落点。
+ */
+export const 自动补齐无房场所状态 = <W extends 世界数据结构, E extends 环境信息结构>(params: {
+    world: W;
+    env: E;
+    social?: any[];
+    bodyText?: string;
+}): { world: W; env: E; repaired: boolean; source?: 子地点线索来源; roomName?: string } => {
+    const layers = Array.isArray(params.world?.地图层级) ? params.world.地图层级 : [];
+    const patch = 构建缺失子地点补录方案({
+        layers,
+        env: params.env,
+        social: params.social,
+        bodyText: params.bodyText
+    });
+    if (!patch) {
+        return { world: params.world, env: params.env, repaired: false };
+    }
+    const nextWorld = {
+        ...params.world,
+        地图层级: [...layers, patch.roomNode]
+    } as W;
+    const nextEnv = patch.nextSpecificLocation && 取文本(params.env?.具体地点) !== patch.nextSpecificLocation
+        ? ({ ...params.env, 具体地点: patch.nextSpecificLocation } as E)
+        : params.env;
+    return {
+        world: nextWorld,
+        env: nextEnv,
+        repaired: true,
+        source: patch.source,
+        roomName: patch.roomNode.名称
+    };
 };
 
 export const NPC位置命中名称 = (npc: any, name: unknown): boolean => {

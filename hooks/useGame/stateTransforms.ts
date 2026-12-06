@@ -41,31 +41,31 @@ const 武侠装备模板 = {
     头部: '无', 胸部: '无', 盔甲: '无', 内衬: '无',
     腿部: '无', 手部: '无', 足部: '无',
     主武器: '无', 副武器: '无', 暗器: '无',
-    背部: '无', 腰部: '无', 坐骑: '无'
+    背部: '无', 腰部: '无', 饰品: '无', 储物: '无', 坐骑: '无'
 };
 const 仙侠装备模板 = {
-    头部: '无', 胸部: '无', 法袍: '无', 内衬: '无',
+    头部: '无', 胸部: '无', 盔甲: '无', 内衬: '无',
     腿部: '无', 手部: '无', 足部: '无',
-    主法宝: '无', 副法宝: '无', 飞剑: '无',
-    背部: '无', 腰部: '无', 灵兽: '无'
+    主武器: '无', 副武器: '无', 暗器: '无',
+    背部: '无', 腰部: '无', 饰品: '无', 储物: '无', 坐骑: '无'
 };
 const 现代装备模板 = {
-    头部: '无', 胸部: '无', 上装: '无', 下装: '无',
-    手部: '无', 足部: '无',
-    主武器: '无', 副武器: '无',
-    背部: '无', 腰部: '无'
+    头部: '无', 胸部: '无', 盔甲: '无', 内衬: '无',
+    腿部: '无', 手部: '无', 足部: '无',
+    主武器: '无', 副武器: '无', 暗器: '无',
+    背部: '无', 腰部: '无', 饰品: '无', 储物: '无', 坐骑: '无'
 };
 const 末世装备模板 = {
     头部: '无', 胸部: '无', 盔甲: '无', 内衬: '无',
-    手部: '无', 足部: '无',
-    主武器: '无', 副武器: '无',
-    背包: '无', 腰部: '无'
+    腿部: '无', 手部: '无', 足部: '无',
+    主武器: '无', 副武器: '无', 暗器: '无',
+    背部: '无', 腰部: '无', 饰品: '无', 储物: '无', 坐骑: '无'
 };
 const 奇幻装备模板 = {
     头部: '无', 胸部: '无', 盔甲: '无', 内衬: '无',
     腿部: '无', 手部: '无', 足部: '无',
-    主武器: '无', 副武器: '无',
-    背部: '无', 腰部: '无', 戒指: '无', 项链: '无'
+    主武器: '无', 副武器: '无', 暗器: '无',
+    背部: '无', 腰部: '无', 饰品: '无', 储物: '无', 坐骑: '无'
 };
 const 武侠金钱模板 = { 金元宝: 0, 银子: 0, 铜钱: 0 };
 const 仙侠金钱模板 = { 灵石: 0, 灵玉: 0 };
@@ -1671,7 +1671,11 @@ const 标准化功法列表 = (raw: any): any[] => {
                 大成方向: 规范化文本(item?.大成方向, 数值参考.大成加成描述),
                 圆满效果: 规范化文本(item?.圆满效果, 数值参考.圆满特效描述),
                 武器限制: Array.isArray(item?.武器限制) ? item.武器限制.map((value: any) => 规范化文本(value)).filter(Boolean) : [],
-                消耗类型: 规范化功法枚举(item?.消耗类型, 功法消耗类型列表(), 类型 === '术法' || 类型 === '神通' || 类型 === '法诀' ? '灵力' : '内力'),
+                消耗类型: 规范化功法枚举(
+                    item?.消耗类型,
+                    功法消耗类型列表(),
+                    功法消耗类型列表()[0] || (类型 === '术法' || 类型 === '神通' || 类型 === '法诀' || 题材是否仙侠(_当前题材模式) ? '灵力' : '内力')
+                ),
                 消耗数值: Math.max(0, 规范化整数(item?.消耗数值, budget.消耗数值)),
                 施展耗时: 规范化文本(item?.施展耗时, '一息'),
                 冷却时间: 规范化文本(item?.冷却时间, '无'),
@@ -2025,7 +2029,7 @@ export const 补齐开局基础衣着 = (role: any, options?: { 题材模式?: u
 const 去重同名储物容器并同步装备 = (role: any): void => {
     if (!role || !Array.isArray(role.物品列表)) return;
     const isContainer = (item: any) => Boolean(item && (物品本体是储物容器(item) || 规范化文本(item?.类型) === '储物'));
-    const equippedWaistRef = 规范化文本(role?.装备?.腰部);
+    const equippedStorageRef = 规范化文本(role?.装备?.储物) || 规范化文本(role?.装备?.腰部);
     const groups = new Map<string, any[]>();
     for (const item of role.物品列表) {
         if (!isContainer(item)) continue;
@@ -2041,7 +2045,7 @@ const 去重同名储物容器并同步装备 = (role: any): void => {
         if (bucket.length <= 1) continue;
         const score = (item: any): number => {
             let s = 0;
-            if (equippedWaistRef && (规范化文本(item?.ID) === equippedWaistRef || 规范化文本(item?.名称) === equippedWaistRef)) s += 1000;
+            if (equippedStorageRef && (规范化文本(item?.ID) === equippedStorageRef || 规范化文本(item?.名称) === equippedStorageRef)) s += 1000;
             if (typeof item?.ID === 'string' && !item.ID.startsWith('bg_item_')) s += 100;
             if (规范化文本(item?.描述)) s += Math.min(80, 规范化文本(item?.描述).length);
             if (Array.isArray(item?.词条列表) && item.词条列表.length > 0) s += 40;
@@ -2097,7 +2101,7 @@ const 清理开局兜底衣着孤儿 = (role: any): void => {
 };
 
 const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF规范化选项): 角色数据结构 => {
-    const 装备槽位列表: 装备槽位[] = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '主武器', '副武器', '暗器', '背部', '腰部', '坐骑'];
+    const 装备槽位列表: 装备槽位[] = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '主武器', '副武器', '暗器', '背部', '腰部', '饰品', '储物', '坐骑'];
     const 装备槽位集合 = new Set<string>(装备槽位列表);
     const 槽位ID片段映射: Record<装备槽位, string> = {
         头部: 'head',
@@ -2112,9 +2116,11 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         暗器: 'hidden_weapon',
         背部: 'back',
         腰部: 'waist',
+        饰品: 'accessory',
+        储物: 'storage',
         坐骑: 'mount'
     };
-    const 槽位类型映射: Record<装备槽位, '武器' | '防具' | '杂物'> = {
+    const 槽位类型映射: Record<装备槽位, '武器' | '防具' | '饰品' | '储物' | '杂物'> = {
         头部: '防具',
         胸部: '防具',
         盔甲: '防具',
@@ -2125,8 +2131,10 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         主武器: '武器',
         副武器: '武器',
         暗器: '武器',
-        背部: '防具', // 修正：背部不再是容器，视为防具/挂件
-        腰部: '防具', // 修正：腰部不再是容器，视为防具/挂件
+        背部: '防具',
+        腰部: '防具',
+        饰品: '饰品',
+        储物: '储物',
         坐骑: '杂物'
     };
 
@@ -2278,7 +2286,32 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     }
 
     const rawEquip = role?.装备 && typeof role.装备 === 'object' ? role.装备 : ({} as any);
-    role.装备 = { ...当前题材默认值().equipment, ...(rawEquip as any) };
+    const 合并装备: Record<string, string> = {
+        ...武侠装备模板,
+        ...当前题材默认值().equipment,
+        ...(rawEquip as any)
+    };
+    const 是空装备引用 = (val: unknown): boolean => {
+        const s = 规范化文本(val as any);
+        return !s || s === '无';
+    };
+    const 桥接别名槽位 = (target: 装备槽位, aliases: string[]) => {
+        if (!是空装备引用(合并装备[target])) return;
+        for (const alias of aliases) {
+            if (!是空装备引用(合并装备[alias])) {
+                合并装备[target] = 合并装备[alias];
+                break;
+            }
+        }
+    };
+    桥接别名槽位('储物', ['背包']);
+    桥接别名槽位('饰品', ['副法宝', '项链', '戒指']);
+    桥接别名槽位('主武器', ['主法宝', '飞剑']);
+    桥接别名槽位('盔甲', ['法袍']);
+    桥接别名槽位('胸部', ['上装']);
+    桥接别名槽位('腿部', ['下装']);
+    桥接别名槽位('坐骑', ['灵兽']);
+    role.装备 = Object.fromEntries(装备槽位列表.map((slot) => [slot, 合并装备[slot] ?? '无']));
 
     const sourceList = Array.isArray(role?.物品列表) ? role.物品列表 : [];
 
@@ -2946,11 +2979,14 @@ const 拆分名器标签候选 = (raw: unknown): string[] => {
 const 从描述推断名器名称 = (raw: unknown, 部位: typeof 名器档案部位列表[number]): string => {
     const text = 规范化文本(raw);
     if (!text) return '';
+    if (/^(?:无|无名器|无对应名器|无特殊名器|暂无特殊名器|暂无名器|普通|正常)(?:[:：\s，,。；;]|$)/u.test(text)) {
+        return '';
+    }
     const patterns = [
         /拥有[“"']([^”"']{2,18})[”"']名器标签/,
         /[“"']([^”"']{2,18})[”"'](?:名器|标签)/,
         /(?:名为|称为|名称为)[“"']?([^”"',，。；;、\s]{2,18})/,
-        /(?:名器标签|名器名称|名器名字|名器)[:：\s“"']{1,4}([^”"',，。；;、\s]{2,18})/,
+        /(?:^|[\s，,；;。：:"'“'【\[])(?:名器标签|名器名称|名器名字|名器)[:：\s“"']{1,4}([^”"',，。；;、\s]{2,18})/,
         /^([^：:，。；;、\s]{2,18})[:：]/
     ];
     for (const pattern of patterns) {
@@ -2967,7 +3003,30 @@ const 读取名器部位描述 = (npc: any, 部位: typeof 名器档案部位列
     return 规范化文本(npc?.屁穴描述);
 };
 
+const 名器显式声明无名器 = (raw: any): boolean => {
+    const candidates = [raw?.名称, raw?.名器名, raw?.名器名称]
+        .map((item) => 规范化文本(item))
+        .filter(Boolean);
+    return candidates.some((item) => /^(?:无|无名器|无对应名器|无特殊名器)$/.test(item));
+};
+
+const 描述是否显式无名器且误切了正文 = (raw: any, 部位: typeof 名器档案部位列表[number], npc?: any): boolean => {
+    const partDesc = 读取名器部位描述(npc, 部位);
+    if (!partDesc) return false;
+    const prefixMatched = partDesc.match(/^(?:无名器|无对应名器|无特殊名器)[：:]\s*(.+)$/u);
+    if (!prefixMatched?.[1]) return false;
+    const bodyText = prefixMatched[1].trim();
+    const rawName = 规范化文本(raw?.名称);
+    if (!rawName) return true;
+    return bodyText.startsWith(rawName);
+};
+
 const 推断名器档案名称 = (raw: any, 部位: typeof 名器档案部位列表[number], npc?: any): string => {
+    // 若对应部位描述明确声明“无对应名器：正文...”，且存档名称误截取了正文首句，立即自愈还原
+    if (描述是否显式无名器且误切了正文(raw, 部位, npc)) {
+        return '';
+    }
+
     const directCandidates = [raw?.名称, raw?.标签, raw?.名器名, raw?.名器名称];
     for (const candidate of directCandidates) {
         const name = 清理名器名称候选(candidate, 部位);
@@ -2981,6 +3040,11 @@ const 推断名器档案名称 = (raw: any, 部位: typeof 名器档案部位列
     for (const candidate of tagCandidates) {
         const name = 清理名器名称候选(candidate, 部位);
         if (name) return name;
+    }
+
+    // 显式标注“无对应名器/无名器”时，不从正文描述中反推名字，避免把正常外貌描述误切为名器名称
+    if (名器显式声明无名器(raw)) {
+        return '';
     }
 
     const descriptionCandidates = [
@@ -3001,12 +3065,19 @@ const 标准化名器档案条目 = (raw: any, npc?: any): any | null => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const 部位 = 规范化文本(raw?.部位);
     if (!名器档案部位列表.includes(部位 as any)) return null;
+    const rawName = 规范化文本(raw?.名称);
+    const corruptedFromNoPrefix = 描述是否显式无名器且误切了正文(raw, 部位 as typeof 名器档案部位列表[number], npc);
     const 名称 = 推断名器档案名称(raw, 部位 as typeof 名器档案部位列表[number], npc);
-    const 品质 = 名器品质列表.includes(规范化文本(raw?.品质)) ? 规范化文本(raw?.品质) : (名称 && !/^无/.test(名称) ? '普通' : '无');
+    const explicitNoneName = rawName === '无对应名器' || /^无对应名器[：:]/u.test(读取名器部位描述(npc, 部位 as typeof 名器档案部位列表[number]))
+        ? '无对应名器'
+        : '无名器';
+    const 品质 = 名器品质列表.includes(规范化文本(raw?.品质))
+        ? (名称 ? 规范化文本(raw?.品质) : ((名器显式声明无名器(raw) || corruptedFromNoPrefix) ? '无' : 规范化文本(raw?.品质)))
+        : (名称 && !/^无/.test(名称) ? '普通' : '无');
     const 标签 = 拆分名器标签候选(raw?.效果?.标签).slice(0, 6);
     return {
         部位,
-        名称: 名称 || (品质 === '无' ? '无名器' : '未命名名器'),
+        名称: 名称 || (品质 === '无' ? explicitNoneName : '未命名名器'),
         品质,
         ...(规范化文本(raw?.来源世界书) ? { 来源世界书: 规范化文本(raw?.来源世界书) } : {}),
         稳定描述: 规范化文本(raw?.稳定描述 || raw?.描述, 品质 === '无' ? '暂无特殊名器标签。' : '已形成稳定名器标签，后续判定按档案读取。'),

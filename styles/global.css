@@ -254,6 +254,15 @@ html[data-theme="day"] [class*="bg-pink-"] {
   background-color: rgba(134, 25, 143, 0.10) !important;
 }
 
+html[data-theme="day"] [class*="bg-slate-8"],
+html[data-theme="day"] [class*="bg-slate-9"],
+html[data-theme="day"] [class*="bg-gray-8"],
+html[data-theme="day"] [class*="bg-gray-9"],
+html[data-theme="day"] [class*="bg-zinc-8"],
+html[data-theme="day"] [class*="bg-zinc-9"] {
+  background-color: rgba(120, 108, 92, 0.12) !important;
+}
+
 html[data-theme="day"] [class*="text-white"],
 html[data-theme="day"] [class*="text-gray-100"],
 html[data-theme="day"] [class*="text-gray-200"],

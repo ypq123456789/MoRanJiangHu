@@ -2,7 +2,7 @@
 import { 去除展示引用括号 } from '../../../utils/displayText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { 详细门派结构, 职位等级排序 } from '../../../models/sect';
-import { 门派位置文案, type 门派所在状态 } from '../../../utils/sectLibrary';
+import { 门派位置文案, 识别组织题材风格, type 门派所在状态 } from '../../../utils/sectLibrary';
 import type { 环境信息结构 } from '../../../models/environment';
 import { 读取同门名录, 是主角成员, type 同门资料来源 } from '../../../utils/sectRoster';
 import { 提取人物头像地址 } from '../../../utils/personAvatar';
@@ -89,12 +89,11 @@ const 无限流晋升梯队: RankStep[] = [
     { rank: '队长', lvl: 5, required: 3000, discount: 0.2, perks: ['小队决策权', '团队商城八折'] }
 ];
 
-const 获取组织显示文案 = (sectData: 详细门派结构) => {
-    const text = JSON.stringify(sectData || {});
-    const semantic = String((sectData as any)?.组织语义 || (sectData as any)?.组织类型 || (sectData as any)?.题材组织类型 || '').trim();
-    const isInfinite = semantic === '轮回小队' || /主神|轮回|奖励点|支线剧情|基因锁|主神空间|副本|恐怖片|轮回者/u.test(text);
-    const isApocalypse = !isInfinite && /末日|丧尸|感染|尸群|避难|安全点|营地|据点|车队|哨站|救援站|搜救|医疗维修|后勤巡逻|燃油|口粮|弹药/u.test(text);
-    const isModern = !isApocalypse && !isInfinite && /现代|都市|公司|项目组|事务所|社区中心|门店|合作团队|合同|客户|技术成员|行政联系人|培训|手机|电脑/u.test(text);
+const 获取组织显示文案 = (sectData: 详细门派结构, openingConfig?: OpeningConfig) => {
+    const style = 识别组织题材风格(sectData, openingConfig);
+    const isInfinite = style === 'infinite';
+    const isApocalypse = style === 'apocalypse';
+    const isModern = style === 'modern';
     if (isInfinite) {
         return {
             hall: '小队总览',
@@ -365,7 +364,7 @@ const 估算月俸数量 = (sectData: 详细门派结构): number => {
 
 const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer, onLearnBook, onClaimMonthlyStipend, onExchange, onGoToSect, learnedBookIds = [], sectLocation = '未知', env, socialList, world, factionLedgers, openingConfig }) => {
     const [activeTab, setActiveTab] = useState<Tab>('hall');
-    const 文案 = useMemo(() => 获取组织显示文案(sectData), [sectData]);
+    const 文案 = useMemo(() => 获取组织显示文案(sectData, openingConfig), [sectData, openingConfig]);
     const 显示职位 = (rank?: string) => 文案.rankMap[String(rank || '').trim()] || rank || '无';
     const 未加入门派 = 是否未加入组织(sectData);
     const tabs = useMemo(() => (
@@ -779,9 +778,9 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                 </div>
                                                 {(mem.外貌 || mem.体态 || mem.性格) && (
                                                     <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
-                                                        {mem.外貌 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">长相：{mem.外貌}</span>}
-                                                        {mem.体态 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">体态：{mem.体态}</span>}
-                                                        {mem.性格 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300">性情：{mem.性格}</span>}
+                                                        {mem.外貌 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300 [html[data-theme=day]_&]:border-stone-300 [html[data-theme=day]_&]:bg-stone-100 [html[data-theme=day]_&]:text-stone-800">长相：{mem.外貌}</span>}
+                                                        {mem.体态 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300 [html[data-theme=day]_&]:border-stone-300 [html[data-theme=day]_&]:bg-stone-100 [html[data-theme=day]_&]:text-stone-800">体态：{mem.体态}</span>}
+                                                        {mem.性格 && <span className="rounded border border-slate-600/50 bg-slate-800/40 px-1.5 py-0.5 text-slate-300 [html[data-theme=day]_&]:border-stone-300 [html[data-theme=day]_&]:bg-stone-100 [html[data-theme=day]_&]:text-stone-800">性情：{mem.性格}</span>}
                                                     </div>
                                                 )}
                                                 <p className={`text-sm font-serif border-t border-gray-800/50 pt-2 ${mem.简介 ? 'text-gray-200' : 'text-gray-600 italic'}`}>

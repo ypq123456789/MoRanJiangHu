@@ -256,7 +256,8 @@ describe('开局物品与装备引用', () => {
         expect(scrolls[0].当前耐久).toBe(40);
         const bags = role.物品列表.filter((item: any) => /储物袋/.test(item.名称));
         expect(bags).toHaveLength(1);
-        expect(role.装备.腰部).toBe(bags[0].ID);
+        expect(role.装备.储物).toBe(bags[0].ID);
+        expect(role.装备.腰部).toBe('无');
         expect(bags[0].当前耐久).toBe(35);
     });
     it('背景占位条目被 AI 具体化后只剩一条，且储物袋归储物类、占位耐久/价值按品质补足', () => {
@@ -300,7 +301,7 @@ describe('开局物品与装备引用', () => {
      * 带上「当前装备部位」后被装备链保护 → 同名归并被跳过（两个储物袋并存），
      * 同时推断槽位时抢到护甲槽（道袍穿不上）。
      */
-    it('储物容器不再归防具：不重复、只挂腰部、不抢道袍的胸部槽（v2.0.12 截图）', () => {
+    it('储物容器不再归防具：不重复、只挂独立储物槽、不抢道袍胸部槽或腰部槽', () => {
         const role = 规范化角色物品容器映射({
             姓名: '杨培强',
             已补齐系统丹药预设: true,
@@ -319,9 +320,9 @@ describe('开局物品与装备引用', () => {
         expect(bags).toHaveLength(1);
         expect(bags[0].类型).toBe('储物');
 
-        // 储物袋只挂腰部，绝不占胸部/盔甲等护甲槽
-        expect(role.装备.腰部).toBe(bags[0].ID);
-        for (const slot of ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部']) {
+        // 储物袋只挂独立储物槽，绝不占胸部/盔甲/腰部等槽位
+        expect(role.装备.储物).toBe(bags[0].ID);
+        for (const slot of ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '腰部']) {
             expect(role.装备[slot as keyof typeof role.装备], `${slot} 不应被储物袋占用`).not.toBe(bags[0].ID);
         }
 
@@ -330,7 +331,7 @@ describe('开局物品与装备引用', () => {
         expect(role.装备.胸部).toBe(robe.ID);
     });
 
-    it('AI 把储物容器写成「防具」时也会纠正为储物，且不会推断出护甲槽', () => {
+    it('AI 把储物容器写成「防具」时也会纠正为储物，且只挂独立储物槽', () => {
         const role = 规范化角色物品容器映射({
             姓名: '杨培强',
             物品列表: [
@@ -341,7 +342,8 @@ describe('开局物品与装备引用', () => {
 
         const ring = role.物品列表.find((item: any) => item.名称 === '乌木纳戒');
         expect(ring.类型).toBe('储物');
-        expect(role.装备.腰部).toBe(ring.ID);
+        expect(role.装备.储物).toBe(ring.ID);
+        expect(role.装备.腰部).toBe('无');
         expect(role.装备.胸部).toBe('无');
     });
 
@@ -530,7 +532,7 @@ describe('开局物品与装备引用', () => {
         expect(道袍档.装备.腰部).toBe('无');
     });
 
-    it('没有容量字段的普通背包 / 包裹 / 腰袋：归储物类并能挂腰部，但不会被虚构负重加成', () => {
+    it('没有容量字段的普通背包 / 包裹 / 腰袋：归储物类并能挂独立储物槽，但不会被虚构负重加成', () => {
         for (const 名称 of ['背包', '包裹', '腰袋']) {
             const role = 规范化角色物品容器映射({
                 姓名: '杨培强',
@@ -538,7 +540,7 @@ describe('开局物品与装备引用', () => {
             } as any);
             const bag = role.物品列表[0];
             expect(bag.类型, `${名称} 应归为储物`).toBe('储物');
-            expect(获取物品可装备槽位(bag), `${名称} 应可装备到腰部`).toEqual(['腰部']);
+            expect(获取物品可装备槽位(bag), `${名称} 应可装备到储物槽`).toEqual(['储物']);
             // 普通容器不是修行界储物袋：没有任何容量 / 扩容依据，不能凭空加负重上限
             const 加成后 = 同步角色储物负重上限(规范化角色物品容器映射({
                 姓名: '杨培强', 最大负重: 100,
@@ -549,15 +551,56 @@ describe('开局物品与装备引用', () => {
         }
     });
 
-    it('真正的储物袋仍会纠正为储物并使用腰部槽位', () => {
+    it('真正的储物袋仍会纠正为储物并使用独立储物槽位', () => {
         const role = 规范化角色物品容器映射({
             姓名: '杨培强',
             物品列表: [{ ID: 'Item021', 名称: '旧储物袋', 类型: '杂物', 描述: '破损的粗布储物袋', 堆叠数量: 1 }]
         } as any);
         const bag = role.物品列表[0];
         expect(bag.类型).toBe('储物');
-        expect(role.装备.腰部).toBe(bag.ID);
-        expect(获取物品可装备槽位(bag)).toEqual(['腰部']);
+        expect(role.装备.储物).toBe(bag.ID);
+        expect(role.装备.腰部).toBe('无');
+        expect(获取物品可装备槽位(bag)).toEqual(['储物']);
+    });
+
+    it('饰品玉佩绝不因描述含「胸前」抢占胸部上装槽：玉佩进佩饰、青衫穿胸部、储物袋进储物槽（诊断单回归）', () => {
+        const role = 规范化角色物品容器映射({
+            姓名: '杨培强',
+            已补齐系统丹药预设: true,
+            装备: {
+                胸部: 'Item001',
+                副法宝: 'Item001',
+                腿部: 'Item003',
+                足部: 'Item004',
+                腰部: 'bg_item_旧储物袋'
+            },
+            物品列表: [
+                { ID: 'bg_item_旧储物袋', 名称: '旧储物袋', 类型: '储物', 品质: '凡品', 描述: '破损的粗布储物袋', 堆叠数量: 1, 当前装备部位: '腰部' },
+                { ID: 'Item001', 名称: '破旧玉佩', 类型: '饰品', 品质: '良品', 描述: '杨培强贴身佩戴在胸前的残缺古玉，遇险时隐隐发热并急促震动，似能预警祸福。', 堆叠数量: 1, 当前装备部位: '胸部' },
+                { ID: 'Item002', 名称: '粗布青衫', 类型: '防具', 品质: '凡品', 装备位置: '胸部', 物理防御: 1, 内功防御: 0, 描述: '质地粗糙的凡品青布短衫', 堆叠数量: 1 },
+                { ID: 'Item003', 名称: '粗布长裤', 类型: '防具', 品质: '凡品', 装备位置: '腿部', 物理防御: 1, 内功防御: 0, 堆叠数量: 1 },
+                { ID: 'Item004', 名称: '旧布鞋', 类型: '防具', 品质: '凡品', 装备位置: '足部', 物理防御: 1, 内功防御: 0, 堆叠数量: 1 }
+            ]
+        } as any);
+
+        const pendant = role.物品列表.find((item: any) => item.ID === 'Item001');
+        const shirt = role.物品列表.find((item: any) => item.ID === 'Item002');
+        const bag = role.物品列表.find((item: any) => item.ID === 'bg_item_旧储物袋');
+
+        expect(获取物品可装备槽位(pendant)).toEqual(['饰品']);
+        expect(获取物品可装备槽位(bag)).toEqual(['储物']);
+        expect(获取物品可装备槽位(shirt)).toEqual(['胸部']);
+
+        expect(role.装备.胸部).toBe('Item002');
+        expect(role.装备.饰品).toBe('Item001');
+        expect(role.装备.储物).toBe('bg_item_旧储物袋');
+        expect(role.装备.腰部).toBe('无');
+        expect(role.装备.腿部).toBe('Item003');
+        expect(role.装备.足部).toBe('Item004');
+
+        expect(shirt.当前装备部位).toBe('胸部');
+        expect(pendant.当前装备部位).toBe('饰品');
+        expect(bag.当前装备部位).toBe('储物');
     });
 
     it('AI 把开局衣物写成「衣物/衣服/服饰/护甲」等别名时照样自动穿上（玩家反馈：装备没有自动装备上）', () => {

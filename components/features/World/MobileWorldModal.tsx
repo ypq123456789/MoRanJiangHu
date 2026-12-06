@@ -6,7 +6,7 @@ import { IconMapPin } from '../../ui/Icons';
 import { 势力关系图边, 势力关系图节点, 构建世界显示名解析器, 构建势力关系图数据 } from '../../../utils/worldFactionRelations';
 
 import type { 玩家可见世界圣经概览 } from '../../../engine/storyV2/legacySaveBridge';
-import { ActSolution, WorldTiers } from './WorldSpoilers';
+import { ActSolution, StructuredWorldBiblePanel, WorldTiers } from './WorldSpoilers';
 
 interface Props {
     world: 世界数据结构;
@@ -346,6 +346,8 @@ const MobileWorldModal: React.FC<Props> = ({
                                     <WorldTiers tiers={worldOverview.空间阶梯} />
                                 </section>
                             )}
+
+                            <StructuredWorldBiblePanel bible={worldOverview?.世界设定集} compact />
 
                             {realmPrompt.trim() && (
                                 <section className="rounded-3xl border border-gray-800 bg-black/50 p-4">

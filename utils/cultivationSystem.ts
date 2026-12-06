@@ -616,13 +616,54 @@ export const 计算功法数值明细 = (art: Partial<功法结构>, slot?: 功�
     };
 };
 
+const 推断角色主力能量口径 = (
+    character?: Partial<角色数据结构> | null,
+    preferredEnergyLabel?: string
+): string | undefined => {
+    const preferred = trim(preferredEnergyLabel);
+    if (preferred) return preferred;
+    if (!character) return undefined;
+    const anyChar = character as any;
+    if (anyChar.最大灵力 !== undefined || anyChar.当前灵力 !== undefined) {
+        return '灵力';
+    }
+    const realmText = trim(character.境界);
+    if (/引气|炼气|筑基|结丹|金丹|元婴|化神|炼虚|合体|大乘|渡劫/u.test(realmText)) {
+        return '灵力';
+    }
+    return undefined;
+};
+
+export const 解析功法消耗口径 = (
+    art: Partial<功法结构>,
+    character?: Partial<角色数据结构> | null,
+    archetype?: 功法体系定位,
+    preferredEnergyLabel?: string
+): string => {
+    const rawConsume = trim(art.消耗类型);
+    const resolvedTopicEnergy = 推断角色主力能量口径(character, preferredEnergyLabel);
+    if (rawConsume && rawConsume !== '内力' && rawConsume !== '灵力') {
+        return rawConsume;
+    }
+    if (resolvedTopicEnergy) {
+        if (!rawConsume || rawConsume === '内力' || (resolvedTopicEnergy === '内力' && rawConsume === '灵力')) {
+            return resolvedTopicEnergy;
+        }
+        return rawConsume;
+    }
+    return rawConsume || (archetype === 'inner' ? '灵力' : '内力');
+};
+
 export const 获取功法数值悬浮说明 = (
     field: '基础伤害' | '属性加成' | '灵力系数' | '施展耗时' | '冷却时间' | '消耗数值' | '被动修正',
     art: Partial<功法结构>,
     character?: Partial<角色数据结构> | null,
-    extraMod?: { 属性名: string; 数值: number; 类型: '固定值' | '百分比' }
+    extraMod?: { 属性名: string; 数值: number; 类型: '固定值' | '百分比' },
+    preferredEnergyLabel?: string
 ): string => {
-    const consumeType = trim(art.消耗类型) || '内力';
+    const archetype = 推断功法体系定位(art);
+    const consumeType = 解析功法消耗口径(art, character, archetype, preferredEnergyLabel);
+    const topicEnergyLabel = 推断角色主力能量口径(character, preferredEnergyLabel) || consumeType;
     const scaleAttr = trim(art.加成属性) || '力量';
     const rawAttrVal = character ? toNum((character as any)[scaleAttr], 5) : 5;
     const baseDmg = toNum(art.基础伤害, 0);
@@ -632,7 +673,7 @@ export const 获取功法数值悬浮说明 = (
 
     switch (field) {
         case '基础伤害':
-            return `招式自带的固定威力基数（${baseDmg} 点 ${trim(art.伤害类型) || '物理'}伤害），不随属性浮动。最终技能伤害 ≈ 基础伤害 + 对应属性 × 属性加成 + 消耗${consumeType} × 灵力系数。`;
+            return `招式自带的固定威力基数（${baseDmg} 点 ${trim(art.伤害类型) || '物理'}伤害），不随属性浮动。最终技能伤害 ≈ 基础伤害 + 对应属性 × 属性加成 + 消耗${consumeType} × ${consumeType}系数。`;
         case '属性加成':
             return `将「${scaleAttr}」（当前 ${rawAttrVal}）按 ×${attrCoef} 转化为额外伤害，当前可提供约 +${Math.round(rawAttrVal * attrCoef)} 点伤害加成。`;
         case '灵力系数':
@@ -648,7 +689,7 @@ export const 获取功法数值悬浮说明 = (
             const val = extraMod?.数值 ?? 0;
             const unitSuffix = extraMod?.类型 === '百分比' ? '%' : '点';
             const impactMap: Record<string, string> = {
-                根骨: '提升防御力、气血上限及闭关打坐时的灵力恢复效率',
+                根骨: `提升防御力、气血上限及闭关打坐时的${topicEnergyLabel}恢复效率`,
                 力量: '提升物理攻击力与近战招式破防威力',
                 敏捷: '提升身法先手、闪避率与外功命中表现',
                 体质: '提升基础防御力、各部位气血上限与抗打击能力',
@@ -869,13 +910,14 @@ export const 突破功法重数 = (
         被动修正: nextPassive
     };
     const nextDetail = 计算功法数值明细(arts[idx], 查询功法已装配槽位(character.功法装配, arts[idx]));
+    const energyLabel = 推断角色主力能量口径(character) || '灵力';
     return {
         ok: true,
         nextCharacter: {
             ...character,
             功法列表: arts
         },
-        message: `突破成功！「${art.名称}」晋入第 ${nextLevel} 层（当前提供：攻击 +${nextDetail.攻击力}、防御 +${nextDetail.防御力}、灵力上限 +${nextDetail.灵力上限}）。`
+        message: `突破成功！「${art.名称}」晋入第 ${nextLevel} 层（当前提供：攻击 +${nextDetail.攻击力}、防御 +${nextDetail.防御力}、${energyLabel}上限 +${nextDetail.灵力上限}）。`
     };
 };
 
@@ -906,14 +948,15 @@ export interface 功法法门参数视图 {
 export const 构建功法法门参数视图 = (
     art: Partial<功法结构>,
     character?: Partial<角色数据结构> | null,
-    equippedSlot?: 功法槽位键 | null
+    equippedSlot?: 功法槽位键 | null,
+    preferredEnergyLabel?: string
 ): 功法法门参数视图 => {
     const archetype = 推断功法体系定位(art);
     const previewSlot: 功法槽位键 = equippedSlot
         || (archetype === 'inner' ? '主修心法' : archetype === 'movement' ? '身法遁法' : '外功招式');
     const detail = 计算功法数值明细(art, previewSlot);
     const curLevel = Math.max(1, toNum(art.当前重数, 1));
-    const consumeType = trim(art.消耗类型) || (archetype === 'inner' ? '灵力' : '内力');
+    const consumeType = 解析功法消耗口径(art, character, archetype, preferredEnergyLabel);
     const energyLabel = consumeType === '神识' ? '灵力' : consumeType;
 
     if (archetype === 'inner') {
@@ -931,7 +974,7 @@ export const 构建功法法门参数视图 = (
         ];
         return {
             archetype,
-            archetypeBadge: '内功心法 · 周天温养气海与经脉',
+            archetypeBadge: energyLabel === '灵力' ? '吐纳心法 · 周天温养气海与经脉' : '内功心法 · 周天温养气海与经脉',
             cards: [
                 {
                     label: '气海扩容',
@@ -948,7 +991,7 @@ export const 构建功法法门参数视图 = (
                 {
                     label: '周天吐纳',
                     value: `+${detail.调息回复}/息`,
-                    sub: '回灵与打坐效率',
+                    sub: `回${energyLabel === '灵力' ? '灵' : energyLabel}与打坐效率`,
                     tooltip: `提升日常吐纳与战后调息恢复速度（每息 +${detail.调息回复}），主修槽运转效率为 125%，辅修槽为 75%。`
                 }
             ],
@@ -956,7 +999,7 @@ export const 构建功法法门参数视图 = (
                 {
                     label: '运转方式',
                     value: '周天常驻',
-                    tooltip: '内功心法装配后自动沿经脉周天运转，常驻提供属性上限与恢复，无需在战斗中耗费出招回合。',
+                    tooltip: '心法装配后自动沿经脉周天运转，常驻提供属性上限与恢复，无需在战斗中耗费出招回合。',
                     tone: 'emerald'
                 },
                 {
@@ -967,7 +1010,7 @@ export const 构建功法法门参数视图 = (
             ],
             finalResultLabel: equippedSlot ? `当前装配（${equippedSlot}）最终生效结果` : '装配至主修心法槽预计最终结果',
             finalResultBadges: finalBadges,
-            finalFormulaNote: `第 ${curLevel} 层心法按「${slotMultText}」折算，直接计入人物面板灵力上限、命元上限与防御力。`
+            finalFormulaNote: `第 ${curLevel} 层心法按「${slotMultText}」折算，直接计入人物面板${energyLabel}上限、命元上限与防御力。`
         };
     }
 
@@ -1121,17 +1164,17 @@ export const 构建功法法门参数视图 = (
             {
                 label: '施展耗时',
                 value: trim(art.施展耗时) || '1息',
-                tooltip: 获取功法数值悬浮说明('施展耗时', art, character)
+                tooltip: 获取功法数值悬浮说明('施展耗时', art, character, undefined, preferredEnergyLabel)
             },
             {
                 label: '调息间隔',
                 value: trim(art.冷却时间) || '0息',
-                tooltip: 获取功法数值悬浮说明('冷却时间', art, character)
+                tooltip: 获取功法数值悬浮说明('冷却时间', art, character, undefined, preferredEnergyLabel)
             },
             {
                 label: '施展消耗',
                 value: `${costVal} ${consumeType}`,
-                tooltip: 获取功法数值悬浮说明('消耗数值', { ...art, 消耗数值: costVal }, character),
+                tooltip: 获取功法数值悬浮说明('消耗数值', { ...art, 消耗数值: costVal }, character, undefined, preferredEnergyLabel),
                 tone: 'cost'
             },
             {
@@ -1165,10 +1208,10 @@ export interface 功法层级分段节点 {
     purpleSpecialBonus?: string;
 }
 
-const 格式化某层增益列表 = (detail: 功法数值加成明细, archetype: 功法体系定位): string[] => {
+const 格式化某层增益列表 = (detail: 功法数值加成明细, archetype: 功法体系定位, energyLabel = '灵力'): string[] => {
     if (archetype === 'inner') {
         const list = [
-            `灵力上限 +${detail.灵力上限}`,
+            `${energyLabel}上限 +${detail.灵力上限}`,
             `气血上限 +${detail.气血上限}`,
             `防御 +${detail.防御力}`,
             `调息 +${detail.调息回复}/息`
@@ -1196,9 +1239,12 @@ const 默认层级火候短句 = (level: number, maxLevel: number, archetype: �
 
 export const 构建功法全层级路线图 = (
     art: Partial<功法结构>,
-    equippedSlot?: 功法槽位键 | null
+    equippedSlot?: 功法槽位键 | null,
+    preferredEnergyLabel?: string
 ): 功法层级分段节点[] => {
     const archetype = 推断功法体系定位(art);
+    const stageEnergyLabel = trim(preferredEnergyLabel)
+        || (trim(art.消耗类型) === '内力' ? '内力' : '灵力');
     const quality = (trim(art.品质) as 功法品质) || '凡品';
     const qMult = 品质倍率表[quality] || 1.0;
     const maxLevel = Math.max(1, Math.min(12, Math.round(toNum(art.最高重数, 10))));
@@ -1232,12 +1278,12 @@ export const 构建功法全层级路线图 = (
         }
     }
 
-    // 满级专属紫阶神通增益（从第1层起即可预先查看）
+    // 满级专属紫阶神通增益
     const purpleSpecial = (() => {
         if (archetype === 'inner') {
             return {
                 title: `满级紫阶神通 · 气海归元`,
-                bonus: `圆满额外增益：灵力上限 +${Math.round(20 * qMult)} · 防御 +${Math.round(3 * qMult)} · 调息 +${Math.max(1, Math.round(1.5 * qMult))}/息`
+                bonus: `圆满额外增益：${stageEnergyLabel}上限 +${Math.round(20 * qMult)} · 防御 +${Math.round(3 * qMult)} · 调息 +${Math.max(1, Math.round(1.5 * qMult))}/息`
             };
         }
         if (archetype === 'movement') {
@@ -1267,7 +1313,7 @@ export const 构建功法全层级路线图 = (
             { ...art, 当前重数: lv, 最高重数: maxLevel, 基础伤害: scaledBaseDmg },
             slotForCalc
         );
-        const gainsBadges = 格式化某层增益列表(lvDetail, archetype);
+        const gainsBadges = 格式化某层增益列表(lvDetail, archetype, stageEnergyLabel);
         const isMaxStage = lv === maxLevel;
         const isMilestone = lv === masteryHalf && !isMaxStage;
 

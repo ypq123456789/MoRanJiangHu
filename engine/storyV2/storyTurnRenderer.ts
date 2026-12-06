@@ -241,12 +241,15 @@ export const 渲染开局回合V2 = async (
     const { directorBible: _omitBible, ...safeState } = state;
     const presentNpcNames = (state.社交 || []).filter((n) => n?.是否在场 !== false).map((n) => n?.姓名).filter(Boolean);
     const firstEnabledPartner = 读取伙伴列表(openingConfig)[0]?.name;
+    const locationNames = [state.环境?.大地点, state.环境?.中地点, state.环境?.小地点, state.环境?.具体地点]
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
     const briefOutput = 构建本回合导演简报({
         bible: state.directorBible,
         turnIndex: 0,
         playerName: state.角色?.姓名 || '主角',
         partnerName: firstEnabledPartner,
         presentNpcNames,
+        locationNames,
         gameConfig
     });
 
@@ -431,12 +434,16 @@ export const 渲染主剧情回合V2 = async (
     const { directorBible: _omitBible, ...safeState } = state;
     const presentNpcNames = (state.社交 || []).filter((n) => n?.是否在场 !== false).map((n) => n?.姓名).filter(Boolean);
     const firstEnabledPartner = 读取伙伴列表(openingConfig)[0]?.name;
+    const locationNames = [state.环境?.大地点, state.环境?.中地点, state.环境?.小地点, state.环境?.具体地点]
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
     const briefOutput = 构建本回合导演简报({
         bible: state.directorBible,
         turnIndex: state.turnIndex,
         playerName: state.角色?.姓名 || '主角',
         partnerName: firstEnabledPartner,
         presentNpcNames,
+        locationNames,
+        queryText: playerInput,
         gameConfig
     });
 

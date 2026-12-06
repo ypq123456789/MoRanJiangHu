@@ -6,7 +6,7 @@ import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { 获取图片展示地址, 获取图片资源文本地址 } from '../../../utils/imageAssets';
 import { 获取物品已选图标地址, 获取物品候选图标地址列表 } from '../../../utils/itemImage';
 import { ItemIconImage } from '../../ui/ItemIconImage';
-import { IconSwords, IconDagger, IconShield, IconArmor, IconBackpack, IconRing, IconBelt, IconHelmet, IconBoot, IconPants, IconGlove, IconHorse, ItemTypeIcon } from '../../ui/Icons';
+import { IconSwords, IconDagger, IconShield, IconArmor, IconBackpack, IconRing, IconGem, IconBelt, IconHelmet, IconBoot, IconPants, IconGlove, IconHorse, ItemTypeIcon } from '../../ui/Icons';
 import { 获取物品可装备槽位, 计算装备评分, 装备物品到角色, 卸下角色装备 } from '../../../utils/equipmentActions';
 import { 格式化世界观BaseAmount, 获取世界观货币卡片信息, 获取货币完整单位标签, 获取货币显示模式 } from '../../../utils/currencyDisplay';
 import { 获取题材界面文案 } from '../../../utils/resourceLabels';
@@ -133,14 +133,15 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
     };
 
 
-    // 经典 RPG 对称布局
+    // 经典 RPG 对称布局（7 + 7 + 1：独立佩饰与随身储物位）
     const leftSlots: { key: keyof typeof character.装备, label: string, icon: React.ReactNode }[] = [
         { key: '头部', label: '头部', icon: <IconHelmet size={24} /> },
         { key: '内衬', label: '内衬', icon: <IconArmor size={24} /> },
         { key: '主武器', label: '主武器', icon: <IconSwords size={24} /> },
         { key: '手部', label: '手部', icon: <IconGlove size={24} /> },
         { key: '暗器', label: '暗器', icon: <IconDagger size={24} /> },
-        { key: '背部', label: '背负', icon: <IconBackpack size={24} /> },
+        { key: '背部', label: '背负', icon: <IconArmor size={24} /> },
+        { key: '饰品', label: '佩饰', icon: <IconGem size={24} /> },
     ];
     
     const rightSlots: { key: keyof typeof character.装备, label: string, icon: React.ReactNode }[] = [
@@ -150,6 +151,7 @@ const EquipmentModal: React.FC<Props> = ({ character, openingConfig, onClose, on
         { key: '腰部', label: '腰间', icon: <IconBelt size={24} /> },
         { key: '腿部', label: '下装', icon: <IconPants size={24} /> },
         { key: '足部', label: '鞋履', icon: <IconBoot size={24} /> },
+        { key: '储物', label: '储物', icon: <IconBackpack size={24} /> },
     ];
 
     const bottomSlots: { key: keyof typeof character.装备, label: string, icon: React.ReactNode }[] = [

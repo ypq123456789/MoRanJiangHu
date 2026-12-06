@@ -61,6 +61,10 @@ export interface DirectorCharacterProfile {
     表层伪装: string;
     真实诉求与利益底线: string;
     隐藏秘密: string;
+    性格反差?: string;
+    欲望与软肋?: string;
+    不可越底线?: string;
+    说话与反应脚本?: string;
     初始认知边界: CharacterKnowledgeBoundary;
     人际渊源: CharacterTie[];
     幕后当前日程: OffscreenAgendaState;
@@ -93,6 +97,7 @@ export interface ForeshadowingItem {
     建议回收阶段: string;
     触发或回收条件: string;
     状态: ForeshadowingStatus;
+    强度?: number;
     埋设回合?: number;
     埋设落点描述?: string;
     回收回合?: number;
@@ -148,12 +153,43 @@ export interface DynamicTrajectoryRecord {
     因果偏移: string;
 }
 
+export interface WorldPowerRuleCard {
+    名称: string;
+    核心法则: string;
+    层级或阶段: string;
+    禁忌与代价: string;
+}
+
+export interface WorldGeographySpecialty {
+    地域名称: string;
+    所属大区?: string;
+    风貌与生态: string;
+    特产与资源: string;
+    禁区与风险: string;
+}
+
+export interface WorldRelicLedgerItem {
+    名称: string;
+    品级与类别: string;
+    当前归属: string;
+    已知传闻?: string;
+    底层秘密?: string;
+}
+
+export interface StructuredWorldBible {
+    力量法则与禁忌: WorldPowerRuleCard[];
+    地理风物与特产: WorldGeographySpecialty[];
+    文明社会法则: string[];
+    关键奇物台账: WorldRelicLedgerItem[];
+}
+
 export interface DirectorWorldBible {
     version: 2;
     世界观表层摘要: string;
     顶层隐秘秩序: string;
     核心历史原罪: string;
     终局方向与逆推因果: string;
+    世界设定集?: StructuredWorldBible;
     空间阶梯: WorldTierStep[];
     前史导火索: PreOpeningIncident[];
     主角核心困局: ProtagonistDilemma;
@@ -287,6 +323,10 @@ export const 规范化导演圣经 = (raw: unknown): DirectorWorldBible => {
                     表层伪装: str(x.表层伪装),
                     真实诉求与利益底线: str(x.真实诉求与利益底线),
                     隐藏秘密: str(x.隐藏秘密),
+                    ...(str(x.性格反差) ? { 性格反差: str(x.性格反差) } : {}),
+                    ...(str(x.欲望与软肋) ? { 欲望与软肋: str(x.欲望与软肋) } : {}),
+                    ...(str(x.不可越底线) ? { 不可越底线: str(x.不可越底线) } : {}),
+                    ...(str(x.说话与反应脚本) ? { 说话与反应脚本: str(x.说话与反应脚本) } : {}),
                     初始认知边界: {
                         已知事实: strArr(boundary.已知事实),
                         盲区: strArr(boundary.盲区)
@@ -341,6 +381,7 @@ export const 规范化导演圣经 = (raw: unknown): DirectorWorldBible => {
                 建议回收阶段: str(x.建议回收阶段, '后续幕次'),
                 触发或回收条件: str(x.触发或回收条件),
                 状态: 合法伏笔状态(x.状态),
+                ...(Number.isFinite(Number(x.强度)) ? { 强度: Math.max(1, Math.min(10, Math.round(Number(x.强度)))) } : {}),
                 ...(Number.isFinite(Number(x.埋设回合)) ? { 埋设回合: Number(x.埋设回合) } : {}),
                 ...(str(x.埋设落点描述) ? { 埋设落点描述: str(x.埋设落点描述) } : {}),
                 ...(Number.isFinite(Number(x.回收回合)) ? { 回收回合: Number(x.回收回合) } : {}),
@@ -377,6 +418,44 @@ export const 规范化导演圣经 = (raw: unknown): DirectorWorldBible => {
 
     const dilemma = src.主角核心困局 && typeof src.主角核心困局 === 'object' ? src.主角核心困局 : {};
     const briefRaw = src.下回合导演简报 && typeof src.下回合导演简报 === 'object' ? src.下回合导演简报 : null;
+    const sbRaw = src.世界设定集 && typeof src.世界设定集 === 'object' ? src.世界设定集 : null;
+    const 世界设定集: StructuredWorldBible | undefined = sbRaw
+        ? {
+            力量法则与禁忌: Array.isArray(sbRaw.力量法则与禁忌)
+                ? sbRaw.力量法则与禁忌
+                    .filter((x: any) => x && typeof x === 'object' && (str(x.名称) || str(x.核心法则)))
+                    .map((x: any, idx: number) => ({
+                        名称: str(x.名称, `法则 ${idx + 1}`),
+                        核心法则: str(x.核心法则),
+                        层级或阶段: str(x.层级或阶段),
+                        禁忌与代价: str(x.禁忌与代价)
+                    }))
+                : [],
+            地理风物与特产: Array.isArray(sbRaw.地理风物与特产)
+                ? sbRaw.地理风物与特产
+                    .filter((x: any) => x && typeof x === 'object' && str(x.地域名称))
+                    .map((x: any) => ({
+                        地域名称: str(x.地域名称),
+                        ...(str(x.所属大区) ? { 所属大区: str(x.所属大区) } : {}),
+                        风貌与生态: str(x.风貌与生态),
+                        特产与资源: str(x.特产与资源),
+                        禁区与风险: str(x.禁区与风险)
+                    }))
+                : [],
+            文明社会法则: strArr(sbRaw.文明社会法则),
+            关键奇物台账: Array.isArray(sbRaw.关键奇物台账)
+                ? sbRaw.关键奇物台账
+                    .filter((x: any) => x && typeof x === 'object' && str(x.名称))
+                    .map((x: any) => ({
+                        名称: str(x.名称),
+                        品级与类别: str(x.品级与类别, '奇物'),
+                        当前归属: str(x.当前归属, '下落不明'),
+                        ...(str(x.已知传闻) ? { 已知传闻: str(x.已知传闻) } : {}),
+                        ...(str(x.底层秘密) ? { 底层秘密: str(x.底层秘密) } : {})
+                    }))
+                : []
+        }
+        : undefined;
 
     return {
         version: 2,
@@ -384,6 +463,12 @@ export const 规范化导演圣经 = (raw: unknown): DirectorWorldBible => {
         顶层隐秘秩序: str(src.顶层隐秘秩序),
         核心历史原罪: str(src.核心历史原罪),
         终局方向与逆推因果: str(src.终局方向与逆推因果),
+        ...(世界设定集 && (
+            世界设定集.力量法则与禁忌.length > 0
+            || 世界设定集.地理风物与特产.length > 0
+            || 世界设定集.文明社会法则.length > 0
+            || 世界设定集.关键奇物台账.length > 0
+        ) ? { 世界设定集 } : {}),
         空间阶梯,
         前史导火索,
         主角核心困局: {

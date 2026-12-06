@@ -37,7 +37,8 @@ import {
 } from '../../utils/worldbook';
 import { 构建主剧情难度摘要提示词 } from '../../prompts/runtime/promptOwnership';
 import { 获取内置提示词槽位内容 } from '../../utils/builtinPrompts';
-import { 按功能开关过滤提示词内容, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
+import { 按功能开关过滤提示词内容, 构建修炼体系附加块, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
+import { 构建功法体系协议文本, 数值_功法体系 } from '../../prompts/stats/kungfu';
 import { 构建主剧情COT内容 } from '../../prompts/core/cot';
 import { 提取叙事约束块, 是否有叙事约束 } from '../../utils/narrativeConstraint';
 import {
@@ -477,6 +478,8 @@ export const 构建系统提示词 = ({
             暗器: 取文本(装备原始?.暗器),
             背部: 取文本(装备原始?.背部),
             腰部: 取文本(装备原始?.腰部),
+            饰品: 取文本(装备原始?.饰品),
+            储物: 取文本(装备原始?.储物),
             坐骑: 取文本(装备原始?.坐骑)
         };
         const 主角视觉年龄 = 解析视觉年龄({
@@ -1579,7 +1582,12 @@ export const 构建系统提示词 = ({
         });
     const formatPromptEntries = enabledPrompts
         .filter(p => p.id === 'core_format')
-        .map(p => ({ id: p.id, content: 应用境界区块替换(应用写作设置(p.id, 渲染提示词文本(读取主剧情内置槽位覆盖(p.id, p.内容)))) }));
+        .map(p => {
+            const rawContent = (p.id === 'stat_kungfu' && p.内容 === 数值_功法体系.内容)
+                ? 构建修炼体系附加块(构建功法体系协议文本(openingConfig))
+                : p.内容;
+            return { id: p.id, content: 应用境界区块替换(应用写作设置(p.id, 渲染提示词文本(读取主剧情内置槽位覆盖(p.id, rawContent)))) };
+        });
     const otherPromptEntries = enabledPrompts
         .filter(p => p.id !== 'core_world'
             && p.id !== 'core_realm'
@@ -1594,7 +1602,12 @@ export const 构建系统提示词 = ({
             && p.id !== 'write_req'
             && !selectedCotPromptIds.includes(p.id)
             && p.类型 !== '难度设定')
-        .map(p => ({ id: p.id, content: 应用境界区块替换(应用写作设置(p.id, 渲染提示词文本(读取主剧情内置槽位覆盖(p.id, p.内容)))) }));
+        .map(p => {
+            const rawContent = (p.id === 'stat_kungfu' && p.内容 === 数值_功法体系.内容)
+                ? 构建修炼体系附加块(构建功法体系协议文本(openingConfig))
+                : p.内容;
+            return { id: p.id, content: 应用境界区块替换(应用写作设置(p.id, 渲染提示词文本(读取主剧情内置槽位覆盖(p.id, rawContent)))) };
+        });
     // 单独提取“参考文风”(write_style) 内容，供酒馆预设接管模式从世界书中精确剥离；普通模式不受影响。
     const 文风提示词内容 = otherPromptEntries
         .filter(item => item.id === 'write_style')

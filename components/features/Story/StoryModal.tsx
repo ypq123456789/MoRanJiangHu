@@ -90,15 +90,22 @@ const StoryModal: React.FC<Props> = ({ story, storyPlan, directorBible, worldEve
                                 <div key={item.id || item.表面载体} className="rounded-xl border border-gray-800 bg-black/35 p-3">
                                     <div className="flex items-center justify-between gap-2">
                                         <span className="text-sm font-semibold text-gray-100">{item.表面载体 || '未命名线索'}</span>
-                                        <span className={`rounded-full px-2 py-0.5 text-[10px] border ${
-                                            item.状态 === '已回收'
-                                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                                : item.状态 === '发酵中'
-                                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                                                    : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                                        }`}>
-                                            {item.状态}
-                                        </span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {typeof item.强度 === 'number' && (
+                                                <span className="rounded-full px-2 py-0.5 text-[10px] border border-purple-400/40 bg-purple-500/10 text-purple-200">
+                                                    强度 {item.强度}/10
+                                                </span>
+                                            )}
+                                            <span className={`rounded-full px-2 py-0.5 text-[10px] border ${
+                                                item.状态 === '已回收'
+                                                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                                    : item.状态 === '发酵中'
+                                                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                                                        : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+                                            }`}>
+                                                {item.状态}
+                                            </span>
+                                        </div>
                                     </div>
                                     {item.埋设落点描述 ? (
                                         <div className="mt-2 text-xs text-gray-300 leading-6">{item.埋设落点描述}</div>

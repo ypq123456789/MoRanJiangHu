@@ -17,6 +17,7 @@ import { NPC是否扶她, NPC是否男性或男娘 } from '../../../utils/npcGen
 import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
+import { 识别组织题材风格 } from '../../../utils/sectLibrary';
 
 interface Props {
     socialList: NPC结构[];
@@ -110,6 +111,7 @@ const SocialModal: React.FC<Props> = ({
     const [selectedId, setSelectedId] = useState<string | null>(
         sortedSocialList.length > 0 ? 获取NPC稳定ID(sortedSocialList[0], 0) : null
     );
+    const [activeDetailTab, setActiveDetailTab] = useState<'general' | 'appearance' | 'secret' | 'debug'>('general');
     const [香闺展示模式, set香闺展示模式] = useState<Record<string, 'text' | 'image'>>({});
     const [showFullBackground, setShowFullBackground] = useState(false);
     const [剧透真实名集合, set剧透真实名集合] = useState<Set<string>>(() => new Set());
@@ -132,8 +134,9 @@ const SocialModal: React.FC<Props> = ({
     const 资源文案 = 获取题材资源文案(openingConfig?.题材模式, openingConfig?.modeRuntimeProfile);
     const 界面文案 = 获取题材界面文案(openingConfig?.题材模式, openingConfig?.modeRuntimeProfile);
     const 组织名称 = String(playerSect?.名称 || '').trim();
-    const 当前组织为末世营地 = /末日|丧尸|营地|避难|安全点|据点|车队|搜救|后勤|巡逻|物资|燃油|口粮|弹药|尸群/u.test(JSON.stringify(playerSect || {}));
-    const 当前组织为无限流 = /主神|轮回|小队|奖励点|支线剧情|基因锁|主神空间|副本/u.test(JSON.stringify(playerSect || {}));
+    const 组织题材风格 = 识别组织题材风格(playerSect as any, openingConfig);
+    const 当前组织为末世营地 = 组织题材风格 === 'apocalypse';
+    const 当前组织为无限流 = 组织题材风格 === 'infinite';
     const 格式化关系状态 = React.useCallback((value?: string) => {
         const text = String(value || '').trim() || '萍水相逢';
         if (当前组织为末世营地) return text.replace(/同门/g, '同伴').replace(/门派成员/g, '营地成员');
@@ -183,6 +186,7 @@ const SocialModal: React.FC<Props> = ({
         setShowFullBackground(false);
         setImageViewer(null);
         setImageViewerZoom(1);
+        setActiveDetailTab('general');
     }, [selectedId]);
 
     const currentNPC = sortedSocialList.find((n, index) => 获取NPC稳定ID(n, index) === selectedId) || sortedSocialList[0];
@@ -204,6 +208,26 @@ const SocialModal: React.FC<Props> = ({
     const 展示女性扩展 = 当前角色是女性 && !当前角色是扶她 && Boolean(currentNPC?.是否主要角色);
     const 展示女性私密档案 = 展示女性扩展 && nsfwEnabled;
     const 展示男性私密档案 = 当前角色是男性 && Boolean(currentNPC?.是否主要角色) && nsfwEnabled && femboyNsfwEnabled;
+    const 可用详情选项卡 = React.useMemo(() => {
+        const tabs: Array<{ key: 'general' | 'appearance' | 'secret' | 'debug'; label: string; tone: 'gold' | 'pink' | 'sky' | 'debug' }> = [
+            { key: 'general', label: '通用档案', tone: 'gold' }
+        ];
+        if (展示女性扩展) {
+            tabs.push({ key: 'appearance', label: '绝世容颜', tone: 'pink' });
+        }
+        if (展示女性私密档案 || 展示男性私密档案) {
+            tabs.push({
+                key: 'secret',
+                label: 展示女性私密档案 ? '香闺密档' : '男性秘档',
+                tone: 展示女性私密档案 ? 'pink' : 'sky'
+            });
+        }
+        tabs.push({ key: 'debug', label: '私密图调试', tone: 'debug' });
+        return tabs;
+    }, [展示女性扩展, 展示女性私密档案, 展示男性私密档案]);
+    const 当前详情选项卡 = 可用详情选项卡.some((tab) => tab.key === activeDetailTab)
+        ? activeDetailTab
+        : 'general';
 
     // [DEBUG] 私密部位图片调试日志
     useEffect(() => {
@@ -682,12 +706,13 @@ const SocialModal: React.FC<Props> = ({
     const 名器标签框: React.FC<{ part: string }> = ({ part }) => {
         const archive = 读取部位名器档案(part);
         if (!archive) return null;
+        const isNone = archive.品质 === '无' || archive.名称 === '无名器' || archive.名称 === '无对应名器';
         return (
-            <div className="mb-2 rounded border border-fuchsia-800/35 bg-fuchsia-950/15 p-2">
+            <div className={`mb-2 rounded border p-2 ${isNone ? 'border-white/10 bg-black/30' : 'border-fuchsia-800/35 bg-fuchsia-950/15'}`}>
                 <div className="flex flex-wrap items-center gap-1.5 leading-none">
-                    <span className="text-[9px] font-bold tracking-[0.16em] text-fuchsia-300">名器</span>
-                    <span className="text-[11px] font-bold text-fuchsia-100">{archive.名称 || '无名器'}</span>
-                    <span className={`rounded border px-1.5 py-0.5 text-[8px] leading-none ${archive.品质 === '无' ? 'border-gray-700 text-gray-500' : 'border-wuxia-gold/40 text-wuxia-gold'}`}>{archive.品质 || '未定'}</span>
+                    <span className={`text-[9px] font-bold tracking-[0.16em] ${isNone ? 'text-gray-500' : 'text-fuchsia-300'}`}>名器</span>
+                    <span className={`text-[11px] font-bold ${isNone ? 'text-gray-400' : 'text-fuchsia-100'}`}>{archive.名称 || '无名器'}</span>
+                    <span className={`rounded border px-1.5 py-0.5 text-[8px] leading-none ${isNone ? 'border-gray-700 text-gray-500' : 'border-wuxia-gold/40 text-wuxia-gold'}`}>{archive.品质 || '未定'}</span>
                 </div>
             </div>
         );
@@ -1171,11 +1196,53 @@ const SocialModal: React.FC<Props> = ({
                                     </div>
                                 </div>
 
-                                {/* Two Column Layout for Details */}
-                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 relative z-10">
+                                {/* Tab Navigation Bar for Wide Dossier Layout */}
+                                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3 shrink-0" role="tablist" aria-label="人物档案选项卡">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {可用详情选项卡.filter((tab) => tab.key !== 'debug').map((tab) => {
+                                            const active = 当前详情选项卡 === tab.key;
+                                            const activeClass = tab.tone === 'pink'
+                                                ? 'border-pink-400/60 bg-pink-950/35 text-pink-200 shadow-[0_0_12px_rgba(244,114,182,0.18)]'
+                                                : tab.tone === 'sky'
+                                                    ? 'border-sky-400/60 bg-sky-950/35 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.18)]'
+                                                    : 'border-wuxia-gold/60 bg-wuxia-gold/15 text-wuxia-gold shadow-[0_0_12px_rgba(212,175,55,0.18)]';
+                                            return (
+                                                <button
+                                                    key={tab.key}
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={active}
+                                                    onClick={() => setActiveDetailTab(tab.key)}
+                                                    className={`px-4 py-1.5 rounded-lg border text-xs font-serif tracking-[0.16em] transition-all cursor-pointer ${
+                                                        active
+                                                            ? activeClass
+                                                            : 'border-white/10 bg-black/45 text-gray-400 hover:text-gray-200 hover:border-white/25'
+                                                    }`}
+                                                >
+                                                    {tab.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={当前详情选项卡 === 'debug'}
+                                        onClick={() => setActiveDetailTab((prev) => prev === 'debug' ? 'general' : 'debug')}
+                                        className={`px-3 py-1 rounded-lg border text-[11px] font-mono transition-all cursor-pointer ${
+                                            当前详情选项卡 === 'debug'
+                                                ? 'border-yellow-500/60 bg-yellow-950/40 text-yellow-300'
+                                                : 'border-yellow-700/30 bg-black/35 text-yellow-400/70 hover:text-yellow-300 hover:border-yellow-600/50'
+                                        }`}
+                                    >
+                                        🔍 私密图调试
+                                    </button>
+                                </div>
 
-                                    {/* Left Column: Stats & Relationships (7/12 width) */}
-                                    <div className="lg:col-span-7 space-y-6">
+                                {/* Tabbed Wide Layout for Details */}
+                                <div className="relative z-10 w-full space-y-6">
+                                    {当前详情选项卡 === 'general' && (
+                                        <div className="space-y-6 animate-fadeIn">
                                         {/* Shared Bio Section (For both Male and Female) */}
                                         <div className="bg-black/40 p-5 border border-white/10 rounded-xl relative overflow-hidden group hover:border-wuxia-gold/30 transition-colors shadow-lg">
                                             <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full filter blur-2xl group-hover:bg-wuxia-gold/5 transition-colors"></div>
@@ -1193,7 +1260,7 @@ const SocialModal: React.FC<Props> = ({
                                                 <span className="w-1.5 h-1.5 rotate-45 bg-sky-400/70"></span>
                                                 角色属性与随身状态
                                             </h4>
-                                            <div className="mb-4 grid grid-cols-3 gap-2">
+                                            <div className="mb-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                                                 {NPC基础属性.map(([label, value]) => (
                                                     <div key={label} className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
                                                         <div className="text-[10px] tracking-[0.18em] text-gray-500">{label}</div>
@@ -1201,7 +1268,7 @@ const SocialModal: React.FC<Props> = ({
                                                     </div>
                                                 ))}
                                             </div>
-                                            <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
+                                            <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
                                                 <div className="rounded-lg border border-amber-500/20 bg-amber-950/10 p-3">
                                                     <div className="mb-2 text-[10px] tracking-[0.2em] text-amber-300/80">出身背景</div>
                                                     <div className="text-sm font-serif text-amber-100">{NPC出身背景?.名称 || '暂无记录'}</div>
@@ -1222,7 +1289,7 @@ const SocialModal: React.FC<Props> = ({
                                                     ) : <span className="text-xs text-gray-600">暂无天赋记录</span>}
                                                 </div>
                                             </div>
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                                 <div className="rounded-lg border border-white/10 bg-black/30 p-3">
                                                     <div className="mb-2 text-[10px] tracking-[0.2em] text-wuxia-gold/70">装备</div>
                                                     <div className="space-y-1 text-xs text-gray-300">
@@ -1292,7 +1359,7 @@ const SocialModal: React.FC<Props> = ({
                                                         <span className="w-1.5 h-1.5 rotate-45 bg-amber-400/70"></span>
                                                         动态状态
                                                     </h4>
-                                                    <div className="grid sm:grid-cols-2 gap-3">
+                                                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                                         {npcLocation && (
                                                             <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
                                                                 <div className="text-[10px] tracking-[0.18em] text-gray-500">当前位置</div>
@@ -1340,12 +1407,10 @@ const SocialModal: React.FC<Props> = ({
                                                     <span className="text-[10px] text-cyan-500/50 tracking-widest border border-cyan-900/50 px-2 py-0.5 rounded font-mono">DYNAMIC VARIABLES</span>
                                                 </div>
                                                 {展示女性扩展 && (
-                                                    <div className="grid sm:grid-cols-2 gap-3 relative z-10">
+                                                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 relative z-10">
                                                         <RelationTag label="核心性格特征" value={currentNPC.核心性格特征} accent="text-cyan-200" />
                                                         <RelationTag label="好感突破条件" value={currentNPC.好感度突破条件} accent="text-emerald-200" />
-                                                        <div className="sm:col-span-2">
-                                                            <RelationTag label="关系突破条件" value={currentNPC.关系突破条件} accent="text-amber-200" />
-                                                        </div>
+                                                        <RelationTag label="关系突破条件" value={currentNPC.关系突破条件} accent="text-amber-200" />
                                                     </div>
                                                 )}
                                                 <div className="mt-4 p-4 border border-pink-900/30 bg-black/40 rounded-lg relative z-10">
@@ -1359,7 +1424,7 @@ const SocialModal: React.FC<Props> = ({
                                                         <div className="text-[10px] text-gray-500 font-mono">Count: {当前关系网.length}</div>
                                                     </div>
                                                     {当前关系网.length > 0 ? (
-                                                        <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-2">
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto custom-scrollbar pr-2">
                                                             {当前关系网.map((edge, idx) => (
                                                                 <div key={`${edge.对象姓名}_${edge.关系}_${idx}`} className="bg-pink-950/10 border-l-2 border-pink-900/40 rounded-r p-2 hover:bg-pink-900/20 transition-colors">
                                                                     <div className="flex justify-between items-start mb-1">
@@ -1436,42 +1501,39 @@ const SocialModal: React.FC<Props> = ({
                                                 )}
                                             </div>
                                         </div>
-                                    </div>
+                                        </div>
+                                    )}
 
-                                    {/* Right Column: Intimate Details & Female Expansions (5/12 width) */}
-                                    <div className="lg:col-span-5 space-y-6">
-                                        {/* [DEBUG] 私密部位图片调试面板 */}
-                                        {currentNPC && (
-                                            <details className="rounded-lg border border-yellow-600/40 bg-yellow-950/20 p-3 text-[10px] font-mono text-yellow-200/80">
-                                                <summary className="cursor-pointer text-yellow-400 font-bold text-xs mb-2">🔍 私密图调试面板 — {currentNPC.姓名}</summary>
-                                                <div className="space-y-1 mt-2">
-                                                    <div>nsfwEnabled: <b className={nsfwEnabled ? 'text-green-400' : 'text-red-400'}>{String(nsfwEnabled)}</b></div>
-                                                    <div>femboyNsfwEnabled: <b className={femboyNsfwEnabled ? 'text-green-400' : 'text-red-400'}>{String(femboyNsfwEnabled)}</b></div>
-                                                    <div>性别: <b>{currentNPC.性别}</b> | 是否主要角色: <b className={currentNPC?.是否主要角色 ? 'text-green-400' : 'text-red-400'}>{String(currentNPC?.是否主要角色)}</b></div>
-                                                    <div>当前角色是女性: <b className={当前角色是女性 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是女性)}</b> | 当前角色是男性: <b className={当前角色是男性 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是男性)}</b> | 扶她: <b className={当前角色是扶她 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是扶她)}</b></div>
-                                                    <div>展示女性扩展: <b className={展示女性扩展 ? 'text-green-400' : 'text-red-400'}>{String(展示女性扩展)}</b> | 展示女性私密档案: <b className={展示女性私密档案 ? 'text-green-400' : 'text-red-400'}>{String(展示女性私密档案)}</b> | 展示男性私密档案: <b className={展示男性私密档案 ? 'text-green-400' : 'text-red-400'}>{String(展示男性私密档案)}</b></div>
-                                                    <div className="border-t border-yellow-600/30 pt-1 mt-1">
-                                                        {(['胸部', '小穴', '屁穴', '肉棒'] as 香闺秘档部位类型[]).map(part => {
-                                                            const result = 读取香闺秘档图片结果(currentNPC, part);
-                                                            const url = 获取图片展示地址(result);
-                                                            const raw = (currentNPC as any)?.图片档案?.香闺秘档部位档案?.[part];
-                                                            return (
-                                                                <div key={part} className="flex items-center gap-2 py-0.5">
-                                                                    <span className="text-yellow-400 w-10">{part}:</span>
-                                                                    <span className={url ? 'text-green-400' : 'text-red-400'}>{url ? '有图' : '无图'}</span>
-                                                                    {raw && <span className="text-gray-500">原始状态={raw?.状态 || '?'}</span>}
-                                                                    {raw?.图片URL && <span className="text-gray-600 truncate max-w-[150px]" title={raw.图片URL}>URL={raw.图片URL.slice(0, 40)}...</span>}
-                                                                    {!raw && <span className="text-gray-600">无原始记录</span>}
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-                                            </details>
-                                        )}
-                                        {/* Female Main Role Extension */}
-                                        {展示女性扩展 ? (
-                                            <div className="space-y-6 animate-fadeIn">
+                                    {/* Debug Tab Panel */}
+                                    {当前详情选项卡 === 'debug' && currentNPC && (
+                                        <div className="rounded-xl border border-yellow-600/40 bg-yellow-950/20 p-5 text-xs font-mono text-yellow-200/80 animate-fadeIn space-y-2">
+                                            <div className="text-yellow-400 font-bold text-sm mb-2">🔍 私密图调试面板 — {currentNPC.姓名}</div>
+                                            <div>nsfwEnabled: <b className={nsfwEnabled ? 'text-green-400' : 'text-red-400'}>{String(nsfwEnabled)}</b> | femboyNsfwEnabled: <b className={femboyNsfwEnabled ? 'text-green-400' : 'text-red-400'}>{String(femboyNsfwEnabled)}</b></div>
+                                            <div>性别: <b>{currentNPC.性别}</b> | 是否主要角色: <b className={currentNPC?.是否主要角色 ? 'text-green-400' : 'text-red-400'}>{String(currentNPC?.是否主要角色)}</b></div>
+                                            <div>当前角色是女性: <b className={当前角色是女性 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是女性)}</b> | 当前角色是男性: <b className={当前角色是男性 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是男性)}</b> | 扶她: <b className={当前角色是扶她 ? 'text-green-400' : 'text-gray-500'}>{String(当前角色是扶她)}</b></div>
+                                            <div>展示女性扩展: <b className={展示女性扩展 ? 'text-green-400' : 'text-red-400'}>{String(展示女性扩展)}</b> | 展示女性私密档案: <b className={展示女性私密档案 ? 'text-green-400' : 'text-red-400'}>{String(展示女性私密档案)}</b> | 展示男性私密档案: <b className={展示男性私密档案 ? 'text-green-400' : 'text-red-400'}>{String(展示男性私密档案)}</b></div>
+                                            <div className="border-t border-yellow-600/30 pt-2 mt-2 space-y-1">
+                                                {(['胸部', '小穴', '屁穴', '肉棒'] as 香闺秘档部位类型[]).map(part => {
+                                                    const result = 读取香闺秘档图片结果(currentNPC, part);
+                                                    const url = 获取图片展示地址(result);
+                                                    const raw = (currentNPC as any)?.图片档案?.香闺秘档部位档案?.[part];
+                                                    return (
+                                                        <div key={part} className="flex items-center gap-2 py-0.5">
+                                                            <span className="text-yellow-400 w-10">{part}:</span>
+                                                            <span className={url ? 'text-green-400' : 'text-red-400'}>{url ? '有图' : '无图'}</span>
+                                                            {raw && <span className="text-gray-500">原始状态={raw?.状态 || '?'}</span>}
+                                                            {raw?.图片URL && <span className="text-gray-400 truncate max-w-[360px]" title={raw.图片URL}>URL={raw.图片URL.slice(0, 80)}...</span>}
+                                                            {!raw && <span className="text-gray-600">无原始记录</span>}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Appearance Tab Panel */}
+                                    {当前详情选项卡 === 'appearance' && 展示女性扩展 && (
+                                        <div className="space-y-6 animate-fadeIn">
 
                                                 {/* Appearance Section */}
                                                 <div className="bg-gradient-to-br from-pink-950/10 to-black/60 p-5 border border-pink-900/30 rounded-xl relative overflow-hidden shadow-lg group">
@@ -1509,9 +1571,13 @@ const SocialModal: React.FC<Props> = ({
                                                         </div>
                                                     </div>
                                                 </div>
+                                        </div>
+                                    )}
 
-                                                {展示女性私密档案 && (
-                                                    <div className="relative bg-black/40 border border-pink-900/40 rounded-xl p-5 shadow-lg group hover:border-pink-900/60 transition-colors">
+                                    {/* Female Secret Tab Panel */}
+                                    {当前详情选项卡 === 'secret' && 展示女性私密档案 && (
+                                        <div className="space-y-6 animate-fadeIn">
+                                            <div className="relative bg-black/40 border border-pink-900/40 rounded-xl p-5 shadow-lg group hover:border-pink-900/60 transition-colors">
                                                         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-pink-900/50 via-pink-500/20 to-transparent"></div>
                                                         <div className="flex items-center justify-between mb-5 relative z-10">
                                                             <h4 className="text-pink-400 font-serif font-bold text-sm flex items-center gap-2 tracking-widest">
@@ -1652,10 +1718,12 @@ const SocialModal: React.FC<Props> = ({
                                                             </div>
                                                         </div>
                                                     </div>
-                                                )}
-                                            </div>
-                                        ) : 展示男性私密档案 ? (
-                                            <div className="space-y-6 animate-fadeIn">
+                                        </div>
+                                    )}
+
+                                    {/* Male Secret Tab Panel */}
+                                    {当前详情选项卡 === 'secret' && !展示女性私密档案 && 展示男性私密档案 && (
+                                        <div className="space-y-6 animate-fadeIn">
                                                 <div className="bg-gradient-to-br from-sky-950/20 to-black/60 p-5 border border-sky-700/40 rounded-xl relative overflow-hidden shadow-lg">
                                                     <h4 className="flex items-center gap-2 text-sky-200 font-serif font-bold mb-3 uppercase tracking-widest text-sm">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-sky-300/70"></span>
@@ -1706,21 +1774,8 @@ const SocialModal: React.FC<Props> = ({
                                                         </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        ) : (
-                                            <div className="h-full flex flex-col items-center justify-center opacity-55 bg-black/20 rounded-xl border border-dashed border-white/10 p-8 text-center min-h-[300px]">
-                                                <div className="text-4xl mb-4 font-serif text-wuxia-gold/50 inline-flex">
-                                                    {当前角色是女性 ? <IconHeart size={36} /> : <IconMars size={36} />}
-                                                </div>
-                                                <div className="text-sm font-serif text-gray-500 tracking-widest uppercase">
-                                                    {当前角色是女性 ? '女性扩展档案待激活' : '男性同伴档案已折叠'}
-                                                </div>
-                                                <div className="text-[10px] text-gray-600 mt-2 font-mono">
-                                                    {当前角色是女性 ? 'SET AS IMPORTANT TO UNLOCK EXTENDED PROFILE' : 'CONFIDENTIAL INFO NOT AVAILABLE'}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : (

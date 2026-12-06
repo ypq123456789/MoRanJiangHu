@@ -210,10 +210,10 @@ describe('江湖手记', () => {
         open('行头');
         expect([...container.querySelectorAll('.journal-outfit dd')].map(el => el.textContent))
             .toEqual(['细鳞软甲', '旧布里衣', '玉佩']);
-        expect(container.querySelectorAll('.journal-details dt')).toHaveLength(13);
+        expect(container.querySelectorAll('.journal-details dt')).toHaveLength(15);
         rerender(<LeftPanel 角色={{} as any} />);
         expect(screen.getByText('暂无穿戴')).toBeTruthy();
-        expect(screen.getAllByText('空位')).toHaveLength(13);
+        expect(screen.getAllByText('空位')).toHaveLength(15);
     });
 
     it('数值变化提示在超时后自动清除，读数变为无效值时立即清除旧提示', () => {

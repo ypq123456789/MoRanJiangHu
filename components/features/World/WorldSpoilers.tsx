@@ -102,3 +102,117 @@ export function WorldTiers({ tiers }: { tiers: 玩家可见世界圣经概览['�
         </Spoiler>
     );
 }
+
+type WorldBibleModuleTab = 'power' | 'geography' | 'society' | 'relics';
+
+export function StructuredWorldBiblePanel({
+    bible,
+    compact = false
+}: {
+    bible?: 玩家可见世界圣经概览['世界设定集'];
+    compact?: boolean;
+}) {
+    const [tab, setTab] = useState<WorldBibleModuleTab>('power');
+    if (!bible) return null;
+    const powerRules = bible.力量法则与禁忌 || [];
+    const geos = bible.地理风物与特产 || [];
+    const laws = bible.文明社会法则 || [];
+    const relics = bible.关键奇物台账 || [];
+    if (!powerRules.length && !geos.length && !laws.length && !relics.length) return null;
+
+    const tabs: Array<{ id: WorldBibleModuleTab; label: string; count: number }> = [
+        { id: 'power', label: '力量法则', count: powerRules.length },
+        { id: 'geography', label: '地理风物', count: geos.length },
+        { id: 'society', label: '文明社会', count: laws.length },
+        { id: 'relics', label: '奇物台账', count: relics.length }
+    ];
+
+    return (
+        <section className={compact
+            ? 'rounded-3xl border border-wuxia-gold/20 bg-black/50 p-4 space-y-3'
+            : 'rounded-2xl border border-wuxia-gold/25 bg-black/35 p-5 space-y-4'}
+        >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className={compact ? 'text-xs font-bold tracking-[0.18em] text-wuxia-gold' : 'text-sm font-serif font-bold text-wuxia-gold tracking-[0.22em]'}>
+                    结构化世界设定集
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                    {tabs.map((item) => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setTab(item.id)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] transition-colors ${
+                                tab === item.id
+                                    ? 'border-wuxia-gold/50 bg-wuxia-gold/15 text-wuxia-gold font-semibold'
+                                    : 'border-gray-700/80 bg-black/30 text-gray-400 hover:border-wuxia-gold/30 hover:text-gray-200'
+                            }`}
+                        >
+                            {item.label}（{item.count}）
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {tab === 'power' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {powerRules.length > 0 ? powerRules.map((rule, idx) => (
+                        <div key={`power-${idx}`} className="rounded-xl border border-gray-800 bg-black/35 p-3.5 text-xs leading-6">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-amber-200">{rule.名称}</span>
+                                {rule.层级或阶段 && (
+                                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">
+                                        {rule.层级或阶段}
+                                    </span>
+                                )}
+                            </div>
+                            {rule.核心法则 && <div className="mt-1.5 text-gray-300">{rule.核心法则}</div>}
+                            {rule.禁忌与代价 && <div className="mt-1 text-red-300/90"><span className="text-gray-500">禁忌代价：</span>{rule.禁忌与代价}</div>}
+                        </div>
+                    )) : <div className="text-xs text-gray-500 italic">暂未记录独立力量法则条目。</div>}
+                </div>
+            )}
+
+            {tab === 'geography' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {geos.length > 0 ? geos.map((geo, idx) => (
+                        <div key={`geo-${idx}`} className="rounded-xl border border-gray-800 bg-black/35 p-3.5 text-xs leading-6">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-emerald-200">{geo.地域名称}</span>
+                                {geo.所属大区 && <span className="text-[10px] text-gray-400">{geo.所属大区}</span>}
+                            </div>
+                            {geo.风貌与生态 && <div className="mt-1.5 text-gray-300">{geo.风貌与生态}</div>}
+                            {geo.特产与资源 && <div className="mt-1 text-cyan-200/90"><span className="text-gray-500">特产资源：</span>{geo.特产与资源}</div>}
+                            {geo.禁区与风险 && <div className="mt-1 text-amber-200/85"><span className="text-gray-500">禁区风险：</span>{geo.禁区与风险}</div>}
+                        </div>
+                    )) : <div className="text-xs text-gray-500 italic">暂未记录地理风物条目。</div>}
+                </div>
+            )}
+
+            {tab === 'society' && (
+                <div className="space-y-2">
+                    {laws.length > 0 ? laws.map((law, idx) => (
+                        <div key={`law-${idx}`} className="rounded-xl border border-gray-800 bg-black/35 px-3.5 py-2.5 text-xs leading-6 text-gray-300">
+                            <span className="mr-2 font-mono text-wuxia-gold">0{idx + 1}.</span>{law}
+                        </div>
+                    )) : <div className="text-xs text-gray-500 italic">暂未记录独立社会法则。</div>}
+                </div>
+            )}
+
+            {tab === 'relics' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {relics.length > 0 ? relics.map((relic, idx) => (
+                        <div key={`relic-${idx}`} className="rounded-xl border border-gray-800 bg-black/35 p-3.5 text-xs leading-6">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-wuxia-gold">{relic.名称}</span>
+                                <span className="rounded-full border border-wuxia-gold/30 px-2 py-0.5 text-[10px] text-wuxia-gold">{relic.品级与类别}</span>
+                            </div>
+                            <div className="mt-1 text-gray-400">当前传闻归属：{relic.当前归属}</div>
+                            {relic.已知传闻 && <div className="mt-1 text-gray-300">{relic.已知传闻}</div>}
+                        </div>
+                    )) : <div className="text-xs text-gray-500 italic">暂未记录关键奇物台账。</div>}
+                </div>
+            )}
+        </section>
+    );
+}

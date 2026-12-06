@@ -5,6 +5,9 @@ import {
     选择NPC匹配地图节点,
     校验人物房间层级,
     检查主角落点房间,
+    提取场所子地点候选,
+    构建缺失子地点补录方案,
+    自动补齐无房场所状态,
 } from '../utils/mapNpcLocation';
 import { 构建地点树 } from '../utils/locationTree';
 
@@ -85,6 +88,61 @@ describe('主角落点必须在房间层', () => {
         expect(结果.全部在房间).toBe(false);
         expect(结果.越界.map(item => item.姓名)).toContain('俞振海');
         expect(结果.越界.map(item => item.姓名)).not.toContain('巡城卫');
+    });
+
+    it('零成本子地点候选提取按「在场NPC位置 > 环境附注 > 正文线索 > 场景语义派生」优先级收敛', () => {
+        expect(提取场所子地点候选({
+            venueName: '废弃排污渠',
+            social: [{ 姓名: '林汐', 是否在场: true, 位置路径: '东境 > 青溪 > 废弃排污渠 > 闸室' }],
+            bodyText: '冷风从杂物室的窗棂缝隙灌入。'
+        })).toEqual({ roomName: '闸室', source: 'social' });
+
+        expect(提取场所子地点候选({
+            venueName: '废弃排污渠',
+            env: { 具体地点: '废弃排污渠（值守室）' },
+            bodyText: '冷风从杂物室的窗棂缝隙灌入。'
+        })).toEqual({ roomName: '值守室', source: 'env' });
+
+        expect(提取场所子地点候选({
+            venueName: '废弃排污渠',
+            bodyText: '阴冷的风从杂物室的窗棂缝隙灌入，夹杂着陈年旧符纸的气味。'
+        })).toEqual({ roomName: '杂物室', source: 'body' });
+
+        expect(提取场所子地点候选({
+            venueName: '废弃排污渠',
+            bodyText: '四周一片漆黑。'
+        })).toEqual({ roomName: '渠内深处', source: 'derived' });
+    });
+
+    it('自动补齐无房场所状态会一次补全子地点节点与环境具体地点，且具备幂等性', () => {
+        const layersWithoutRoom = 地图层级.filter(node => node.层级 !== '子地点');
+        const envAtSewer = { ...env, 具体地点: '废弃排污渠' } as any;
+        const sewerLayers = layersWithoutRoom.map(n => n.ID === 'v' ? { ...n, 名称: '废弃排污渠' } : n);
+
+        const patch = 构建缺失子地点补录方案({
+            layers: sewerLayers,
+            env: envAtSewer,
+            bodyText: '水声在地下暗处回响，杂物室的窗棂缝隙透进微光。'
+        });
+        expect(patch?.roomNode).toMatchObject({ 名称: '杂物室', 层级: '子地点', 父级ID: 'v' });
+        expect(patch?.nextSpecificLocation).toBe('废弃排污渠 > 杂物室');
+
+        const repaired = 自动补齐无房场所状态({
+            world: { 地图层级: sewerLayers } as any,
+            env: envAtSewer,
+            bodyText: '水声在地下暗处回响，杂物室的窗棂缝隙透进微光。'
+        });
+        expect(repaired.repaired).toBe(true);
+        expect(repaired.roomName).toBe('杂物室');
+        expect(repaired.env.具体地点).toBe('废弃排污渠 > 杂物室');
+        const nextTree = 构建地点树(repaired.world, repaired.env);
+        expect(nextTree.当前节点?.层级).toBe('子地点');
+        expect(nextTree.当前节点?.名称).toBe('杂物室');
+        expect(检查主角落点房间(nextTree)).toBe('');
+
+        // 二次执行幂等，不重复建房
+        const second = 自动补齐无房场所状态({ world: repaired.world, env: repaired.env });
+        expect(second.repaired).toBe(false);
     });
 });
 

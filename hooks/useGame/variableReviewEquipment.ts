@@ -31,7 +31,8 @@ const destinations = (item: any, reference: string, player: boolean): string[] =
         if (aliases[explicit]) return [aliases[explicit]];
     }
     const targets = new Set<string>();
-    if ((item?.类型 === '饰品' || !item && /(?:项链|颈链|吊坠)$/u.test(reference)) && /项链|颈链|吊坠/u.test(text)) targets.add(player ? '腰部' : '饰品');
+    if ((item?.类型 === '饰品' || !item && /(?:项链|颈链|吊坠|玉佩|挂坠)$/u.test(reference)) && /项链|颈链|吊坠|玉佩|挂坠/u.test(text)) targets.add('饰品');
+    if (player && item?.类型 === '储物') targets.add('储物');
     if ((!item && /(?:短袖|T恤|衬衫|上衣)$/u.test(reference) || item && /防具|上衣|服装|装备|防护装备/u.test(item.类型 || '')) && /短袖|T恤|衬衫|上衣/u.test(text)) targets.add(player ? '胸部' : '服装');
     if ((!item && /(?:运动鞋|布鞋|皮鞋|长靴|短靴|鞋履)$/u.test(reference) || item && /防具|鞋履|装备|防护装备/u.test(item.类型 || '')) && /运动鞋|布鞋|皮鞋|长靴|短靴|鞋履/u.test(text)) targets.add(player ? '足部' : '鞋履');
     // 禁止无类型的名称猜测覆盖明确相反的物品类型。

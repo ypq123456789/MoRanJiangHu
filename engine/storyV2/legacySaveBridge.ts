@@ -158,13 +158,52 @@ export const 从状态构建2_0导演圣经 = (params: {
                 触发或回收条件: `沿着「${carrier}」的线索追查关联人物与异动`,
                 状态: '已埋设'
             };
-        })
+        }),
+        世界设定集: {
+            力量法则与禁忌: [
+                {
+                    名称: '体系基础运转法则',
+                    核心法则: '高阶战力与资源稀缺严格挂钩，能力施展依赖境界积累、身心状态与载体承载。',
+                    层级或阶段: '由浅入深的多层级成长体系',
+                    禁忌与代价: '强行越境或透支根基将遭反噬、伤损与势力追责。'
+                }
+            ],
+            地理风物与特产: (Array.isArray(world?.地图层级) ? world.地图层级 : [])
+                .filter((node: any) => node && (node.层级 === '大地点' || node.层级 === '中地点') && typeof node.名称 === 'string')
+                .slice(0, 5)
+                .map((node: any) => ({
+                    地域名称: node.名称,
+                    ...(node.归属?.大地点 && node.归属.大地点 !== node.名称 ? { 所属大区: node.归属.大地点 } : {}),
+                    风貌与生态: (typeof node.描述 === 'string' && node.描述.trim()) ? node.描述.trim() : '地势与势力生态错综复杂',
+                    特产与资源: '地方特有物产与各方争夺通道',
+                    禁区与风险: (typeof node.叙事核心 === 'string' && node.叙事核心.trim()) ? node.叙事核心.trim() : '势力暗流与探索门槛并存'
+                })),
+            文明社会法则: [
+                worldPrompt ? worldPrompt.slice(0, 120).replace(/\s+/g, ' ').trim() : '各方势力遵循地盘规矩与等价交换秩序，弱肉强食却受高层潜规则制衡。'
+            ],
+            关键奇物台账: factionLedgers
+                .slice(0, 4)
+                .filter((f) => f.真实诉求与暗中图谋)
+                .map((f, idx) => ({
+                    名称: `${f.名称}镇派要物（线索${idx + 1}）`,
+                    品级与类别: '核心秘宝/权柄凭证',
+                    当前归属: f.名称,
+                    已知传闻: f.对外公开立场 || '各方忌惮却罕见其真容',
+                    底层秘密: f.真实诉求与暗中图谋
+                }))
+        }
     });
 };
 
 export interface 玩家可见世界圣经概览 {
     世界观表层摘要: string;
     当前幕次: number;
+    世界设定集?: {
+        力量法则与禁忌: Array<{ 名称: string; 核心法则: string; 层级或阶段: string; 禁忌与代价: string }>;
+        地理风物与特产: Array<{ 地域名称: string; 所属大区?: string; 风貌与生态: string; 特产与资源: string; 禁区与风险: string }>;
+        文明社会法则: string[];
+        关键奇物台账: Array<{ 名称: string; 品级与类别: string; 当前归属: string; 已知传闻?: string }>;
+    };
     空间阶梯: Array<{
         层级序号: number;
         层级名称: string;
@@ -202,9 +241,33 @@ export const 提取玩家可见世界圣经概览 = (
             关键势力与人物: Array.isArray(act.关键势力与人物) ? act.关键势力与人物.map(publicText) : [],
             当前状态: act.当前状态 || '推进中'
         }));
+    const sb = bible.世界设定集;
+    const 玩家可见世界设定集 = sb ? {
+        力量法则与禁忌: (sb.力量法则与禁忌 || []).map((rule) => ({
+            名称: publicText(rule.名称),
+            核心法则: publicText(rule.核心法则),
+            层级或阶段: publicText(rule.层级或阶段),
+            禁忌与代价: publicText(rule.禁忌与代价)
+        })),
+        地理风物与特产: (sb.地理风物与特产 || []).map((geo) => ({
+            地域名称: publicText(geo.地域名称),
+            ...(geo.所属大区 ? { 所属大区: publicText(geo.所属大区) } : {}),
+            风貌与生态: publicText(geo.风貌与生态),
+            特产与资源: publicText(geo.特产与资源),
+            禁区与风险: publicText(geo.禁区与风险)
+        })),
+        文明社会法则: (sb.文明社会法则 || []).map((law) => publicText(law)).filter(Boolean),
+        关键奇物台账: (sb.关键奇物台账 || []).map((relic) => ({
+            名称: publicText(relic.名称),
+            品级与类别: publicText(relic.品级与类别),
+            当前归属: publicText(relic.当前归属),
+            ...(relic.已知传闻 ? { 已知传闻: publicText(relic.已知传闻) } : {})
+        }))
+    } : undefined;
     return {
         世界观表层摘要: publicText(bible.世界观表层摘要 || ''),
         当前幕次: currentAct,
+        ...(玩家可见世界设定集 ? { 世界设定集: 玩家可见世界设定集 } : {}),
         空间阶梯: (bible.空间阶梯 || []).map(tier => ({
             ...tier, 层级名称: publicText(tier.层级名称), 典型区域: tier.典型区域.map(publicText),
             准入壁垒: publicText(tier.准入壁垒), 核心资源与垄断者: publicText(tier.核心资源与垄断者), 主要压迫冲突: publicText(tier.主要压迫冲突)

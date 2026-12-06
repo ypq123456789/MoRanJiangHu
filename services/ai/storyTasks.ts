@@ -1015,6 +1015,8 @@ export const generateVariableCalibrationUpdate = async (
         expandedCurrencySystem?: any;
         /** 多货币汇率系统：当前世界状态（用于消费汇率生成任务） */
         world?: any;
+        /** 本局题材开局配置 */
+        openingConfig?: any;
     },
     apiConfig: 当前可用接口结构,
     signal?: AbortSignal,
@@ -1052,7 +1054,8 @@ export const generateVariableCalibrationUpdate = async (
         worldEvolutionEnabled: params.worldEvolutionUpdated === true,
         worldEvolutionUpdated: params.worldEvolutionUpdated === true,
         survivalNeedsEnabled: params.survivalNeedsEnabled !== false,
-        cultivationSystemEnabled: params.cultivationSystemEnabled !== false
+        cultivationSystemEnabled: params.cultivationSystemEnabled !== false,
+        openingConfig: params.openingConfig
     }).trim();
     const 去重后的系统补充提示词 = (() => {
         const source = (systemPrompt || '').trim();
@@ -1095,7 +1098,8 @@ export const generateVariableCalibrationUpdate = async (
             role: 'system',
             content: `【职责】\n${构建变量模型职责提示词({
                 survivalNeedsEnabled: params.survivalNeedsEnabled !== false,
-                cultivationSystemEnabled: params.cultivationSystemEnabled !== false
+                cultivationSystemEnabled: params.cultivationSystemEnabled !== false,
+                openingConfig: params.openingConfig
             })}`
         },
         ...(去重后的系统补充提示词

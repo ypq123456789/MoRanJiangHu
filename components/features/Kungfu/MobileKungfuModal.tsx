@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { 功法结构 } from '../../../models/kungfu';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
-import { 获取题材界面文案 } from '../../../utils/resourceLabels';
+import { 获取题材界面文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
 import { 格式化能力类别 } from '../../../utils/abilityCategoryLabels';
 import { 是否自定义模式运行时配置 } from '../../../utils/effectiveTopicProfile';
 import type { ModeRuntimeProfile, 题材模式类型 } from '../../../models/system';
@@ -59,12 +59,14 @@ const 获取移动功法文案 = (topicMode?: string, runtimeProfile?: ModeRunti
 
 const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, onClose, topicMode, runtimeProfile }) => {
     const 文案 = 获取移动功法文案(topicMode, runtimeProfile);
+    const 资源文案 = 获取题材资源文案(topicMode as 题材模式类型 | undefined, runtimeProfile);
+    const 题材默认能量 = 资源文案.能量 || '内力';
     const 使用自定义类别 = 是否自定义模式运行时配置(runtimeProfile, topicMode as 题材模式类型 | undefined);
     // 官方模式保持移动端历史展示（直接渲染原始类别），仅自定义模式包走统一类别换源
     const 显示类别 = (value?: string) => (
         使用自定义类别 ? 格式化能力类别(value, topicMode as 题材模式类型 | undefined, runtimeProfile) : value
     );
-    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || ''));
+    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || '')) || 题材默认能量 === '灵力';
     const safeSkills = useMemo(() => (
         (Array.isArray(skills) ? skills : []).map((s) => {
             const inferXianxia = isXianxiaTopic
@@ -75,14 +77,21 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
             const correctedType = genreType ?? (inferXianxia
                 ? (rawCorrected === '内功' ? '法诀' : rawCorrected === '轻功' ? '遁法' : rawCorrected)
                 : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected));
+            const rawConsume = String(s.消耗类型 || '').trim();
+            const normalizedConsumeType = (
+                rawConsume && rawConsume !== '内力' && rawConsume !== '灵力'
+                    ? rawConsume
+                    : (inferXianxia ? '灵力' : 题材默认能量)
+            ) as 功法结构['消耗类型'];
             return {
                 ...s,
                 类型: correctedType,
+                消耗类型: normalizedConsumeType,
                 来源: 规范化功法传承来源(s.来源),
                 境界限制: 规范化功法境界要求(s.境界限制, s.品质, inferXianxia)
             };
         })
-    ), [skills, isXianxiaTopic, topicMode, runtimeProfile]);
+    ), [skills, isXianxiaTopic, 题材默认能量, topicMode, runtimeProfile]);
     const [selectedId, setSelectedId] = useState<string | null>(safeSkills.length > 0 ? safeSkills[0].ID : null);
     const [actionFeedback, setActionFeedback] = useState<string>('');
     const [inspectedStageLevel, setInspectedStageLevel] = useState<number | null>(null);
@@ -186,12 +195,11 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                 const allowedSlots = 判定功法适用槽位(current);
                                 const maxLv = Math.max(1, current.最高重数 || 10);
                                 const canBreakthrough = current.当前熟练度 >= Math.max(current.升级经验 || 100, 1) && current.当前重数 < maxLv;
-                                const roadmap = 构建功法全层级路线图(current, equippedSlot);
+                                const roadmap = 构建功法全层级路线图(current, equippedSlot, 题材默认能量);
                                 const activeStage = roadmap.find((s) => s.level === (inspectedStageLevel ?? current.当前重数))
                                     || roadmap[Math.min(roadmap.length - 1, Math.max(0, (current.当前重数 || 1) - 1))]
                                     || roadmap[0];
-                                const maxStage = roadmap[roadmap.length - 1];
-                                const paramView = 构建功法法门参数视图(current, character, equippedSlot);
+                                const paramView = 构建功法法门参数视图(current, character, equippedSlot, 题材默认能量);
 
                                 return (
                                     <>
@@ -244,11 +252,11 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                         <span className="font-mono text-emerald-300">{activeStage.gainsSummary}</span>
                                                     </div>
                                                     <div className="text-gray-400">{activeStage.stageDesc}</div>
-                                                </div>
-                                            )}
-                                            {maxStage?.purpleSpecialBonus && (
-                                                <div className="rounded-lg border border-purple-500/40 bg-purple-950/25 p-2.5 text-[11px] text-purple-200">
-                                                    ★ 第 {maxStage.level} {文案.unit}圆满 · {maxStage.purpleSpecialTitle}：{maxStage.purpleSpecialBonus}
+                                                    {activeStage.isMaxStage && activeStage.purpleSpecialBonus && (
+                                                        <div className="mt-1 font-semibold text-purple-300">
+                                                            ★ {activeStage.purpleSpecialTitle}：{activeStage.purpleSpecialBonus}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
 
@@ -258,7 +266,7 @@ const MobileKungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharact
                                                     {detail.防御力 > 0 && <span>防御+{detail.防御力}</span>}
                                                     {detail.身法 > 0 && <span>身法+{detail.身法}</span>}
                                                     {detail.气血上限 > 0 && <span>气血+{detail.气血上限}</span>}
-                                                    {detail.灵力上限 > 0 && <span>灵力+{detail.灵力上限}</span>}
+                                                    {detail.灵力上限 > 0 && <span>{题材默认能量}+{detail.灵力上限}</span>}
                                                 </div>
                                                 {character && onUpdateCharacter && (
                                                     <div className="flex flex-wrap gap-2">

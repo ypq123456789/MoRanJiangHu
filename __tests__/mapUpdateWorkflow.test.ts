@@ -106,27 +106,89 @@ describe('地图自动更新解析', () => {
         expect(await run('<命令>无</命令>', nodes)).toMatchObject({ ok: true, commands: [] });
     });
 
-    it('主角停在还没有房间的场所上时判定失败并要求补齐房间，补上房间即通过', async () => {
-        const env = { 大地点: '东', 中地点: '东南', 小地点: '东南甲', 具体地点: '回春驿' } as any;
+    it('主角停在还没有房间的场所上时：提示词主动预警预防，执行阶段零成本自动补齐房间与环境落点（不报错阻塞）', async () => {
+        const env = { 大地点: '东', 中地点: '东南', 小地点: '东南甲', 具体地点: '废弃排污渠' } as any;
         const 基底 = [
             { ID: 'w', 名称: '寰宇', 层级: '寰宇', 父级ID: '' },
             { ID: 'a', 名称: '东', 层级: '大地点', 父级ID: 'w' },
             { ID: 'ab', 名称: '东南', 层级: '中地点', 父级ID: 'a' },
             { ID: 'abc', 名称: '东南甲', 层级: '小地点', 父级ID: 'ab' },
-            { ID: 'inn', 名称: '回春驿', 层级: '区地点', 父级ID: 'abc' }
+            { ID: 'sewer', 名称: '废弃排污渠', 层级: '区地点', 父级ID: 'abc' }
         ];
-        const run = (地图层级: any[]) => 生成地图更新({
+        // 第一层（预防）：非空地图也能在提示词中收到「当前落点缺房提醒（必补）」与 0.1 规则
+        const prompt = 构建地图更新用户提示词({
+            mode: 'auto_incremental',
+            环境: env,
+            世界: { 地图层级: 基底 },
+            currentResponse: { logs: [{ sender: '旁白', text: '冷风从杂物室的窗棂缝隙灌入。' }] } as any
+        });
+        expect(prompt).toContain('当前落点缺房提醒（必补）');
+        expect(prompt).toContain('废弃排污渠');
+        expect(prompt).toContain('0.1');
+
+        // 第二层（自动纠正）：模型仍返回「无」时，零额外请求自动从正文提取「杂物室」并落房
+        const 自动纠正带正文 = await 生成地图更新({
             mode: 'auto_incremental', apiSettings: { 功能模型占位: {} } as any, worldbooks: [],
-            环境: env, 世界: { 地图层级 } as any,
-            stateBase: { 环境: env, 世界: { 地图层级 } } as any,
+            环境: env, 世界: { 地图层级: 基底 } as any,
+            stateBase: { 环境: env, 世界: { 地图层级: 基底 } } as any,
+            currentResponse: { logs: [{ sender: '旁白', text: '冷风从杂物室的窗棂缝隙灌入，夹杂着陈年旧符纸气息。' }] } as any,
+            prefetchedRawText: '<命令>无</命令>'
+        });
+        expect(自动纠正带正文).toMatchObject({ ok: true, phase: 'done' });
+        expect(自动纠正带正文.commands).toEqual([
+            {
+                action: 'push',
+                key: '世界.地图层级',
+                value: expect.objectContaining({
+                    名称: '杂物室',
+                    层级: '子地点',
+                    父级ID: 'sewer'
+                })
+            },
+            {
+                action: 'set',
+                key: '环境.具体地点',
+                value: '废弃排污渠 > 杂物室'
+            }
+        ]);
+        expect(vi.mocked(请求模型文本)).not.toHaveBeenCalled();
+
+        // 正文无房间名词时，确定性派生自然子地点，不报错不弹窗
+        const 无线索兜底 = await 生成地图更新({
+            mode: 'auto_incremental', apiSettings: { 功能模型占位: {} } as any, worldbooks: [],
+            环境: { ...env, 具体地点: '回春驿' },
+            世界: { 地图层级: [...基底.slice(0, 4), { ID: 'inn', 名称: '回春驿', 层级: '区地点', 父级ID: 'abc' }] } as any,
+            stateBase: { 环境: { ...env, 具体地点: '回春驿' }, 世界: { 地图层级: [...基底.slice(0, 4), { ID: 'inn', 名称: '回春驿', 层级: '区地点', 父级ID: 'abc' }] } } as any,
             currentResponse: { logs: [{ sender: '旁白', text: '你在回春驿落脚。' }] } as any,
             prefetchedRawText: '<命令>无</命令>'
         });
-        const 无房间 = await run(基底);
-        expect(无房间).toMatchObject({ ok: false, phase: 'error', commands: [] });
-        expect(无房间.statusText).toContain('还没有房间节点');
-        const 有房间 = await run([...基底, { ID: 'inn-room', 名称: '客房', 层级: '子地点', 父级ID: 'inn' }]);
-        expect(有房间).toMatchObject({ ok: true, phase: 'done' });
+        expect(无线索兜底).toMatchObject({ ok: true, phase: 'done' });
+        expect(无线索兜底.commands).toEqual([
+            {
+                action: 'push',
+                key: '世界.地图层级',
+                value: expect.objectContaining({
+                    名称: '大堂',
+                    层级: '子地点',
+                    父级ID: 'inn'
+                })
+            },
+            {
+                action: 'set',
+                key: '环境.具体地点',
+                value: '回春驿 > 大堂'
+            }
+        ]);
+
+        // 场所已有房间时不再额外补录
+        const 有房间 = await 生成地图更新({
+            mode: 'auto_incremental', apiSettings: { 功能模型占位: {} } as any, worldbooks: [],
+            环境: env, 世界: { 地图层级: [...基底, { ID: 'sewer-room', 名称: '杂物室', 层级: '子地点', 父级ID: 'sewer' }] } as any,
+            stateBase: { 环境: env, 世界: { 地图层级: [...基底, { ID: 'sewer-room', 名称: '杂物室', 层级: '子地点', 父级ID: 'sewer' }] } } as any,
+            currentResponse: { logs: [{ sender: '旁白', text: '你在废弃排污渠。' }] } as any,
+            prefetchedRawText: '<命令>无</命令>'
+        });
+        expect(有房间).toMatchObject({ ok: true, phase: 'done', commands: [] });
     });
 
     it('中间穿插 set 时，后续房间仍通过同一响应的建筑别名绑定父节点', () => {
