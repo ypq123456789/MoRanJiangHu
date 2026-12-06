@@ -597,7 +597,8 @@ const TurnItem: React.FC<Props> = ({
             {/* 展开面板区域：居中展开，不使用绝对定位，避免移动端溢出并保证清晰度 */}
             <div className="px-4 space-y-4 mb-6">
                 {showCommandChanges && isLatest && commands.length > 0 && (
-                    <div className="mx-auto w-[min(100%,720px)] p-4 bg-[#121417] border-y border-emerald-500/30 text-gray-300 font-mono leading-relaxed shadow-xl animate-in fade-in slide-in-from-top-2 duration-300 relative overflow-hidden" style={{ fontSize: 紧凑等宽字号 }}>
+                    // 诊断面板固定用小字号（覆盖 UI 字号令牌），宽度放宽到 1000px，不再跟着正文阅读字号放大。
+                    <div className="mx-auto w-[min(100%,1000px)] p-4 bg-[#121417] border-y border-emerald-500/30 text-gray-300 font-mono leading-relaxed shadow-xl animate-in fade-in slide-in-from-top-2 duration-300 relative overflow-hidden" style={{ fontSize: 紧凑等宽字号, '--ui-compact-font-size': '13px', '--ui-micro-font-size': '11px', '--ui-compact-mono-font-size': '11px' } as any}>
                         <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500/40"></div>
                         <div className="flex items-center justify-between gap-3 mb-4 pb-2 border-b border-white/5">
                             <div className="flex flex-col">
@@ -651,7 +652,8 @@ const TurnItem: React.FC<Props> = ({
                 )}
 
                 {showCalibrationDetails && hasCalibrationRecord && (
-                    <div className="mx-auto w-[min(100%,720px)] p-4 bg-[#0f1216] border-y border-sky-500/30 text-gray-300 leading-relaxed shadow-xl animate-in fade-in slide-in-from-top-2 duration-300 relative overflow-hidden" style={{ fontSize: 紧凑字号 }}>
+                    // 变量生成报告同样固定小字号并放宽宽度，避免大字号下只显示几条内容。
+                    <div className="mx-auto w-[min(100%,1000px)] p-4 bg-[#0f1216] border-y border-sky-500/30 text-gray-300 leading-relaxed shadow-xl animate-in fade-in slide-in-from-top-2 duration-300 relative overflow-hidden" style={{ fontSize: 紧凑字号, '--ui-compact-font-size': '13px', '--ui-micro-font-size': '11px', '--ui-compact-mono-font-size': '11px' } as any}>
                         <div className="absolute top-0 left-0 w-1.5 h-full bg-sky-500/40"></div>
                         <div className="flex items-center justify-between gap-3 mb-4 pb-2 border-b border-white/5">
                             <div className="flex flex-col">

@@ -125,6 +125,7 @@ import { normalizeCanonicalGameTime, 环境时间转标准串, 提取环境月�
 import { 构建NPC上下文, 提取NPC生图基础数据, 提取NPC香闺秘档部位生图数据, 提取主角生图基础数据 } from './useGame/npcContext';
 import { 应用NPC记忆总结, 构建手动NPC记忆总结候选, 构建自动NPC记忆总结候选, 构建NPC记忆总结回退文案 } from './useGame/npcMemorySummary';
 import { 规范化游戏设置 } from '../utils/gameSettings';
+import { 同步内置提示词到最新 } from '../utils/builtinPromptSync';
 import { 规范化视觉设置 } from '../utils/visualSettings';
 import { 默认图片管理设置, 规范化图片管理设置 } from '../utils/imageManagerSettings';
 import { 解析文生图功能配置 } from '../utils/imageFeatureConfig';
@@ -820,7 +821,7 @@ export const useGame = () => {
         }
         if (generation !== 会话代次Ref.current || !baseline || !Array.isArray(baseline.prompts) || baseline.prompts.length === 0) return null;
         开局提示词基线Ref.current = baseline;
-        const restoredPrompts = 深拷贝(baseline.prompts);
+        const restoredPrompts = 同步内置提示词到最新(深拷贝(baseline.prompts)).pool;
         setPrompts(restoredPrompts);
         try {
             await dbService.保存设置(设置键.提示词池, restoredPrompts);
@@ -1103,7 +1104,7 @@ export const useGame = () => {
         // [修复] 快照携带提示词池/世界书时一并回滚并持久化，
         // 防止上一局 AI 写入的 core_world/core_realm/core_cot 污染重 roll 后的生成
         if (Array.isArray(snapshot.回档前提示词池) && snapshot.回档前提示词池.length > 0) {
-            const restoredPrompts = 深拷贝(snapshot.回档前提示词池);
+            const restoredPrompts = 同步内置提示词到最新(深拷贝(snapshot.回档前提示词池)).pool;
             setPrompts(restoredPrompts);
             void dbService.保存设置(设置键.提示词池, restoredPrompts).catch((error) => {
                 console.error('回档恢复提示词池失败', error);
