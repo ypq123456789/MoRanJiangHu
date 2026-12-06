@@ -89,6 +89,148 @@ const readTreeId = (item: 云端存档摘要 | null | undefined): string => (
     typeof item?.treeId === 'string' ? item.treeId.trim() : ''
 );
 
+// ── 云端时间树重建 ───────────────────────────────────────────────
+// 旧上传逻辑把「同名角色的另一次开局」挂成了旧档的子节点（parentCloudId/rootCloudId
+// 已写死在云端清单里），导致 12/2 的档和 12/6 的新档被画成同一条树。
+// 这里不再直接信任清单里的父子指针，而是按「同一局内游戏时间连续推进」重新聚类：
+//   1) 内容相同（角色/时间/回合/历史条数/地点）的重复上传先合并为一个进度点；
+//   2) 同角色、游戏时间不倒退、跨度不超过 30 天、回合与历史条数不倒退的点连成一局；
+//   3) 每局内部再按时间顺序挂成父子链，只保留真正的分支。
+const 云端时间解析 = (value: unknown): number[] | null => {
+    const parts = String(value || '').split(/[:：]/).map((item) => Number(item));
+    if (parts.length < 5 || parts.some((item) => !Number.isFinite(item))) return null;
+    return parts;
+};
+
+const 云端时间排序值 = (value: unknown): number => {
+    const parts = 云端时间解析(value);
+    if (!parts) return Number.MIN_SAFE_INTEGER;
+    const [year, month, day, hour, minute] = parts;
+    return (((year * 12 + (month - 1)) * 31 + (day - 1)) * 24 + hour) * 60 + minute;
+};
+
+const 云端进度点键 = (item: 云端存档摘要): string => [
+    item.title || '',
+    String(item.gameTime || ''),
+    Number(item.turnCount || 0),
+    Number(item.historyCount || 0),
+    String(item.location || '')
+].join('|');
+
+/** 两个进度点是否属于同一局（可连成一条时间线）。 */
+const 是否同一局 = (left: 云端存档摘要, right: 云端存档摘要): boolean => {
+    if (left.title !== right.title) return false;
+    const leftTime = 云端时间排序值(left.gameTime);
+    const rightTime = 云端时间排序值(right.gameTime);
+    if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) return false;
+    const [earlier, later] = leftTime <= rightTime ? [left, right] : [right, left];
+    // 历史条数与回合数必须单调不减
+    if (Number(earlier.historyCount || 0) > Number(later.historyCount || 0)) return false;
+    if (Number(earlier.turnCount || 0) > Number(later.turnCount || 0)) return false;
+    // 同一局内游戏时间不会一次跨越 30 天以上（跨月的快速推进仍允许）
+    const gap = Math.abs(云端时间排序值(later.gameTime) - 云端时间排序值(earlier.gameTime));
+    if (gap > 30 * 24 * 60) return false;
+    return true;
+};
+
+type 云端树系列 = {
+    key: string;
+    title: string;
+    latest: 云端存档摘要;
+    roots: 云端时间树节点[];
+    count: number;
+    totalBytes: number;
+    /** 这棵树最早一个进度点的游戏时间，用于区分同名角色的多次开局。 */
+    startGameTime?: string;
+    /**
+     * 这一局在云端清单里的**全部原始 cloudId**（含被合并掉的重复上传）。
+     * 删除系列必须按它删，否则只删展示节点会把手动/自动重复存档留在云端。
+     */
+    allCloudIds: string[];
+};
+
+export const 构建云端时间树 = (saves: 云端存档摘要[]): 云端树系列[] => {
+    // 1) 内容去重：同一进度点的重复上传只保留最新一份。
+    //    同时记录每个进度点对应的全部原始 cloudId —— 删除系列时要按原始集合删，
+    //    否则被合并掉的重复存档会残留在云端。
+    const 代表 = new Map<string, 云端存档摘要>();
+    const 键到原始ID = new Map<string, string[]>();
+    for (const item of saves) {
+        const key = 云端进度点键(item);
+        const ids = 键到原始ID.get(key) || [];
+        ids.push(item.cloudId);
+        键到原始ID.set(key, ids);
+        const prev = 代表.get(key);
+        if (!prev || Number(item.timestamp || 0) > Number(prev.timestamp || 0)) 代表.set(key, item);
+    }
+    const points = [...代表.values()];
+
+    // 2) 并查集聚成"局"
+    const 父指针 = points.map((_, index) => index);
+    const find = (index: number): number => (父指针[index] === index ? index : (父指针[index] = find(父指针[index])));
+    const union = (a: number, b: number) => {
+        const rootA = find(a);
+        const rootB = find(b);
+        if (rootA !== rootB) 父指针[rootB] = rootA;
+    };
+    for (let i = 0; i < points.length; i += 1) {
+        for (let j = i + 1; j < points.length; j += 1) {
+            if (是否同一局(points[i], points[j])) union(i, j);
+        }
+    }
+
+    const 局分组 = new Map<number, 云端存档摘要[]>();
+    points.forEach((point, index) => {
+        const root = find(index);
+        const list = 局分组.get(root) || [];
+        list.push(point);
+        局分组.set(root, list);
+    });
+
+    // 3) 每局内部按时间排序并挂成父子链：只有"时间与回合都相同"的点才归为同一进度点，
+    //    时间更早且历史更短的点作为父；否则作为新的根（真正的分支才会出现多个根）。
+    const 系列: 云端树系列[] = [];
+    for (const list of 局分组.values()) {
+        const sorted = [...list].sort((a, b) => 云端时间排序值(a.gameTime) - 云端时间排序值(b.gameTime));
+        const nodes = new Map<string, 云端时间树节点>();
+        sorted.forEach((item) => nodes.set(item.cloudId, { ...item, children: [] }));
+        const roots: 云端时间树节点[] = [];
+        let previous: 云端时间树节点 | null = null;
+        for (const item of sorted) {
+            const node = nodes.get(item.cloudId)!;
+            if (previous) {
+                const sameMoment = 云端时间排序值(previous.gameTime) === 云端时间排序值(item.gameTime)
+                    && Number(previous.turnCount || 0) === Number(item.turnCount || 0)
+                    && Number(previous.historyCount || 0) === Number(item.historyCount || 0);
+                // 同一进度点的不同快照并入父节点（不重复画卡片）
+                if (sameMoment) continue;
+                previous.children.push(node);
+            } else {
+                roots.push(node);
+            }
+            previous = node;
+        }
+        const latest = [...sorted].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))[0];
+        const startGameTime = sorted[0]?.gameTime || latest?.gameTime || '';
+        const allCloudIds = sorted.flatMap((point) => {
+            const ids = 键到原始ID.get(云端进度点键(point)) || [];
+            return ids.length > 0 ? ids : [point.cloudId];
+        });
+        系列.push({
+            key: `局:${roots[0]?.cloudId || sorted[0]?.cloudId || Math.random()}`,
+            title: latest?.title || '未知角色',
+            latest,
+            roots,
+            count: sorted.length,
+            totalBytes: sorted.reduce((sum, item) => sum + Math.max(0, Number(item.packageSize || 0)), 0),
+            startGameTime,
+            allCloudIds
+        });
+    }
+
+    return 系列.sort((a, b) => Number(b.latest?.timestamp || 0) - Number(a.latest?.timestamp || 0));
+};
+
 type 云端时间树节点 = 云端存档摘要 & { children: 云端时间树节点[] };
 
 const 扁平化云端树节点 = (nodes: 云端时间树节点[]): 云端存档摘要[] => {
@@ -143,47 +285,10 @@ const 估算对象存储复制进度 = (progress: 对象存储同步进度 | nul
     return clampPercent((stageBase[progress.stage] || 0) + within);
 };
 
-// 分组只认树的唯一编码，绝不用角色名兜底：老板反馈同名「杨培强」的多次独立开局
-// 被错误并到同一棵树。老存档没有树ID 时按 rootCloudId（根节点编码）分组，
-// 两者都没有才退回自身 cloudId，保证每条存档至少独立成组。
-const buildSeriesKey = (item: 云端存档摘要): string => {
-    const treeId = readTreeId(item);
-    if (treeId) return `tree:${treeId}`;
-    if (item.rootCloudId) return `root:${item.rootCloudId}`;
-    return `node:${item.cloudId}`;
-};
-
-const buildCloudSaveTrees = (saves: 云端存档摘要[]): Array<{ key: string; title: string; latest: 云端存档摘要; roots: 云端时间树节点[]; count: number; totalBytes: number }> => {
-    const groups = new Map<string, 云端存档摘要[]>();
-    saves.forEach((item) => {
-        const key = buildSeriesKey(item);
-        groups.set(key, [...(groups.get(key) || []), item]);
-    });
-    return [...groups.entries()].map(([key, items]) => {
-        const nodes = new Map<string, 云端时间树节点>();
-        items.forEach((item) => nodes.set(item.cloudId, { ...item, children: [] }));
-        const roots: 云端时间树节点[] = [];
-        nodes.forEach((node) => {
-            const parent = node.parentCloudId ? nodes.get(node.parentCloudId) : undefined;
-            if (parent) parent.children.push(node);
-            else roots.push(node);
-        });
-        const sortNodes = (list: 云端时间树节点[]) => {
-            list.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
-            list.forEach((node) => sortNodes(node.children));
-        };
-        sortNodes(roots);
-        const latest = [...items].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))[0];
-        return {
-            key,
-            title: latest?.title || '未知角色',
-            latest,
-            roots,
-            count: items.length,
-            totalBytes: items.reduce((sum, item) => sum + Math.max(0, Number(item.packageSize || 0)), 0)
-        };
-    }).sort((a, b) => Number(b.latest?.timestamp || 0) - Number(a.latest?.timestamp || 0));
-};
+// 旧实现直接信任云端清单里的 parentCloudId/rootCloudId，但那是旧上传逻辑写死的关系，
+// 「同名角色的另一次开局」会被挂成旧档的子节点（老板反馈：12/2 与 12/6 两档被并成一棵树）。
+// 现在改为按「同一局内游戏时间连续推进」重建，见 构建云端时间树。
+const buildCloudSaveTrees = (saves: 云端存档摘要[]) => 构建云端时间树(saves);
 
 const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, onConfigureObjectStorage }) => {
     const [riskAccepted, setRiskAccepted] = React.useState(() => 已确认云端游玩风险());
@@ -729,9 +834,18 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         }
     };
 
-    const handleDeleteCloudSaveSeries = async (series: { key: string; title: string; roots: 云端时间树节点[]; count: number }) => {
+    const handleDeleteCloudSaveSeries = async (series: { key: string; title: string; roots: 云端时间树节点[]; count: number; allCloudIds?: string[] }) => {
         if (!session) return;
-        const allNodes = 扁平化云端树节点(series.roots);
+        // 按云端原始 cloudId 集合删除，而不是展示用的去重节点：
+        // 同一进度点的多次后台存档在列表里被合并成一个进度点，
+        // 只删展示节点会把这些重复存档留在云端。
+        const 原始ID集合 = Array.isArray(series.allCloudIds) && series.allCloudIds.length > 0
+            ? series.allCloudIds
+            : 扁平化云端树节点(series.roots).map((node) => node.cloudId);
+        const 清单按ID = new Map((manifest?.saves || []).map((item) => [item.cloudId, item]));
+        const allNodes = 原始ID集合
+            .map((cloudId) => 清单按ID.get(cloudId) || 扁平化云端树节点(series.roots).find((node) => node.cloudId === cloudId))
+            .filter((node): node is 云端存档摘要 => Boolean(node));
         if (allNodes.length === 0) return;
         if (!window.confirm(`确定删除整个云端系列「${series.title}」吗？这将删除该系列下的全部 ${allNodes.length} 个存档节点，且不可恢复。`)) return;
         setBusy(`delete-series:${series.key}`);
@@ -797,9 +911,7 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         <div className="w-[min(16rem,calc(100vw-4rem))] shrink-0 snap-start border border-sky-400/15 bg-black/25 px-3 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-serif text-sm font-bold text-paper-white">{item.title || '未知角色'}</span>
-                <span className={`border px-1.5 py-0.5 text-[10px] ${item.seriesId ? 'border-emerald-400/25 text-emerald-200' : 'border-amber-400/25 text-amber-200'}`}>
-                    {item.seriesId ? '新谱系' : '旧存档'}
-                </span>
+                {item.children.length > 1 && <span className="border border-emerald-400/25 px-1.5 py-0.5 text-[10px] text-emerald-200">分叉 {item.children.length}</span>}
             </div>
             <div className="mt-1 text-xs leading-5 text-gray-400">
                 {item.type === 'auto' ? '自动存档' : '手动存档'} · 第 {Math.max(0, Math.floor(Number(item.turnCount || 0)))} 回合 · {item.location || '未知地点'} · {item.gameTime || '未知时间'}
@@ -833,11 +945,9 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         <div className="w-[min(16rem,calc(100vw-4rem))] shrink-0 snap-start border border-wuxia-gold/15 bg-black/25 px-3 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-serif text-sm font-bold text-paper-white">{item.title}</span>
-                {item.packageFormat === 'delta' && <span className="border border-emerald-400/20 px-1.5 py-0.5 text-[10px] text-emerald-200">差分</span>}
-                {item.packageFormat === 'snapshot' && <span className="border border-sky-400/20 px-1.5 py-0.5 text-[10px] text-sky-200">快照</span>}
-                <span className={`border px-1.5 py-0.5 text-[10px] ${item.seriesId ? 'border-emerald-400/25 text-emerald-200' : 'border-amber-400/25 text-amber-200'}`}>
-                    {item.seriesId ? '新谱系' : '旧存档'}
-                </span>
+                {/* 只在这种情况标"分叉"：该节点之后再接多个子节点，才是真正的回档重玩分支。
+                    「差分/快照」是内部存储格式（增量包/完整包），与分支无关，不再显示给玩家。 */}
+                {item.children.length > 1 && <span className="border border-emerald-400/25 px-1.5 py-0.5 text-[10px] text-emerald-200">分叉 {item.children.length}</span>}
                 {treeId && (
                     <span className="ml-auto border border-wuxia-gold/25 px-1.5 py-0.5 font-mono text-[10px] text-wuxia-gold" title={`本存档所属时间树唯一编码：${treeId}`}>
                         树 {treeId.replace(/^tree-/, '').slice(0, 8)}
@@ -1214,9 +1324,19 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
                                     <div key={series.key} className="min-w-0 border border-wuxia-gold/20 bg-black/15 p-3">
                                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-wuxia-gold/10 pb-2">
                                             <div>
-                                                <div className="font-serif text-sm font-bold tracking-[0.12em] text-wuxia-gold">{series.title}</div>
+                                                <div className="flex flex-wrap items-baseline gap-2">
+                                                    <span className="font-serif text-sm font-bold tracking-[0.12em] text-wuxia-gold">{series.title}</span>
+                                                    {/* 区分同名角色的多棵树：给出这棵树的起始游戏时间与当前进度，避免只有名字看不出哪局是哪局 */}
+                                                    {series.startGameTime && (
+                                                        <span className="rounded border border-wuxia-gold/20 bg-wuxia-gold/5 px-1.5 py-0.5 font-mono text-[10px] text-wuxia-gold/85">
+                                                            始于 {series.startGameTime}
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 <div className="mt-1 text-[11px] text-gray-500">
                                                     时间树 {series.count} 个节点 · 云端包合计 {formatBytes(series.totalBytes)} · 最新 {formatTime(series.latest?.savedAt)}
+                                                    {series.latest?.gameTime ? ` · 当前进度 ${series.latest.gameTime}` : ''}
+                                                    {series.latest?.turnCount !== undefined ? ` · 第 ${Math.max(0, Math.floor(Number(series.latest.turnCount || 0)))} 回合` : ''}
                                                 </div>
                                             </div>
                                             <div className="flex flex-wrap gap-2">
@@ -1234,7 +1354,7 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
                                                 </button>
                                             </div>
                                         </div>
-                                        <div className="text-[11px] text-gray-500">同一起始存档已归并为一个云端系列；此处不显示本地存档，选择节点后可读取任意时间树节点。</div>
+                                        <div className="text-[11px] text-gray-500">这棵时间树内是同一局游戏的连续进度；不同开局即使角色同名也会分成独立的树。选择节点后可读取任意进度。</div>
                                     </div>
                                 ))
                             )}

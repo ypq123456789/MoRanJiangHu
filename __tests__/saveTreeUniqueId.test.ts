@@ -70,11 +70,10 @@ describe('存档树唯一编码', () => {
         expect(ids.size).toBe(20);
     });
 
-    it('云端分组源码不能再用角色名 title 兜底', () => {
+    it('云端分组不再直接信任清单里的 parentCloudId/rootCloudId，也不按角色名兜底', () => {
         const source = fs.readFileSync(path.join(__dirname, '../components/features/Auth/CloudPlayModal.tsx'), 'utf8');
-        const match = source.match(/const buildSeriesKey = \(item: 云端存档摘要\): string => \{[\s\S]*?\n\};/);
-        expect(match).toBeTruthy();
-        expect(match![0]).not.toContain('item.title');
-        expect(match![0]).toContain('treeId');
+        // 旧实现按 seriesId/rootCloudId/title/cloudId 直接分组，会把被旧代码写坏父子关系的档串在一起。
+        expect(source).not.toContain('buildSeriesKey');
+        expect(source).toContain('构建云端时间树');
     });
 });
