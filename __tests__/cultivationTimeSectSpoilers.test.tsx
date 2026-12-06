@@ -640,6 +640,11 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(screen.getByText('炼气期')).toBeTruthy();
         expect(screen.queryByText('杂役弟子')).toBeNull();
         expect(screen.getAllByText(/单招总威力/).length).toBeGreaterThanOrEqual(1);
+        // 非满级层默认不常驻展示满级紫阶神通预览，悬停或点击最末满级层后再展示
+        expect(screen.queryByText(/满级紫阶神通 · 招意圆融/)).toBeNull();
+        const maxStageButtons = screen.getAllByRole('button', { name: /·极/ });
+        expect(maxStageButtons.length).toBeGreaterThanOrEqual(1);
+        fireEvent.click(maxStageButtons[0]);
         expect(screen.getByText(/满级紫阶神通 · 招意圆融/)).toBeTruthy();
 
         // 已删除旧版冗余模块
@@ -658,6 +663,10 @@ describe('时间格式、防剧透、功法数值与门派防冲突综合测试'
         expect(screen.getByText('青崖真宫传承')).toBeTruthy();
         expect(screen.getByText('气海扩容')).toBeTruthy();
         expect(screen.queryByText('基础伤害')).toBeNull();
+        expect(screen.queryByText(/满级紫阶神通 · 气海归元/)).toBeNull();
+        const breathMaxButtons = screen.getAllByRole('button', { name: /·极/ });
+        expect(breathMaxButtons.length).toBeGreaterThanOrEqual(1);
+        fireEvent.click(breathMaxButtons[0]);
         expect(screen.getByText(/满级紫阶神通 · 气海归元/)).toBeTruthy();
     });
 

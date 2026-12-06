@@ -28,7 +28,11 @@ export const 挑选本回合待埋或推进伏笔 = (
 
     const unplanted = ledger
         .filter((f) => f.状态 === '未埋设')
-        .sort((a, b) => 匹配时间关键词排序(a) - 匹配时间关键词排序(b));
+        .sort((a, b) => {
+            const stageDiff = 匹配时间关键词排序(a) - 匹配时间关键词排序(b);
+            if (stageDiff !== 0) return stageDiff;
+            return (Number(b.强度) || 5) - (Number(a.强度) || 5);
+        });
     if (turnIndex === 0 || turnIndex <= 2) {
         if (unplanted.length > 0) return unplanted[0];
     }
@@ -49,9 +53,54 @@ const 格式化角色信息隔离卡片 = (cast: DirectorCharacterProfile, brief
         `- 【${cast.姓名}】(${cast.身份与势力 || '散修/未明'} | 第${cast.所处层级}层)`,
         `  · 过往执念与动机：${cast.生平与过往执念}｜底线/诉求：${cast.真实诉求与利益底线}`,
         `  · 表面演法：${cast.表层伪装 || '按身份谨慎行事'}`,
+        ...(cast.性格反差 ? [`  · 性格反差：${cast.性格反差}`] : []),
+        ...((cast.欲望与软肋 || cast.不可越底线) ? [`  · 欲望与底线：${[cast.欲望与软肋 ? `欲望/软肋=${cast.欲望与软肋}` : '', cast.不可越底线 ? `不可越红线=${cast.不可越底线}` : ''].filter(Boolean).join('｜')}`] : []),
+        ...(cast.说话与反应脚本 ? [`  · 说话与应激脚本：${cast.说话与反应脚本}`] : []),
         ...(hint?.内心真实算计 ? [`  · 此刻内心算计：${hint.内心真实算计}`] : []),
         `  · 信息隔离墙：已知=[${knows}]；盲区=[${blind}]；本回合严禁直接道破=[${dontLeak}]`
     ].join('\n');
+};
+
+export const 提取场景按需世界设定集文本 = (
+    bible: DirectorWorldBible,
+    context?: { locationNames?: string[]; presentNpcNames?: string[]; queryText?: string }
+): string => {
+    const sb = bible?.世界设定集;
+    if (!sb) return '';
+    const keywords = Array.from(new Set([
+        ...(context?.locationNames || []),
+        ...(context?.presentNpcNames || []),
+        ...(context?.queryText ? [context.queryText] : [])
+    ].map((x) => (x || '').trim()).filter(Boolean)));
+    const matchesContext = (fields: Array<string | undefined>): boolean => {
+        const joined = fields.filter(Boolean).join(' ');
+        if (!joined) return false;
+        return keywords.some((kw) => kw.length >= 2 && (joined.includes(kw) || (context?.queryText || '').includes(fields[0] || '___')));
+    };
+
+    const rules = (sb.力量法则与禁忌 || []).slice(0, 3);
+    const allGeos = sb.地理风物与特产 || [];
+    const matchedGeos = allGeos.filter((g) => matchesContext([g.地域名称, g.所属大区, g.特产与资源, g.禁区与风险]));
+    const geos = (matchedGeos.length > 0 ? matchedGeos : allGeos).slice(0, 2);
+    const laws = (sb.文明社会法则 || []).slice(0, 3);
+    const allRelics = sb.关键奇物台账 || [];
+    const matchedRelics = allRelics.filter((r) => matchesContext([r.名称, r.当前归属, r.已知传闻]));
+    const relics = (matchedRelics.length > 0 ? matchedRelics : allRelics).slice(0, 3);
+
+    const lines: string[] = [];
+    if (rules.length > 0) {
+        lines.push(`- 力量法则与禁忌：${rules.map((r) => `【${r.名称}】${r.核心法则}（禁忌：${r.禁忌与代价 || '透支反噬'}）`).join('；')}`);
+    }
+    if (geos.length > 0) {
+        lines.push(`- 当前地域风物特产：${geos.map((g) => `【${g.地域名称}】${g.风貌与生态}；特产=${g.特产与资源}；风险=${g.禁区与风险}`).join(' | ')}`);
+    }
+    if (laws.length > 0) {
+        lines.push(`- 文明社会共识：${laws.join('；')}`);
+    }
+    if (relics.length > 0) {
+        lines.push(`- 牵涉奇物台账：${relics.map((r) => `《${r.名称}》[${r.品级与类别}] 归属=${r.当前归属}${r.已知传闻 ? `（传闻：${r.已知传闻}）` : ''}`).join('；')}`);
+    }
+    return lines.length > 0 ? lines.join('\n') : '';
 };
 
 export const 构建本回合导演简报 = (params: {
@@ -60,9 +109,12 @@ export const 构建本回合导演简报 = (params: {
     playerName: string;
     partnerName?: string;
     presentNpcNames: string[];
+    locationNames?: string[];
+    queryText?: string;
     gameConfig: 游戏设置结构;
 }): SceneBriefOutput => {
-    const { bible, turnIndex, playerName, partnerName, presentNpcNames } = params;
+    const { bible, turnIndex, playerName, partnerName, presentNpcNames, locationNames, queryText } = params;
+    const worldBibleRecall = 提取场景按需世界设定集文本(bible, { locationNames, presentNpcNames, queryText });
     const activeAct = bible.宏观分幕大纲.find((a) => a.幕次 === bible.当前幕次)
         || bible.宏观分幕大纲.find((a) => a.当前状态 === '推进中')
         || bible.宏观分幕大纲[0];
@@ -114,7 +166,8 @@ export const 构建本回合导演简报 = (params: {
             focusForeshadow?.状态 === '未埋设' ? `- 【第0回合必须悄然埋下的伏笔 ${focusForeshadow.id}】：只展现表面载体「${focusForeshadow.表面载体}」（允许作为物件异常、流言细节或人物下意识反应），绝对禁止点破底层真相「${focusForeshadow.底层真相}」`
                 : focusForeshadow ? `- 延续前文线索「${focusForeshadow.表面载体}」的既有落点。` : '',
             '- 【开局硬约束】：禁止写“清晨起床洗漱散步、去砍三车竹子交差、跑腿干杂活”式流水账！第 0 回合必须在生活细节中立刻落下“已发生的变故余波 / 试探 / 烫手信物或隐秘危机”，让第一幕本身就有钩子与呼吸感。',
-            '- 【风格与亲密约束】：尊重角色关系起点与危机压力；哪怕开启了 NTL/后宫偏好，开局也必须先立住人物立场、威胁与真实利益绑定，不得强行靠低级滑倒、莫名贴胸推进感情。'
+            '- 【风格与亲密约束】：尊重角色关系起点与危机压力；哪怕开启了 NTL/后宫偏好，开局也必须先立住人物立场、威胁与真实利益绑定，不得强行靠低级滑倒、莫名贴胸推进感情。',
+            worldBibleRecall ? `- 【世界观圣经按需检索（严格遵循设定事实，不得吃书）】\n${worldBibleRecall}` : ''
         ].filter(Boolean).join('\n');
 
         const isolationLines = [
@@ -142,10 +195,11 @@ export const 构建本回合导演简报 = (params: {
             const defaultDirection = focusForeshadow.状态 === '未埋设'
                 ? '本回合找自然契机在动作/细节/闲谈中悄悄露出此表面载体，切忌解释真相！'
                 : `根据玩家行动评估是否继续发酵或触及回收条件「${focusForeshadow.触发或回收条件}」`;
-            return `- 【本回合重点伏笔 ${focusForeshadow.id}（当前状态：${focusForeshadow.状态}）】：载体「${focusForeshadow.表面载体}」。${matchedCustomDirection || defaultDirection}`;
+            return `- 【本回合重点伏笔 ${focusForeshadow.id}${typeof focusForeshadow.强度 === 'number' ? `｜强度 ${focusForeshadow.强度}/10` : ''}（当前状态：${focusForeshadow.状态}）】：载体「${focusForeshadow.表面载体}」。${matchedCustomDirection || defaultDirection}`;
         })() : '',
         imminentSpillovers.length > 0 ? `- 【本回合正在传导至眼前的远端连锁反应】：\n  ${imminentSpillovers.map((x) => `* ${x}`).join('\n  ')}` : '',
         alreadyPlantedReminders.length > 0 ? `- 【前文已埋设线索提醒（保持连贯，不可吃书）】：\n  ${alreadyPlantedReminders.join('\n  ')}` : '',
+        worldBibleRecall ? `- 【当前场景世界圣经按需检索（保持世界规则与地理特产一致）】：\n${worldBibleRecall}` : '',
         brief?.下一拍预计走向 ? `- 后续预埋势头：${brief.下一拍预计走向}` : ''
     ].filter(Boolean).join('\n');
 

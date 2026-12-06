@@ -15,6 +15,7 @@ import { NPC是否扶她, NPC是否男性或男娘 } from '../../../utils/npcGen
 import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
+import { 识别组织题材风格 } from '../../../utils/sectLibrary';
 
 interface Props {
     socialList: NPC结构[];
@@ -135,8 +136,9 @@ const MobileSocial: React.FC<Props> = ({
     };
     const 界面文案 = 获取题材界面文案(openingConfig?.题材模式, openingConfig?.modeRuntimeProfile);
     const 组织名称 = String(playerSect?.名称 || '').trim();
-    const 当前组织为末世营地 = /末日|丧尸|营地|避难|安全点|据点|车队|搜救|后勤|巡逻|物资|燃油|口粮|弹药|尸群/u.test(JSON.stringify(playerSect || {}));
-    const 当前组织为无限流 = /主神|轮回|小队|奖励点|支线剧情|基因锁|主神空间|副本/u.test(JSON.stringify(playerSect || {}));
+    const 组织题材风格 = 识别组织题材风格(playerSect as any, openingConfig);
+    const 当前组织为末世营地 = 组织题材风格 === 'apocalypse';
+    const 当前组织为无限流 = 组织题材风格 === 'infinite';
     const 格式化关系状态 = React.useCallback((value?: string) => {
         const text = String(value || '').trim() || '萍水相逢';
         if (当前组织为末世营地) return text.replace(/同门/g, '同伴').replace(/门派成员/g, '营地成员');
@@ -693,12 +695,13 @@ const MobileSocial: React.FC<Props> = ({
     const 名器标签框: React.FC<{ part: string }> = ({ part }) => {
         const archive = 读取部位名器档案(part);
         if (!archive) return null;
+        const isNone = archive.品质 === '无' || archive.名称 === '无名器' || archive.名称 === '无对应名器';
         return (
-            <div className="mb-1.5 rounded border border-fuchsia-800/35 bg-fuchsia-950/15 p-1.5">
+            <div className={`mb-1.5 rounded border p-1.5 ${isNone ? 'border-white/10 bg-black/30' : 'border-fuchsia-800/35 bg-fuchsia-950/15'}`}>
                 <div className="flex flex-wrap items-center gap-1 leading-none">
-                    <span className="text-[8px] font-bold tracking-[0.14em] text-fuchsia-300">名器</span>
-                    <span className="text-[10px] font-bold text-fuchsia-100">{archive.名称 || '无名器'}</span>
-                    <span className={`rounded border px-1 py-0.5 text-[8px] leading-none ${archive.品质 === '无' ? 'border-gray-700 text-gray-500' : 'border-wuxia-gold/40 text-wuxia-gold'}`}>{archive.品质 || '未定'}</span>
+                    <span className={`text-[8px] font-bold tracking-[0.14em] ${isNone ? 'text-gray-500' : 'text-fuchsia-300'}`}>名器</span>
+                    <span className={`text-[10px] font-bold ${isNone ? 'text-gray-400' : 'text-fuchsia-100'}`}>{archive.名称 || '无名器'}</span>
+                    <span className={`rounded border px-1 py-0.5 text-[8px] leading-none ${isNone ? 'border-gray-700 text-gray-500' : 'border-wuxia-gold/40 text-wuxia-gold'}`}>{archive.品质 || '未定'}</span>
                 </div>
             </div>
         );

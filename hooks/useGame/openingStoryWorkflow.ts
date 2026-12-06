@@ -1,6 +1,6 @@
 import { naturalProseSettingsService } from '../../services/naturalProseSettingsService';
 import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
-import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
+import { 同步地图节点人物列表, 自动补齐无房场所状态 } from '../../utils/mapNpcLocation';
 import { 补齐开局基础衣着 } from './stateTransforms';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { 校验响应未命中模板姓名黑名单 } from './sendWorkflow';
@@ -59,7 +59,7 @@ import {
 import { 构建规划性别比例约束摘要 } from '../../prompts/runtime/planningAnalysis';
 import { 解析当前有效性别比例 } from '../../utils/genderRatioUtils';
 import {
-    开局变量生成附加提示词,
+    构建开局变量生成附加提示词,
     构建开局变量生成审计重点
 } from '../../prompts/runtime/openingVariableGenerationInit';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
@@ -1368,7 +1368,7 @@ export const 执行开场剧情生成工作流 = async (
                             gameConfig: openingGameConfig
                         }).combinedText, openingGameConfig);
                         const variableExtraPrompt = [
-                            开局变量生成附加提示词,
+                            构建开局变量生成附加提示词(options?.开局配置),
                             openingVariableAudit,
                             variableWorldbookExtra
                         ]
@@ -1564,8 +1564,16 @@ export const 执行开场剧情生成工作流 = async (
                 finalRole?.姓名 || normalizedOpeningRole?.姓名,
                 finalEnv?.具体地点 || finalEnv?.小地点 || ''
             );
-            // 所有开局阶段落盘后先补录未登记房间、再细化房间并同步在场 NPC 位置与地图节点人物列表
+            // 所有开局阶段落盘后先补录未登记房间、再零成本补齐无房场所、细化房间并同步在场 NPC 位置与地图节点人物列表
             finalWorld = 补录环境所在房间(finalWorld, finalEnv);
+            const repairedV2Opening = 自动补齐无房场所状态({
+                world: finalWorld,
+                env: finalEnv,
+                social: finalSocial,
+                bodyText: 提取响应完整正文文本(displayAiData)
+            });
+            finalWorld = repairedV2Opening.world;
+            finalEnv = repairedV2Opening.env;
             finalEnv = 细化环境所在房间(finalWorld, finalEnv, finalSocial);
             finalSocial = 同步在场NPC当前位置(finalSocial, finalEnv, finalWorld);
             finalWorld = 同步地图节点人物列表(
@@ -1764,7 +1772,7 @@ export const 执行开场剧情生成工作流 = async (
             slotId: openingGameConfig.启用饱腹口渴系统 === false
                 ? 世界书本体槽位.开局初始化任务_禁用生存
                 : 世界书本体槽位.开局初始化任务_启用生存,
-            fallback: 获取开场初始化任务提示词(openingGameConfig)
+            fallback: 获取开场初始化任务提示词(openingGameConfig, options?.开局配置)
         }), openingGameConfig);
         const openingTaskPromptWithFandom = 按功能开关过滤提示词内容([
             openingTaskPrompt,
@@ -2077,7 +2085,7 @@ export const 执行开场剧情生成工作流 = async (
             ? [
                 '【开局变量初始化要求 · 必须遵守】',
                 '本分节是第 0 回合的前台变量初始化结果：该成立的对象、字段与终态都要用 <命令> 明确落地，不能只写摘要或「无变化」。',
-                开局变量生成附加提示词,
+                构建开局变量生成附加提示词(options?.开局配置),
                 构建开局变量生成审计重点({ fandomEnabled: openingRuntimeFandomBundle.enabled }),
                 按功能开关过滤提示词内容(构建世界书注入文本({
                     books: deps.worldbooks,
@@ -2512,7 +2520,7 @@ export const 执行开场剧情生成工作流 = async (
                         gameConfig: openingGameConfig
                     }).combinedText, openingGameConfig);
                     const variableExtraPrompt = [
-                        开局变量生成附加提示词,
+                        构建开局变量生成附加提示词(options?.开局配置),
                         openingVariableAudit,
                         variableWorldbookExtra
                     ]
@@ -2824,32 +2832,6 @@ export const 执行开场剧情生成工作流 = async (
                 text: '动态世界接口未配置，已跳过。'
             });
         }
-
-        // 代码兜底：确保开局地图层级正确初始化
-        try {
-            const envNow = simulatedOpeningState.环境;
-            const existingLayers = Array.isArray((simulatedOpeningState.世界 as any)?.地图层级) ? [...(simulatedOpeningState.世界 as any).地图层级] : [];
-            const layerNames = new Set(existingLayers.map((l: any) => l?.名称));
-            const bigPlace = envNow?.大地点 || '未知大陆';
-            let seq = existingLayers.length;
-            const addLayer = (name: string, level: string, parentId: string) => {
-                if (!name || layerNames.has(name)) return;
-                seq += 1;
-                existingLayers.push({ ID: `DT-${String(seq).padStart(3, '0')}`, 名称: name, 层级: level, 父级ID: parentId, 描述: '' });
-                layerNames.add(name);
-            };
-            addLayer('诸天万界', '寰宇', '');
-            addLayer(bigPlace, '大地点', '太古界');
-            addLayer(envNow?.中地点 || '', '中地点', bigPlace);
-            addLayer(envNow?.小地点 || '', '小地点', envNow?.中地点 || bigPlace);
-            addLayer(envNow?.具体地点 || '', '区地点', envNow?.小地点 || envNow?.中地点 || bigPlace);
-            if (existingLayers.length > (Array.isArray((simulatedOpeningState.世界 as any)?.地图层级) ? (simulatedOpeningState.世界 as any).地图层级.length : 0)) {
-                simulatedOpeningState = {
-                    ...simulatedOpeningState,
-                    世界: { ...simulatedOpeningState.世界, 地图层级: existingLayers } as any,
-                };
-            }
-        } catch (_) { /* 静默 */ }
 
         const 运行开局地图阶段 = () => {
             const mapBaseState = simulatedOpeningState;
@@ -3231,6 +3213,70 @@ const 开局规划请求参数 = {
         };
         检查开局请求();
         const openingStateAfterCommands = 保护开局门派(deps.processResponseCommands(responseForExecution, commandBaseState));
+        // 地图更新被禁用/跳过时的最终代码兜底：补全缺失祖先链，避免用错误的父级或只建无房场所。
+        let openingMapFallbackMutated = false;
+        try {
+            const envNow = openingStateAfterCommands.环境;
+            const existingLayers = Array.isArray((openingStateAfterCommands.世界 as any)?.地图层级)
+                ? [...(openingStateAfterCommands.世界 as any).地图层级]
+                : [];
+            const initialLayerCount = existingLayers.length;
+            const layerNames = new Set(existingLayers.map((l: any) => l?.名称).filter(Boolean));
+            const rootNode = existingLayers.find((l: any) => l?.层级 === '寰宇');
+            const rootParentRef = rootNode?.ID || rootNode?.名称 || '诸天万界';
+            const bigPlace = envNow?.大地点 || '未知大陆';
+            let seq = existingLayers.length;
+            const usedIds = new Set(existingLayers.map((l: any) => l?.ID).filter(Boolean));
+            const nextId = () => {
+                let id = '';
+                do {
+                    seq += 1;
+                    id = `DT-${String(seq).padStart(3, '0')}`;
+                } while (usedIds.has(id));
+                usedIds.add(id);
+                return id;
+            };
+            const addLayer = (name: string, level: string, parentId: string) => {
+                const cleanName = (name || '').trim();
+                if (!cleanName || layerNames.has(cleanName)) return;
+                existingLayers.push({ ID: nextId(), 名称: cleanName, 层级: level, 父级ID: parentId, 描述: '' });
+                layerNames.add(cleanName);
+            };
+            if (!rootNode) addLayer('诸天万界', '寰宇', '');
+            addLayer(bigPlace, '大地点', rootParentRef);
+            addLayer(envNow?.中地点 || '', '中地点', bigPlace);
+            addLayer(envNow?.小地点 || '', '小地点', envNow?.中地点 || bigPlace);
+            const specificParts = (envNow?.具体地点 || '').split(/[>＞／/\\·•\-—|｜]+/u).map((s) => s.trim()).filter(Boolean);
+            const venueName = specificParts[0] || '';
+            const roomNameFromEnv = specificParts.length > 1 ? specificParts[specificParts.length - 1] : '';
+            if (venueName) {
+                addLayer(venueName, '区地点', envNow?.小地点 || envNow?.中地点 || bigPlace);
+                if (roomNameFromEnv && roomNameFromEnv !== venueName) {
+                    addLayer(roomNameFromEnv, '子地点', venueName);
+                }
+            }
+            if (existingLayers.length > initialLayerCount) {
+                openingStateAfterCommands.世界 = { ...openingStateAfterCommands.世界, 地图层级: existingLayers } as any;
+                openingMapFallbackMutated = true;
+            }
+        } catch (_) { /* 静默 */ }
+        openingStateAfterCommands.世界 = 补录环境所在房间(openingStateAfterCommands.世界, openingStateAfterCommands.环境);
+        const repairedV1Opening = 自动补齐无房场所状态({
+            world: openingStateAfterCommands.世界,
+            env: openingStateAfterCommands.环境,
+            social: openingStateAfterCommands.社交,
+            bodyText: openingBodyText
+        });
+        if (repairedV1Opening.repaired) {
+            openingStateAfterCommands.世界 = repairedV1Opening.world;
+            openingStateAfterCommands.环境 = repairedV1Opening.env;
+            openingMapFallbackMutated = true;
+        }
+        openingStateAfterCommands.环境 = 细化环境所在房间(
+            openingStateAfterCommands.世界,
+            openingStateAfterCommands.环境,
+            openingStateAfterCommands.社交
+        );
         openingStateAfterCommands.社交 = 修复开局伙伴社交列表(
             openingStateAfterCommands.社交,
             options?.开局配置,
@@ -3258,9 +3304,11 @@ const 开局规划请求参数 = {
         );
         const openingNewNpcList = deps.提取新增NPC列表(commandBaseState.社交, openingStateAfterCommands.社交);
         const hasOpeningCommands = Array.isArray(responseForExecution?.tavern_commands) && responseForExecution.tavern_commands.length > 0;
-        if (!hasOpeningCommands) {
+        if (!hasOpeningCommands || openingMapFallbackMutated) {
             deps.设置环境(deps.规范化环境信息(openingStateAfterCommands.环境));
             deps.设置世界(deps.规范化世界状态(openingStateAfterCommands.世界));
+        }
+        if (!hasOpeningCommands) {
             deps.设置战斗(deps.规范化战斗状态(openingStateAfterCommands.战斗));
             deps.设置剧情(deps.规范化剧情状态(openingStateAfterCommands.剧情, openingStateAfterCommands.环境));
             deps.设置剧情规划(deps.规范化剧情规划状态(openingStateAfterCommands.剧情规划));

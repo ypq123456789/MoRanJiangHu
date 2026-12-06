@@ -296,6 +296,8 @@ const MobileCharacter: React.FC<Props> = ({
         { key: '胸部', label: '身体' },
         { key: '背部', label: '背负' },
         { key: '腰部', label: '腰间' },
+        { key: '饰品', label: '佩饰' },
+        { key: '储物', label: '储物' },
         { key: '腿部', label: '下装' },
         { key: '足部', label: '鞋履' },
         { key: '手部', label: '护手' },

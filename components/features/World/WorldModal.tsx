@@ -6,7 +6,7 @@ import { IconBolt, IconEye, IconScroll, IconSwords, IconMapPin } from '../../ui/
 import { 势力关系图边, 势力关系图节点, 归类势力关系色调, 构建世界显示名解析器, 构建势力关系图数据, 构建势力名称索引, 解析势力关系条目 } from '../../../utils/worldFactionRelations';
 
 import type { 玩家可见世界圣经概览 } from '../../../engine/storyV2/legacySaveBridge';
-import { ActSolution, WorldTiers } from './WorldSpoilers';
+import { ActSolution, StructuredWorldBiblePanel, WorldTiers } from './WorldSpoilers';
 
 interface Props {
     world: 世界数据结构;
@@ -375,6 +375,8 @@ const WorldModal: React.FC<Props> = ({
                                         )}
                                     </div>
                                 )}
+
+                                <StructuredWorldBiblePanel bible={worldOverview?.世界设定集} />
 
                                 {realmPrompt.trim() && (
                                     <section className="rounded-2xl border border-gray-800 bg-black/35 p-5">

@@ -17,6 +17,8 @@ export const 装备槽位列表: 装备槽位[] = [
     '暗器',
     '背部',
     '腰部',
+    '饰品',
+    '储物',
     '坐骑'
 ];
 
@@ -33,6 +35,8 @@ const 默认装备模板: Record<装备槽位, string> = {
     暗器: '无',
     背部: '无',
     腰部: '无',
+    饰品: '无',
+    储物: '无',
     坐骑: '无'
 };
 
@@ -48,6 +52,7 @@ const 品质分: Record<string, number> = {
 const 装备槽位集合 = new Set<string>(装备槽位列表);
 const 武器槽位集合 = new Set<装备槽位>(['主武器', '副武器', '暗器']);
 const 防具槽位集合 = new Set<装备槽位>(['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '背部', '腰部']);
+const 衣物护甲槽位集合 = new Set<装备槽位>(['胸部', '盔甲', '内衬', '腿部', '足部']);
 
 const 深拷贝 = <T,>(data: T): T => JSON.parse(JSON.stringify(data)) as T;
 const 取文本 = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value.trim() : fallback);
@@ -69,52 +74,89 @@ const 查找物品 = (items: any[], idOrName: string): any | undefined => {
     return items.find((item) => item?.ID === ref || item?.名称 === ref);
 };
 
-const 推断防具槽位 = (item: any): 装备槽位[] => {
-    const nameText = `${取文本(item?.名称)} ${取文本(item?.描述)} ${取文本(item?.装备位置)}`;
+const 按文本匹配防具槽位 = (text: string): 装备槽位[] => {
     const slots: 装备槽位[] = [];
-    if (/头|冠|帽|盔|簪/.test(nameText)) slots.push('头部');
-    if (/内衬|里衣|内甲|亵衣|贴身/.test(nameText)) slots.push('内衬');
-    if (/盔甲|铠|甲胄|护甲|软甲/.test(nameText)) slots.push('盔甲');
-    if (/胸|衣|袍|衫|上装|护心|背心/.test(nameText)) slots.push('胸部');
-    if (/腿|裤|裙|下装/.test(nameText)) slots.push('腿部');
-    if (/手|腕|臂|护腕|手套|拳套/.test(nameText)) slots.push('手部');
-    if (/足|靴|鞋|履/.test(nameText)) slots.push('足部');
-    if (/背(?!心)|披风|斗篷|背负/.test(nameText)) slots.push('背部');
-    if (/腰|带|佩|坠|符|戒|镯|项链|挂饰/.test(nameText)) slots.push('腰部');
+    if (/头|冠|帽|盔|簪/.test(text)) slots.push('头部');
+    if (/内衬|里衣|内甲|亵衣|贴身/.test(text)) slots.push('内衬');
+    if (/盔甲|铠|甲胄|护甲|软甲|法袍/.test(text)) slots.push('盔甲');
+    if (/胸|衣|袍|衫|上装|护心|背心/.test(text)) slots.push('胸部');
+    if (/腿|裤|裙|下装/.test(text)) slots.push('腿部');
+    if (/手|腕|臂|护腕|手套|拳套/.test(text)) slots.push('手部');
+    if (/足|靴|鞋|履/.test(text)) slots.push('足部');
+    if (/背(?!心)|披风|斗篷|背负/.test(text)) slots.push('背部');
+    if (/腰带|束腰|腰封|玉带|腰/.test(text)) slots.push('腰部');
+    return slots;
+};
 
+const 推断防具槽位 = (item: any): 装备槽位[] => {
     const position = 取文本(item?.装备位置);
     const positionSlot: Partial<Record<string, 装备槽位>> = {
         头部: '头部',
         胸部: '胸部',
+        上装: '胸部',
+        盔甲: '盔甲',
+        内衬: '内衬',
         腿部: '腿部',
+        下装: '腿部',
         手部: '手部',
-        足部: '足部'
+        护手: '手部',
+        足部: '足部',
+        鞋履: '足部',
+        背部: '背部',
+        背负: '背部',
+        腰部: '腰部',
+        腰间: '腰部'
     };
-    if (positionSlot[position]) slots.push(positionSlot[position]!);
-    return 去重槽位(slots.length > 0 ? slots : ['胸部']);
+    if (positionSlot[position]) return [positionSlot[position]!];
+
+    // 优先只看物品名称，避免描述里顺带提及「腰间」「胸前」把一件衣服错判成别的槽位
+    const byName = 按文本匹配防具槽位(取文本(item?.名称));
+    if (byName.length > 0) return 去重槽位(byName);
+
+    const byDesc = 按文本匹配防具槽位(取文本(item?.描述));
+    return 去重槽位(byDesc.length > 0 ? byDesc : ['胸部']);
 };
 
 export const 获取物品可装备槽位 = (item: any): 装备槽位[] => {
-    const currentSlot = 取文本(item?.当前装备部位);
-    if (装备槽位集合.has(currentSlot)) return [currentSlot as 装备槽位];
-
     const type = 取文本(item?.类型);
-    const text = `${取文本(item?.名称)} ${取文本(item?.描述)} ${取文本(item?.武器子类)}`;
+    const name = 取文本(item?.名称);
+    const text = `${name} ${取文本(item?.描述)} ${取文本(item?.武器子类)}`;
+
+    // 1. 储物容器（储物袋/乾坤袋/纳戒/背包/包裹/腰袋等）一律只进独立「储物」槽位，
+    // 彻底与衣物护甲及腰带/玉佩隔离；旧存档遗留的 当前装备部位（如腰部/胸部）不再沿用。
+    if (物品本体是储物容器(item) || 类型是储物(item)) return ['储物'];
+
+    // 2. 饰品（玉佩/项链/吊坠/戒指/护符等）一律进入独立「饰品（佩饰）」槽位，
+    // 严禁因为描述中出现「胸前/腰间/手腕」而被误判进胸部/上装等衣物护甲槽。
+    if (type === '饰品') {
+        const position = 取文本(item?.装备位置);
+        if (position === '头部' && /簪|冠|钗|额饰|头饰/.test(name)) return ['饰品', '头部'];
+        return ['饰品'];
+    }
+
+    // 3. 法宝不自动参与「最佳装备」抢位（保留法宝未认主前留在背包的语义）；
+    // 但若已被明确装备到饰品/主武器/副武器等非衣物槽位，允许保留；若误挂到衣物护甲槽则迁移到饰品槽。
+    if (type === '法宝') {
+        const currentSlot = 取文本(item?.当前装备部位);
+        if (装备槽位集合.has(currentSlot) && !衣物护甲槽位集合.has(currentSlot as 装备槽位)) {
+            return [currentSlot as 装备槽位];
+        }
+        return [];
+    }
+
+    const currentSlot = 取文本(item?.当前装备部位);
     if (type === '武器') {
         if (/暗器|飞镖|袖箭|飞针|飞刀/.test(text)) return ['暗器'];
         if (/盾|副手|短刃|匕首|护手/.test(text)) return ['副武器'];
         return ['主武器'];
     }
-    // 储物容器（储物袋/乾坤袋/纳戒/背包/包裹/腰袋等）只挂腰间槽位。
-    // 必须先于防具/饰品判定：AI 常把储物容器标成「防具」，或描述里带「衣/戒/镯」等字样，
-    // 走护甲推断会被穿到胸部等护甲槽，把真正的衣物挤下去。
-    // 判定用 物品本体是储物容器（只看名称与容器字段，不看描述）：按名称推断成「储物」的普通背包 / 包裹 / 腰袋
-    // 这里也能拿到腰部槽位（旧判定只认修行界储物袋，背包会落进「装备」分类却没有装备操作）；
-    // 而「粗布道袍，内侧缝有放置储物袋的口袋」这种只在描述里提到储物袋的衣物不会被误挂到腰部。
-    if (物品本体是储物容器(item) || 类型是储物(item)) return ['腰部'];
-    // 上衣/护甲/服装等别名由装备链上游归一化成「防具」；这里仍兜底认几个常见写法，兼容未经归一化的旧数据。
-    if (type === '防具' || type === '上衣' || type === '防护装备' || type === '装备') return 推断防具槽位(item);
-    if (type === '饰品') return 推断防具槽位({ ...item, 装备位置: '腰部' });
+    if (type === '防具' || type === '上衣' || type === '防护装备' || type === '装备') {
+        if (防具槽位集合.has(currentSlot as 装备槽位)) return [currentSlot as 装备槽位];
+        return 推断防具槽位(item);
+    }
+    if (装备槽位集合.has(currentSlot) && !衣物护甲槽位集合.has(currentSlot as 装备槽位)) {
+        return [currentSlot as 装备槽位];
+    }
     if (/坐骑|马|驴|骡|车|舟|船/.test(text)) return ['坐骑'];
     return [];
 };
@@ -146,6 +188,8 @@ export const 同步装备字段 = (character: 角色数据结构): 角色数据�
     next.物品列表 = Array.isArray(next.物品列表) ? next.物品列表 : [];
 
     const equippedItemIds = new Set<string>();
+    let migratedStorageItem: any | null = null;
+    let migratedAccessoryItem: any | null = null;
     next.物品列表.forEach((item: any) => {
         delete item.当前装备部位;
     });
@@ -156,11 +200,21 @@ export const 同步装备字段 = (character: 角色数据结构): 角色数据�
             next.装备[slot] = '无';
             return;
         }
-        // 历史存档里储物容器可能被当成防具穿在胸部等护甲槽：它只能挂腰部，其余槽位解除。
-        // 否则读档后它会一直占着护甲槽（获取物品可装备槽位 会沿用已有的装备部位）。
-        if ((物品本体是储物容器(equippedItem) || 类型是储物(equippedItem)) && slot !== '腰部') {
+        // 储物容器只允许挂在独立「储物」槽位；旧存档里挂在腰部/胸部等处的自动迁回储物位
+        if ((物品本体是储物容器(equippedItem) || 类型是储物(equippedItem)) && slot !== '储物') {
             next.装备[slot] = '无';
+            if (!migratedStorageItem) migratedStorageItem = equippedItem;
             return;
+        }
+        // 饰品/非衣物法宝严禁占用衣物护甲槽（如胸部/上装、内衬、盔甲、腿部、足部）
+        const itemType = 取文本(equippedItem?.类型);
+        if ((itemType === '饰品' || itemType === '法宝') && slot !== '饰品') {
+            const allowed = 获取物品可装备槽位({ ...equippedItem, 当前装备部位: undefined });
+            if (!allowed.includes(slot)) {
+                next.装备[slot] = '无';
+                if (!migratedAccessoryItem) migratedAccessoryItem = equippedItem;
+                return;
+            }
         }
         const itemRef = 取物品引用(equippedItem);
         if (!itemRef || equippedItemIds.has(itemRef)) {
@@ -171,6 +225,23 @@ export const 同步装备字段 = (character: 角色数据结构): 角色数据�
         equippedItem.当前装备部位 = slot;
         equippedItemIds.add(itemRef);
     });
+
+    if ((!next.装备.储物 || next.装备.储物 === '无') && migratedStorageItem) {
+        const itemRef = 取物品引用(migratedStorageItem);
+        if (itemRef && !equippedItemIds.has(itemRef)) {
+            next.装备.储物 = itemRef;
+            migratedStorageItem.当前装备部位 = '储物';
+            equippedItemIds.add(itemRef);
+        }
+    }
+    if ((!next.装备.饰品 || next.装备.饰品 === '无') && migratedAccessoryItem) {
+        const itemRef = 取物品引用(migratedAccessoryItem);
+        if (itemRef && !equippedItemIds.has(itemRef)) {
+            next.装备.饰品 = itemRef;
+            migratedAccessoryItem.当前装备部位 = '饰品';
+            equippedItemIds.add(itemRef);
+        }
+    }
 
     return next;
 };
@@ -258,6 +329,16 @@ export const 自动装备最佳装备 = (
     return 同步装备字段(next);
 };
 
-export const 获取装备槽位标签 = (slot?: string): string => slot || '装备栏';
+const 槽位展示名称映射: Record<string, string> = {
+    胸部: '上装',
+    腿部: '下装',
+    足部: '鞋履',
+    手部: '护手',
+    背部: '背负',
+    腰部: '腰间',
+    饰品: '佩饰',
+    储物: '随身储物'
+};
+export const 获取装备槽位标签 = (slot?: string): string => (slot && 槽位展示名称映射[slot]) || slot || '装备栏';
 export const 是武器槽位 = (slot?: 装备槽位): boolean => Boolean(slot && 武器槽位集合.has(slot));
 export const 是防具槽位 = (slot?: 装备槽位): boolean => Boolean(slot && 防具槽位集合.has(slot));

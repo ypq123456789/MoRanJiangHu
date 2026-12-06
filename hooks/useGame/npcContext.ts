@@ -131,7 +131,7 @@ export const 提取主角生图基础数据 = (character: any, options?: 生图�
     const 外观年龄原始 = character?.外观年龄;
     const 身份文本 = [取文本(character?.称号), 取文本(character?.出身背景?.名称)].filter(Boolean).join(' / ') || undefined;
     const 衣着 = (() => {
-        const equippedNames = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '背部', '腰部']
+        const equippedNames = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '背部', '腰部', '饰品']
             .map((slot) => {
                 const name = typeof character?.装备?.[slot] === 'string' ? character.装备[slot].trim() : '';
                 return !name || name === '无' ? '' : name;

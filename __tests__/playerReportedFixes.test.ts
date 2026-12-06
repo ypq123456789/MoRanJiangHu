@@ -15,7 +15,7 @@ import { 执行响应命令处理 } from '../hooks/useGame/responseCommandProces
 import { 规范化环境信息, 规范化社交列表 } from '../hooks/useGame/stateTransforms';
 
 describe('5 项实机反馈专项回归测试', () => {
-    it('1. 开局同名「旧储物袋」自动去重为 1 件且仅 1 件标为当前腰部装备', () => {
+    it('1. 开局同名「旧储物袋」自动去重为 1 件且仅 1 件标为当前储物槽装备（兼容旧腰部字段迁移）', () => {
         const normalized = 规范化角色物品容器映射({
             姓名: '杨培强',
             出身背景: {
@@ -41,8 +41,9 @@ describe('5 项实机反馈专项回归测试', () => {
         const bags = (normalized.物品列表 || []).filter((it: any) => it?.名称 === '旧储物袋');
         expect(bags).toHaveLength(1);
         expect(bags[0].堆叠数量).toBe(1);
-        expect(bags[0].当前装备部位).toBe('腰部');
-        expect(normalized.装备?.腰部).toBe(bags[0].ID);
+        expect(bags[0].当前装备部位).toBe('储物');
+        expect(normalized.装备?.储物).toBe(bags[0].ID);
+        expect(normalized.装备?.腰部).toBe('无');
     });
 
     it('2. 活跃宗门缺失掌门时自动补出掌门，但不再为每个空缺职级硬塞占位同门（晋升金字塔允许中间层空缺）', () => {
@@ -316,7 +317,8 @@ describe('5 项实机反馈专项回归测试', () => {
         expect(bags[0].价值).toBe(200);
         expect(bags[0].当前耐久).toBe(120);
         expect(bags[0].最大耐久).toBe(120);
-        expect(bags[0].当前装备部位).toBe('腰部');
-        expect(nextState.角色?.装备?.腰部).toBe('bg_item_旧储物袋');
+        expect(bags[0].当前装备部位).toBe('储物');
+        expect(nextState.角色?.装备?.储物).toBe('bg_item_旧储物袋');
+        expect(nextState.角色?.装备?.腰部).toBe('无');
     });
 });

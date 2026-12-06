@@ -4,6 +4,7 @@ import { 仅自定义运行时, 获取题材开局配置文案, 规范化开局�
 import { 获取题材模式配置, 题材是否仙侠 } from '../../utils/topicModeProfiles';
 import { 解析生效题材配置 } from '../../utils/effectiveTopicProfile';
 import { 规范化模式运行时配置 } from '../../utils/modeRuntimeProfile';
+import { 构建题材命名与风味规范提示词 } from '../../utils/topicFlavorProfiles';
 
 export const 是否仙侠开局模式 = (openingConfig?: OpeningConfig | null): boolean => (
     题材是否仙侠(openingConfig?.题材模式)
@@ -12,6 +13,7 @@ export const 是否仙侠开局模式 = (openingConfig?: OpeningConfig | null): 
 export const 构建题材模式提示词 = (openingConfig?: OpeningConfig | null): string => {
     const profile = 解析生效题材配置(openingConfig?.题材模式, openingConfig?.modeRuntimeProfile);
     const runtime = 规范化模式运行时配置(openingConfig?.modeRuntimeProfile, openingConfig?.题材模式);
+    const flavorRules = 构建题材命名与风味规范提示词(openingConfig);
     return [
         `【题材模式：${profile.label}】`,
         ...profile.promptLines.map((line) => `- ${line}`),
@@ -27,7 +29,8 @@ export const 构建题材模式提示词 = (openingConfig?: OpeningConfig | null
         `- 运行时物品口径：初始物品优先从 ${runtime.items.initialItemPool.join('、')} 中选择；奖励物品优先从 ${runtime.items.rewardItemPool.join('、')} 中选择；禁止混入 ${runtime.items.bannedItemKeywords.join('、') || '无'}。`,
         `- 运行时地图口径：地点类型优先使用 ${runtime.map.locationTypes.join('、')}；POI 优先使用 ${runtime.map.poiTypes.join('、') || '当前题材默认地点'}。`,
         `- 运行时生图口径：人物服饰=${runtime.image.characterClothingEra}；场景材质=${runtime.image.sceneMaterials}；负面提示=${runtime.image.negativePrompt || '无'}。`,
-        '- 仍沿用现有变量树、境界层级、品质枚举和战斗结算口径；不要另造根路径或第二套不可落地字段。'
+        '- 仍沿用现有变量树、境界层级、品质枚举和战斗结算口径；不要另造根路径或第二套不可落地字段。',
+        ...(flavorRules ? ['', flavorRules] : [])
     ].join('\n');
 };
 

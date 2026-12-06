@@ -700,6 +700,7 @@ export const 执行变量模型校准工作流 = async (
         }),
         expandedCurrencySystem: 展开货币系统,
         世界: params.baseState?.世界,
+        openingConfig: params.openingConfig,
         response: params.parsedResponse,
         calibrationRulesContext: calibrationRulesContextWithFandom,
         worldEvolutionEnabled: params.worldEvolutionEnabled,

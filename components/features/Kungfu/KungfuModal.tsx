@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { 功法结构 } from '../../../models/kungfu';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { IconLock, IconScroll, IconSparkles, IconYinYang } from '../../ui/Icons';
-import { 获取题材界面文案 } from '../../../utils/resourceLabels';
+import { 获取题材界面文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
 import { 格式化能力类别 } from '../../../utils/abilityCategoryLabels';
 import type { ModeRuntimeProfile, 题材模式类型 } from '../../../models/system';
 import type { 角色数据结构 } from '../../../types';
@@ -78,7 +78,9 @@ const 获取功法文案 = (topicMode?: string, runtimeProfile?: ModeRuntimeProf
 
 const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, onClose, topicMode, runtimeProfile }) => {
     const 文案 = 获取功法文案(topicMode, runtimeProfile);
-    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || ''));
+    const 资源文案 = 获取题材资源文案(topicMode as 题材模式类型 | undefined, runtimeProfile);
+    const 题材默认能量 = 资源文案.能量 || '内力';
+    const isXianxiaTopic = /仙侠|玄幻|修仙/u.test(String(topicMode || runtimeProfile?.identity?.baseMode || '')) || 题材默认能量 === '灵力';
     const safeSkills = useMemo(() => (
         (Array.isArray(skills) ? skills : []).map((s) => {
             const inferXianxia = isXianxiaTopic
@@ -90,14 +92,21 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
             const correctedType = genreType ?? (inferXianxia
                 ? (rawCorrected === '内功' ? '法诀' : rawCorrected === '轻功' ? '遁法' : rawCorrected)
                 : (rawCorrected === '法诀' ? '内功' : rawCorrected === '遁法' ? '轻功' : rawCorrected));
+            const rawConsume = String(s.消耗类型 || '').trim();
+            const normalizedConsumeType = (
+                rawConsume && rawConsume !== '内力' && rawConsume !== '灵力'
+                    ? rawConsume
+                    : (inferXianxia ? '灵力' : 题材默认能量)
+            ) as 功法结构['消耗类型'];
             return {
                 ...s,
                 类型: correctedType,
+                消耗类型: normalizedConsumeType,
                 来源: 规范化功法传承来源(s.来源),
                 境界限制: 规范化功法境界要求(s.境界限制, s.品质, inferXianxia)
             };
         })
-    ), [skills, isXianxiaTopic, topicMode, runtimeProfile]);
+    ), [skills, isXianxiaTopic, 题材默认能量, topicMode, runtimeProfile]);
     const [selectedId, setSelectedId] = useState<string | null>(
         safeSkills.length > 0 ? safeSkills[0].ID : null
     );
@@ -214,7 +223,7 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                 <span>功法槽位装配</span>
                                 {totalPanel && (
                                     <span className="font-mono text-[10px] text-emerald-400">
-                                        攻+{totalPanel.拆解.功法攻击} 防+{totalPanel.拆解.功法防御} 敏+{Math.max(0, totalPanel.身法 - Math.round(totalPanel.有效六维.敏捷 * 1.5 + Math.max(1, Number(character?.境界层级) || 1) * 3))} 灵+{totalPanel.灵力加成}
+                                        攻+{totalPanel.拆解.功法攻击} 防+{totalPanel.拆解.功法防御} 敏+{Math.max(0, totalPanel.身法 - Math.round(totalPanel.有效六维.敏捷 * 1.5 + Math.max(1, Number(character?.境界层级) || 1) * 3))} {(题材默认能量 === '内力' ? '内' : 题材默认能量[0] || '灵')}+{totalPanel.灵力加成}
                                     </span>
                                 )}
                             </div>
@@ -371,12 +380,11 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                     const allowedSlots = 判定功法适用槽位(currentSkill);
                                     const maxLv = Math.max(1, currentSkill.最高重数 || 10);
                                     const canBreakthrough = currentSkill.当前熟练度 >= Math.max(currentSkill.升级经验 || 100, 1) && currentSkill.当前重数 < maxLv;
-                                    const roadmap = 构建功法全层级路线图(currentSkill, equippedSlot);
+                                    const roadmap = 构建功法全层级路线图(currentSkill, equippedSlot, 题材默认能量);
                                     const activeStage = roadmap.find((s) => s.level === (inspectedStageLevel ?? currentSkill.当前重数))
                                         || roadmap[Math.min(roadmap.length - 1, Math.max(0, (currentSkill.当前重数 || 1) - 1))]
                                         || roadmap[0];
-                                    const maxStage = roadmap[roadmap.length - 1];
-                                    const paramView = 构建功法法门参数视图(currentSkill, character, equippedSlot);
+                                    const paramView = 构建功法法门参数视图(currentSkill, character, equippedSlot, 题材默认能量);
 
                                     return (
                                         <>
@@ -502,17 +510,6 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                             )}
                                                         </div>
                                                     )}
-
-                                                    {maxStage && (!activeStage || !activeStage.isMaxStage) && maxStage.purpleSpecialBonus && (
-                                                        <div className="rounded-xl border border-purple-500/35 bg-purple-950/20 px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 [html[data-theme='day']_&]:border-purple-400/55 [html[data-theme='day']_&]:bg-purple-50/85">
-                                                            <span className="font-serif font-bold text-purple-300 [html[data-theme='day']_&]:text-purple-800">
-                                                                ★ 第 {maxStage.level} {文案.levelUnit}圆满 · {maxStage.purpleSpecialTitle}
-                                                            </span>
-                                                            <span className="font-mono text-[11px] text-purple-200 [html[data-theme='day']_&]:text-purple-900">
-                                                                {maxStage.purpleSpecialBonus}（满级总增益：{maxStage.gainsSummary}）
-                                                            </span>
-                                                        </div>
-                                                    )}
                                                 </div>
 
                                                 <div className="mb-5 space-y-3">
@@ -523,7 +520,7 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                             {detail.防御力 > 0 && <span>防御 +{detail.防御力}</span>}
                                                             {detail.身法 > 0 && <span>身法 +{detail.身法}</span>}
                                                             {detail.气血上限 > 0 && <span>气血上限 +{detail.气血上限}</span>}
-                                                            {detail.灵力上限 > 0 && <span>灵力上限 +{detail.灵力上限}</span>}
+                                                            {detail.灵力上限 > 0 && <span>{题材默认能量}上限 +{detail.灵力上限}</span>}
                                                             {detail.调息回复 > 0 && <span>调息 +{detail.调息回复}/息</span>}
                                                             {detail.暴击率 > 0 && <span>暴击 +{detail.暴击率}%</span>}
                                                             {detail.闪避率 > 0 && <span>闪避 +{detail.闪避率}%</span>}
@@ -719,7 +716,7 @@ const KungfuModal: React.FC<Props> = ({ skills, character, onUpdateCharacter, on
                                                                 {currentSkill.被动修正.map((mod, i) => (
                                                                     <div
                                                                         key={`mod-${i}`}
-                                                                        title={获取功法数值悬浮说明('被动修正', currentSkill, character, mod)}
+                                                                        title={获取功法数值悬浮说明('被动修正', currentSkill, character, mod, 题材默认能量)}
                                                                         className="flex justify-between items-center text-sm py-2 first:pt-0 last:pb-0 px-2 -mx-2 rounded cursor-help"
                                                                     >
                                                                         <span className="text-gray-300 font-serif flex items-center gap-2">

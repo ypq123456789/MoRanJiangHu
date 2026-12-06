@@ -1,6 +1,52 @@
 import type { 世界数据结构, 环境信息结构 } from '../types';
 import type { 详细门派结构, 门派藏经 } from '../models/sect';
+import type { OpeningConfig } from '../models/system';
 import { 构建地点树 } from './locationTree';
+
+export type 组织题材风格 = 'infinite' | 'apocalypse' | 'modern' | 'ancient';
+
+export const 识别组织题材风格 = (
+    sectData?: Partial<详细门派结构> | null,
+    openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null
+): 组织题材风格 => {
+    const semantic = String((sectData as any)?.组织语义 || (sectData as any)?.组织类型 || (sectData as any)?.题材组织类型 || '').trim();
+    if (semantic === '轮回小队') return 'infinite';
+    if (semantic === '末世营地' || semantic === '末日营地' || semantic === '避难所') return 'apocalypse';
+    if (semantic === '现代组织') return 'modern';
+    if (semantic === '修仙宗门' || semantic === '江湖门派' || semantic === '宗门') return 'ancient';
+
+    const topicMode = String(
+        openingConfig?.modeRuntimeProfile?.identity?.baseMode
+        || openingConfig?.题材模式
+        || ''
+    ).trim();
+    if (topicMode === '无限流') return 'infinite';
+    if (topicMode === '末日丧尸') return 'apocalypse';
+    if (topicMode === '现代都市') return 'modern';
+    if (topicMode === '武侠' || topicMode === '仙侠') return 'ancient';
+
+    const coreText = [
+        sectData?.名称,
+        sectData?.简介,
+        ...(Array.isArray(sectData?.门规) ? sectData.门规 : [])
+    ].filter(Boolean).join(' ');
+
+    if (/主神|轮回小队|轮回者|奖励点|支线剧情|基因锁|主神空间|恐怖片/u.test(coreText)) {
+        return 'infinite';
+    }
+    const hasStrongApocalypse = /末日|丧尸|感染|尸群|避难所|幸存者营地|营地成员|营地骨干|营地统治者|搜救队|救援站|燃油|口粮|弹药/u.test(coreText);
+    if (hasStrongApocalypse) {
+        return 'apocalypse';
+    }
+    const hasAncientSignals = /修真|仙宗|宗门|门派|山门|藏经阁|聚宝阁|掌门|宗主|外门弟子|内门弟子|真传弟子/u.test(coreText);
+    if (!hasAncientSignals && /安全点|车队|哨站|后勤巡逻|医疗维修/u.test(coreText)) {
+        return 'apocalypse';
+    }
+    if (!hasAncientSignals && /公司|项目组|事务所|社区中心|门店|合作团队|合同|客户|技术成员|行政联系人/u.test(coreText)) {
+        return 'modern';
+    }
+    return 'ancient';
+};
 
 export type 门派所在状态 = '门内' | '门外' | '未知';
 

@@ -53,6 +53,7 @@ import {
     type EPUB修复阶段
 } from '../../../services/novelDecompositionEpubRepairWorkflow';
 import { 从原始文本提取章节, 根据章节生成分段列表, 聚合小说拆分数据集 } from '../../../services/novelDecompositionPipeline';
+import { 提取伏笔强度列表, 解析章节节奏指标 } from '../../../utils/novelDecompositionInsights';
 import { 读取文本文件自动编码 } from '../../../services/textEncoding';
 import { 规范化标题 } from '../../../services/novelStructureHeuristics';
 import {
@@ -4526,6 +4527,38 @@ const NovelDecompositionSettings: React.FC<Props> = ({ settings, onSave, request
                                             className="w-full border border-white/10 bg-black/40 px-3 py-2 text-gray-200 rounded-lg outline-none focus:border-wuxia-gold/50 focus:ring-1 focus:ring-wuxia-gold/20 transition-all leading-relaxed resize-y font-mono text-xs"
                                         />
                                     </div>
+
+                                    {(segmentDraft.伏笔线索.length > 0 || segmentDraft.章节节奏.length > 0) && (
+                                        <div className="rounded-xl border border-purple-500/20 bg-black/35 p-4 space-y-3">
+                                            <div className="text-xs font-semibold tracking-wider text-purple-300">结构化伏笔强度与节奏分析预览</div>
+                                            {segmentDraft.伏笔线索.length > 0 && (
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                    {提取伏笔强度列表(segmentDraft.伏笔线索).slice(0, 6).map((item, idx) => (
+                                                        <div key={`insight-fs-${idx}`} className="rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-xs flex items-center justify-between gap-2">
+                                                            <span className="text-gray-200 truncate">{item.内容}</span>
+                                                            {item.强度 !== null && (
+                                                                <span className="shrink-0 rounded-full border border-purple-400/40 bg-purple-500/15 px-2 py-0.5 text-[10px] text-purple-200">
+                                                                    强度 {item.强度}/10
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {segmentDraft.章节节奏.length > 0 && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {解析章节节奏指标(segmentDraft.章节节奏).slice(0, 6).map((rhythm, idx) => (
+                                                        <span key={`insight-rh-${idx}`} className="rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-[11px] text-cyan-200">
+                                                            {rhythm.阶段标签}
+                                                            {rhythm.紧凑度 !== null ? ` · 紧凑${rhythm.紧凑度}/10` : ''}
+                                                            {rhythm.冲突烈度 !== null ? ` · 冲突${rhythm.冲突烈度}/10` : ''}
+                                                            {rhythm.摘要 && rhythm.摘要 !== rhythm.raw ? `｜${rhythm.摘要}` : ''}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
 
                                     <div className="mt-2 rounded-xl border border-white/5 bg-black/30 px-5 py-3">
                                         <div className="flex justify-end">

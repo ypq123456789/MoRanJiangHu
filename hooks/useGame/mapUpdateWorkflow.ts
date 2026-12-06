@@ -9,7 +9,7 @@ import { readRoomExits } from '../../utils/roomConnections';
 import { getRoomSlots } from '../../utils/roomFloorplan';
 import { 查找地图分支缺口 } from '../../utils/mapBranchCoverage';
 import { 构建地点树, 地点路径匹配分支 } from '../../utils/locationTree';
-import { 校验人物房间层级, 检查主角落点房间 as 检查主角落点房间校验 } from '../../utils/mapNpcLocation';
+import { 校验人物房间层级, 构建缺失子地点补录方案, 检查主角落点房间 as 检查主角落点房间校验 } from '../../utils/mapNpcLocation';
 import { applyStateCommand } from '../../utils/stateHelpers';
 import { 请求模型文本, 规范化文本补全消息链 } from '../../services/ai/chatCompletionClient';
 import { recordDiagnosticLog, type DiagnosticLogLevel } from '../../services/diagnosticLog';
@@ -119,21 +119,6 @@ function 检查人物房间层级(
     return `地图中仍有角色停在场所层没有落到房间：${摘要}${其余}。请确认这些场所下的房间节点与人物位置字段。`;
 }
 
-/** 主角停在「还没有任何房间的场所」上时，舆图只能把主角画在建筑框上，必须让模型补齐房间。 */
-function 检查主角落点房间(
-    nodes: any[],
-    env?: Partial<环境信息结构>,
-    social: any[] = []
-): string {
-    if (!Array.isArray(nodes) || nodes.length === 0) return '';
-    const tree = 构建地点树(
-        { 地图层级: nodes } as unknown as 世界数据结构,
-        (env || null) as 环境信息结构 | null,
-        (Array.isArray(social) ? social : []) as any
-    );
-    return 检查主角落点房间校验(tree);
-}
-
 const 创建地图更新诊断ID = (): string => (
     `map_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 );
@@ -238,6 +223,21 @@ export const 构建地图更新用户提示词 = (params: {
     const world = params.世界 || {};
     const layers = Array.isArray(world?.地图层级) ? world.地图层级 : [];
     const isOpeningEmptyMap = params.mode === 'auto_incremental' && layers.length === 0;
+    const existingTree = layers.length > 0
+        ? 构建地点树(
+            { 地图层级: layers } as unknown as 世界数据结构,
+            (env || null) as 环境信息结构 | null,
+            (Array.isArray(params.社交) ? params.社交 : []) as any
+        )
+        : null;
+    const missingRoomVenue = existingTree && 检查主角落点房间校验(existingTree) && existingTree.当前节点?.层级 === '区地点'
+        ? existingTree.当前节点
+        : null;
+    const missingRoomPrompt = missingRoomVenue
+        ? `【当前落点缺房提醒（必补）】主角所在场所「${missingRoomVenue.名称}（${missingRoomVenue.ID}）」目前没有任何「子地点（房间/内部落点）」，本轮禁止输出“无”。必须优先从【本回合正文】提取或按场景补齐至少 1 个挂在其下的子地点（父级ID="${missingRoomVenue.ID}"），让主角落到房间层。`
+        : (!isOpeningEmptyMap && 取文本(env?.具体地点) && existingTree && !existingTree.当前位置已在地图定位
+            ? `【新场所同步落房提醒】当前地点「${取文本(env?.具体地点)}」尚未收录进地图。若本轮为其新建「区地点（场所）」，必须同批为其 push 至少 1 个「子地点（房间/内部落点）」，不得只建区地点而让主角停在场所层。`
+            : '');
     const gaps = 查找地图分支缺口(layers);
     const branchPrompt = gaps.length
         ? '待补的地域分支：' + gaps.join('、') + '。按世界题材和已知版图补到每处至少两个直接下级。只增补地理，不虚构人物经历。'
@@ -336,16 +336,15 @@ export const 构建地图更新用户提示词 = (params: {
         forceInfo,
         '',
         '【自动更新规则】',
+        missingRoomPrompt,
         branchPrompt,
         isOpeningEmptyMap
             ? '0. 开局种子地图任务：寰宇至少有两个大地点，每个大地点至少有两个中地点，每个中地点至少有两个小地点。同一批 push 必须补齐各处分支，沿当前地点继续登记正文明确出现的场所和房间。'
             : '',
-        isOpeningEmptyMap
-            ? '0.1 开局种子地图必须让所有角色都落在「子地点（房间）」：主角当前所在场所必须有房间节点，正文里有人停留/出现的场所也要登记房间；任何角色都不得只写到小地点或区地点就停住。'
-            : '',
+        '0.1 主角（及在场人物）当前所在场所必须存在「子地点（房间/内部落点）」：无论是开局还是抵达新场所，主角所在区地点都必须至少登记 1 个子地点（优先从正文提取实际房间或内部空间）；任何时候不得只写到小地点或区地点就停住。',
         isOpeningEmptyMap
             ? '1. 开局种子地图不得输出“无”；若地点信息不足，也要用当前地点、正文里的仓库/营地/街区/房间线索补齐可用节点。'
-            : '1. 正文里明确出现的可长期抵达地点（客栈、店铺、码头、府邸、山寨、房间、密室、山门、街道集市等）只要还没收录，就必须 push 对应层级的新节点；只有正文完全没有出现任何未收录地点时才允许输出“无”。',
+            : '1. 正文里明确出现的可长期抵达地点（客栈、店铺、码头、府邸、山寨、房间、密室、山门、街道集市等）只要还没收录，就必须 push 对应层级的新节点；只有正文完全没有出现任何未收录地点且主角所在场所已有子地点时，才允许输出“无”。',
         '2. 同一父地点下同层级、同名的地点只收录一次。不同客栈的同名房间各自建点；父地点重名时必须写父级 ID。',
         '3. 地图层级只能是：寰宇、大地点、中地点、小地点、区地点、子地点；名称必须与层级严格对应（见下方契约）。',
         '4. 区地点=建筑/据点/地标；子地点=建筑内房间。环境.具体地点不是层级名。',
@@ -353,10 +352,12 @@ export const 构建地图更新用户提示词 = (params: {
         '6. 地点必须尽量体现势力分布：若正文、当前位置、已知势力版图能判断控制方或影响方，push 对象里写入 控制势力 / 势力影响 / 势力标签；描述里也要用一句话说明势力痕迹。',
         '7. 禁止输出旧地图坐标字段：世界.地图、世界.建筑、世界.地图建筑、世界.地图道路、世界.地图人物。',
         '8. 同一个角色只能有一个最细叶子位置；不要把同一人同时写入多个层级。地图层级的显示由社交档案里 NPC 的 `当前位置`/`位置路径`/`具体地点` 字段驱动，地图层级节点本身不要写 `在场人物` 字段。',
-        isOpeningEmptyMap ? '9. 开局空地图必须输出 push 命令，不得输出“无”。' : '9. 输出“无”前必须先逐句检查【本回合正文】：只要出现了正文明确写到、且【已有地图层级】里没有的场所或房间，就不得输出“无”。',
-        '10. 只登记正文、当前地点或回忆明确出现的房间；尚未出现的空间保持未知，不为凑数虚构房间、暗门或通路。',
+        (isOpeningEmptyMap || Boolean(missingRoomVenue))
+            ? '9. 当前存在待补的开局地图或无房场所，必须输出 push 命令，不得输出“无”。'
+            : '9. 输出“无”前必须先逐句检查【本回合正文】：只要出现了正文明确写到、且【已有地图层级】里没有的场所或房间，就不得输出“无”。',
+        '10. 只登记正文、当前地点或回忆明确出现的房间；尚未探索的其他房间保持未知，不为凑数批量虚构暗门或通路——但主角当前所在场所至少须有 1 个可供落脚的「子地点（房间/内部空间）」。',
         '10.1 房间仅在剧情明确有门、楼梯、走廊直通同场所另一已知房间时，在一端的「连通房间」数组写对端原名；相邻或同属一栋建筑不代表能直达。新发现通路也是地图变化，即使没有新房间也应输出命令。已有房间按给定索引 set 世界.地图层级[i].连通房间 = ["已知房名","新对端房名"]，保留仍有效的旧通路；永久封死或确认不通时删除双方对应项。',
-        '11. 若地图目前只到「区地点」一层都没有，不要一次性虚构大量房间：先补当前所在建筑，其余等玩家实际进入再展开。',
+        '11. 若地图目前只到「区地点」一层，不要一次性虚构大量房间：先补当前所在场所及主角实际落脚的那个子地点，其余房间等玩家实际进入再展开。',
         '12. 若已有节点的名称与层级不匹配（例如城镇层写着「水浪帮大营」），不要复制错名；按下方契约改名或改挂到正确父级。',
         '',
         地图层级命名契约,
@@ -885,18 +886,58 @@ export const 生成地图更新 = async (
     if (gaps.length) {
         return { ok: false, phase: 'error', commands: [], rawText, statusText: '地图仍有地域分支待补：' + gaps.join('、') };
     }
-    // 主角必须细到房间：停在「还没有房间的场所」上时舆图只能把主角画在建筑框上，属地图缺陷，重新生成。
+    // 主角必须细到房间：若当前所在场所仍缺少子地点，以 0 成本本地自动补齐子地点与环境落点，不抛错也不弹窗让用户重选。
     const 角色姓名 = 取文本(role?.姓名);
-    const 落点错误 = 检查主角落点房间(layers, env, social);
-    if (落点错误) {
-        记录地图更新诊断('warn', 'player-room-missing', {
+    let finalCommands = [...commands];
+    let finalLayers = layers;
+    let effectiveEnv = env;
+    const 补录方案 = 构建缺失子地点补录方案({
+        layers: finalLayers,
+        env: effectiveEnv,
+        social,
+        bodyText: 提取响应正文(params.currentResponse)
+    });
+    if (补录方案) {
+        finalLayers = [...finalLayers, 补录方案.roomNode];
+        if (
+            finalCommands.length === 1
+            && finalCommands[0]?.action === 'set'
+            && 整图路径.test(finalCommands[0]?.key)
+            && Array.isArray(finalCommands[0]?.value)
+        ) {
+            finalCommands = [{
+                ...finalCommands[0],
+                value: [...finalCommands[0].value, 补录方案.roomNode]
+            }];
+        } else {
+            finalCommands.push({
+                action: 'push',
+                key: '世界.地图层级',
+                value: 补录方案.roomNode
+            });
+        }
+        if (补录方案.nextSpecificLocation && 取文本(effectiveEnv?.具体地点) !== 补录方案.nextSpecificLocation) {
+            finalCommands.push({
+                action: 'set',
+                key: '环境.具体地点',
+                value: 补录方案.nextSpecificLocation
+            });
+            effectiveEnv = {
+                ...effectiveEnv,
+                具体地点: 补录方案.nextSpecificLocation
+            };
+        }
+        记录地图更新诊断('info', 'player-room-auto-repaired', {
             ...baseMeta,
             elapsedMs: Date.now() - startedAt,
-            说明: 落点错误
+            venueId: 补录方案.venue.ID,
+            venueName: 补录方案.venue.名称,
+            roomId: 补录方案.roomNode.ID,
+            roomName: 补录方案.roomNode.名称,
+            source: 补录方案.source
         });
-        return { ok: false, phase: 'error', commands: [], rawText, statusText: 落点错误 };
     }
-    const 房间提示 = 检查人物房间层级(layers, env, social, 角色姓名);
+    const 房间提示 = 检查人物房间层级(finalLayers, effectiveEnv, social, 角色姓名);
     if (房间提示) {
         记录地图更新诊断('warn', 'room-level-hint', {
             ...baseMeta,
@@ -907,12 +948,14 @@ export const 生成地图更新 = async (
     return {
         ok: true,
         phase: 'done',
-        commands,
+        commands: finalCommands,
         rawText,
-        statusText: commands.length > 0
-            ? (fullTreeSyncCount > 0
-                ? `地图更新完成：已同步 ${fullTreeSyncCount} 个地点节点`
-                : `地图更新完成：新增 ${commands.length} 条地图命令`)
-            : '地图更新检查完成：本回合无需更新'
+        statusText: 补录方案
+            ? `地图更新完成：已自动补齐「${补录方案.venue.名称}」内部落点「${补录方案.roomNode.名称}」`
+            : (finalCommands.length > 0
+                ? (fullTreeSyncCount > 0
+                    ? `地图更新完成：已同步 ${fullTreeSyncCount} 个地点节点`
+                    : `地图更新完成：新增 ${finalCommands.length} 条地图命令`)
+                : '地图更新检查完成：本回合无需更新')
     };
 };

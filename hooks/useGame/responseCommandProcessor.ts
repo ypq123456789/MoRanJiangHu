@@ -797,7 +797,7 @@ const 应用同行事实到队伍 = (
     return changed || renamed !== socialList ? renamed : socialList;
 };
 
-const 装备槽位列表 = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '主武器', '副武器', '暗器', '背部', '腰部', '坐骑'] as const;
+const 装备槽位列表 = ['头部', '胸部', '盔甲', '内衬', '腿部', '手部', '足部', '主武器', '副武器', '暗器', '背部', '腰部', '饰品', '储物', '坐骑'] as const;
 type 装备槽位 = typeof 装备槽位列表[number];
 const 装备槽位集合 = new Set<string>(装备槽位列表);
 

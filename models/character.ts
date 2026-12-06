@@ -22,8 +22,10 @@ export interface 角色装备 {
     暗器: string;
 
     背部: string; // 背部挂件/披风/特殊装备
-    腰部: string; // 腰带/玉佩/挂饰
-    
+    腰部: string; // 腰带/束腰/腰封
+    饰品: string; // 玉佩/项链/吊坠/戒指/护符
+    储物: string; // 储物袋/乾坤袋/纳戒/背包
+
     坐骑: string;
 }
 

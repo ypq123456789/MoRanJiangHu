@@ -19,13 +19,15 @@ export interface 金字塔层级 {
 
 const 职级同义词映射表: Array<{ pattern: RegExp; candidates: string[] }> = [
     { pattern: /副掌门|副宗主|副门主|副帮主|副阁主|副庄主|副教主|少掌门|少宗主|少庄主|少主/u, candidates: ['副掌门', '长老'] },
-    { pattern: /掌门|宗主|门主|帮主|庄主|阁主|谷主|教主|岛主|盟主|家主|掌教|观主|方丈|住持/u, candidates: ['掌门'] },
+    { pattern: /掌门|宗主|门主|帮主|庄主|阁主|谷主|教主|岛主|盟主|家主|掌教|观主|方丈|住持|领袖|首领/u, candidates: ['掌门', '队长', '负责人', '营地统治者'] },
     { pattern: /太上|长老|首座|护法|堂主|峰主|院主|掌事师[叔伯]|传功师[叔伯]|师叔祖|师伯|师叔/u, candidates: ['长老', '执事'] },
     { pattern: /执事|管事|掌事|教习|总管|司务|值守|巡守|典座|知客/u, candidates: ['执事', '内门弟子', '外门弟子'] },
     { pattern: /真传|亲传|嫡传|首席弟子|大师兄|大师姐/u, candidates: ['真传弟子', '内门弟子'] },
+    { pattern: /核心成员|骨干/u, candidates: ['长老', '内门弟子', '资深者', '项目骨干', '营地骨干'] },
     { pattern: /内门/u, candidates: ['内门弟子', '弟子'] },
     { pattern: /外门/u, candidates: ['外门弟子', '弟子'] },
     { pattern: /杂役|记名|挂名|仆役|洒扫|火工|药童|书童|门丁/u, candidates: ['杂役弟子', '外门弟子'] },
+    { pattern: /^弟子$|门下弟子|普通弟子|宗门成员|门派成员/u, candidates: ['外门弟子', '杂役弟子'] }
 ];
 
 const 推断同义职级 = (身份: string, 可选职级: Set<string>): string | null => {
@@ -123,7 +125,7 @@ export const PromotionPyramid: React.FC<{
                                     人.map((member) => (
                                         <span
                                             key={`${member.姓名}-${member.职务}`}
-                                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-gray-600/60 bg-gray-900/75 px-1.5 py-0 text-[10px] leading-4 text-gray-200"
+                                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-gray-600/60 bg-gray-900/75 px-1.5 py-0 text-[10px] leading-4 text-gray-200 [html[data-theme=day]_&]:border-stone-300 [html[data-theme=day]_&]:bg-stone-100 [html[data-theme=day]_&]:text-stone-800"
                                             title={member.职务 ? `${member.姓名} · ${member.职务}` : member.姓名}
                                         >
                                             {member.头像 ? (

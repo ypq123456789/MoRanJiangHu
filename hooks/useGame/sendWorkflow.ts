@@ -42,7 +42,7 @@ import { 按世界演变分流净化响应 } from './storyResponseGuards';
 import type { 响应命令处理状态 } from './responseCommandProcessor';
 import { 同步在场NPC当前位置 } from './responseCommandProcessor';
 import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
-import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
+import { 同步地图节点人物列表, 自动补齐无房场所状态 } from '../../utils/mapNpcLocation';
 import { 执行变量模型校准工作流 } from './variableModelWorkflow';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './variableCalibrationMerge';
@@ -2651,6 +2651,17 @@ export const 执行主剧情发送工作流 = async (
                         postTurnRole: finalRoleV2, openingConfig: currentState.开局配置
                     });
                     finalWorldV2 = 补录环境所在房间(finalWorldV2, finalEnvV2);
+                    const repairedV2Turn = 自动补齐无房场所状态({
+                        world: finalWorldV2,
+                        env: finalEnvV2,
+                        social: finalSocialV2,
+                        bodyText: (Array.isArray(workingDisplayResponseV2.logs) ? workingDisplayResponseV2.logs : [])
+                            .map((l: any) => (l?.text || '').trim())
+                            .filter(Boolean)
+                            .join('\n')
+                    });
+                    finalWorldV2 = repairedV2Turn.world;
+                    finalEnvV2 = repairedV2Turn.env;
                     finalEnvV2 = 细化环境所在房间(finalWorldV2, finalEnvV2, finalSocialV2);
                     finalSocialV2 = 同步在场NPC当前位置(finalSocialV2, finalEnvV2, finalWorldV2);
                     finalWorldV2 = 同步地图节点人物列表(
@@ -4310,6 +4321,24 @@ export const 执行主剧情发送工作流 = async (
                     () => deps.processResponseCommands(截取续跑增量命令(finalParsedResponse), mainCommandBaseState),
                     { commandCount: 获取响应命令数量(finalParsedResponse) }
                 );
+                const repairedV1Turn = 自动补齐无房场所状态({
+                    world: finalState.世界,
+                    env: finalState.环境,
+                    social: finalState.社交,
+                    bodyText: (Array.isArray(displayAiData?.logs) ? displayAiData.logs : [])
+                        .map((l: any) => (l?.text || '').trim())
+                        .filter(Boolean)
+                        .join('\n')
+                });
+                if (repairedV1Turn.repaired) {
+                    finalState = {
+                        ...finalState,
+                        世界: repairedV1Turn.world,
+                        环境: deps.规范化环境信息(repairedV1Turn.env)
+                    };
+                    deps.设置世界?.(finalState.世界);
+                    deps.设置环境?.(finalState.环境);
+                }
                 const calibratedFinalStory = await 同步剧情小说分解时间校准({
                     previousStory: currentState.剧情,
                     nextStory: finalState.剧情,

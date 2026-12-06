@@ -370,6 +370,42 @@ describe('NPC old save compatibility', () => {
         expect(byPart.get('屁穴')?.名称).toBe('幽韵天成');
     });
 
+    it('keeps explicit 无对应名器 for chest instead of slicing body description text and auto-heals corrupted saves', () => {
+        const chestDesc = '无对应名器：双峰饱满坚挺且弹性十足，虽常被劲装束缚却曲线分明，乳晕浅粉、乳头敏感微翘。';
+        const [freshNpc, legacyCorruptedNpc] = 规范化社交列表([
+            {
+                id: 'npc_chest_no_mingqi',
+                姓名: '俞月荷',
+                性别: '女',
+                是否主要角色: true,
+                胸部描述: chestDesc,
+                小穴描述: '名器标签：玉涡·含羞草。未经人事的处子幽穴。',
+                名器档案: [
+                    { 部位: '胸部', 名称: '无对应名器', 品质: '无', 稳定描述: '双峰饱满坚挺且弹性十足' },
+                    { 部位: '小穴', 名称: '玉涡·含羞草', 品质: '普通' }
+                ]
+            },
+            {
+                id: 'npc_chest_corrupted',
+                姓名: '俞月荷旧档',
+                性别: '女',
+                是否主要角色: true,
+                胸部描述: chestDesc,
+                名器档案: [
+                    { 部位: '胸部', 名称: '双峰饱满坚挺且弹性十足', 品质: '普通' }
+                ]
+            }
+        ], { 合并同名: false });
+
+        const freshChest = freshNpc.名器档案.find((item: any) => item.部位 === '胸部');
+        expect(freshChest?.名称).toBe('无对应名器');
+        expect(freshChest?.品质).toBe('无');
+
+        const healedChest = legacyCorruptedNpc.名器档案.find((item: any) => item.部位 === '胸部');
+        expect(healedChest?.名称).toBe('无对应名器');
+        expect(healedChest?.品质).toBe('无');
+    });
+
     it('filters impossible femboy vaginal records but keeps anal sex loss', () => {
         const [npc] = 规范化社交列表([
             {

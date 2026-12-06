@@ -1,9 +1,10 @@
-import type { GameResponse } from '../../types';
+import type { GameResponse, OpeningConfig } from '../../types';
 import type { ExpandedCurrencySystem } from '../../models/system';
 import { 构建开局变量生成承接提示 } from './openingVariableGenerationInit';
 import { 公开局外人物审计规则 } from './publicNpcAudit';
 import { 构建预设图物品优先提示词 } from './presetItemNames';
 import { 按功能开关过滤提示词内容, 构建修炼体系附加块 } from '../../utils/promptFeatureToggles';
+import { 获取题材风味档案 } from '../../utils/topicFlavorProfiles';
 import { 构建货币比例参考 } from './currencyReference';
 
 const 渲染变量模板 = (template: string, variables: Record<string, string>): string => (
@@ -54,9 +55,16 @@ export const 构建变量模型身份提示词 = (): string => 格式化多段�
     '你不写正文，不续写剧情，只负责把本回合已经成立的变量变化落成最终变量命令。'
 ].join('\n'));
 
-export const 构建变量模型职责提示词 = (options?: { survivalNeedsEnabled?: boolean; cultivationSystemEnabled?: boolean; expandedCurrencySystem?: any; 世界?: any }): string => {
+export const 构建变量模型职责提示词 = (options?: {
+    survivalNeedsEnabled?: boolean;
+    cultivationSystemEnabled?: boolean;
+    expandedCurrencySystem?: any;
+    世界?: any;
+    openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null;
+}): string => {
     const survivalNeedsEnabled = options?.survivalNeedsEnabled !== false;
     const cultivationSystemEnabled = options?.cultivationSystemEnabled !== false;
+    const flavor = options?.openingConfig ? 获取题材风味档案(options.openingConfig) : null;
 
     const 基础职责 = 按功能开关过滤提示词内容(
         格式化多段文本([
@@ -93,7 +101,8 @@ export const 构建变量模型职责提示词 = (options?: { survivalNeedsEnabl
             '17.0.7 【物品名称必须与正文一致（硬约束）】正文用《名称》/【名称】/<名称> 标出的物品，登记到 `角色.物品列表[]` 时必须逐字沿用正文里的叫法，不得改写、扩写或另起雅称：正文写「旧账本」，物品名称就是「旧账本」，不能登记成「回春堂脉账旧版本」；正文写「残卷」，物品名称就是「残卷」，不能扩写成「散修吐纳残卷」或改成其他别名。同一物品在本局内只用一个名称，前后回合保持一致。确实需要补充说明时写进 `描述` 字段，不要塞进名称。唯一例外：正文标记本身是占位符/编号（如「物品1」「装备A」「Item001」）时，按 17.0.4 的要求登记为具体名称（如按类型描述命名「精铁长剑」），此时不适用逐字一致，也不要把占位符写进物品名称。',
             // 物品名在这一阶段才真正落地：清单此前只在「变量规划」提示词里，
             // 变量生成看不到，AI 就自创库里没有的名字 → 装备栏/背包没立绘。
-            构建预设图物品优先提示词(),
+            构建预设图物品优先提示词(options?.openingConfig),
+            ...(flavor ? [`- 【题材风味核验（「${flavor.label}」）】${flavor.功法风味.流派清单文案}；${flavor.功法风味.禁用主类型说明}；${flavor.组织命名规范}。`] : []),
             '17.0.8 【预设图物品优先与 17.0.7 的优先级】正文或建档已经点名的物品，按 17.0.7 逐字沿用，不得改成清单名；本阶段新造、且正文没有点名的物品（主角/NPC 的上装、下装、鞋，以及新获得的武器、丹药、符箓、材料）必须从上面的清单里挑，不得自创清单外的近义名，否则物品没有预设立绘、装备栏会空着。',
             '17.0.3 【禁止兑换列表重复】`玩家门派.兑换列表[]` 中不得出现物品名称相同的重复条目。新增兑换项前必须先扫描现有列表，若已存在同名物品则只更新原条目，不要 push 新条目。强化装备类兑换项的价格和要求必须各不相同，不得生成两条完全一样的"强化装备"条目。',
             '17.0.4 【禁止物品占位符名称（硬约束）】物品名称必须是具体的、有意义的中文名称。严禁使用"Item001"、"Item002"、"Item005"、"物品1"、"装备A"、"装备1"等英文编号、占位符或泛化名称作为物品名称。装备栏的名称也必须是具体中文名如"青锋剑"、"玄铁甲"，不得使用"Item005"这类模板化编号。若无法确定具体名称，使用该装备的类型描述如"精铁长剑"、"棉布短打"、"粗布鞋"等，绝不能输出 Item+数字 格式。',
@@ -150,12 +159,14 @@ export const 构建变量模型系统提示词 = (options?: {
     worldEvolutionUpdated?: boolean;
     survivalNeedsEnabled?: boolean;
     cultivationSystemEnabled?: boolean;
+    openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null;
 }): string => 格式化多段文本([
     构建变量模型身份提示词(),
     '',
     构建变量模型职责提示词({
         survivalNeedsEnabled: options?.survivalNeedsEnabled !== false,
-        cultivationSystemEnabled: options?.cultivationSystemEnabled !== false
+        cultivationSystemEnabled: options?.cultivationSystemEnabled !== false,
+        openingConfig: options?.openingConfig
     })
 ].join('\n'));
 
