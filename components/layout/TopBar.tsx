@@ -6,6 +6,7 @@ import { mapHourToWuxia, mapMinuteToKe, formatGameTime24hTooltip } from '../../u
 import { setNativeSystemBarsHidden } from '../../utils/nativeRuntime';
 import { 计算游戏历程天数 } from '../../utils/gameTimeJourney';
 import { 解析标准地点层级链, type 地点层级类型 } from '../../utils/locationTree';
+import { 格式化树编码, 读取当前存档树, type 当前存档树信息 } from '../../utils/activeSaveTree';
 import './TopBar.css';
 
 interface Props {
@@ -390,6 +391,18 @@ const MobileInfoButton: React.FC<{
 );
 
 const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festivals = [], visualConfig, world, socialList, onOpenMap, onOpenMapLocation }) => {
+    // 当前存档树唯一编码：每次保存/读档写入，跨标签页同步。同名角色不同开局编码不同，
+    // 玩家可据此确认自己进的是哪一棵时间树。
+    const [activeTree, setActiveTree] = useState<当前存档树信息 | null>(() => 读取当前存档树());
+    useEffect(() => {
+        const refresh = () => setActiveTree(读取当前存档树());
+        window.addEventListener('storage', refresh);
+        window.addEventListener('moran:active-save-tree-changed', refresh);
+        return () => {
+            window.removeEventListener('storage', refresh);
+            window.removeEventListener('moran:active-save-tree-changed', refresh);
+        };
+    }, []);
     const [expandedType, setExpandedType] = useState<ExpandedType>(null);
     const [desktopExpandedType, setDesktopExpandedType] = useState<ExpandedType>(null);
     const [pinnedType, setPinnedType] = useState<ExpandedType>(null);
@@ -1224,6 +1237,17 @@ const TopBar: React.FC<Props> = ({ 环境, 游戏初始时间, timeFormat, festi
 
                 {/* Right · 岁时：古籍朱印节日轻签（有节日才显） + 历程 */}
                 <div ref={rightSlotRef} className="desktop-topbar-right">
+                    {activeTree && (
+                        <div
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-wuxia-gold/30 bg-wuxia-gold/10 px-1.5 py-0.5 font-mono text-wuxia-gold"
+                            style={{ fontSize: 顶栏字号(0.82, 11) }}
+                            title={`当前存档时间树唯一编码：${activeTree.treeId}${activeTree.title ? `（${activeTree.title}）` : ''}。同名角色的不同开局编码不同。`}
+                            aria-label={`当前存档树编码 ${格式化树编码(activeTree.treeId)}`}
+                        >
+                            <span className="opacity-70">树</span>
+                            <span>{格式化树编码(activeTree.treeId)}</span>
+                        </div>
+                    )}
                     {hasActiveFestival && (
                         <div
                             className="desktop-topbar-slot"

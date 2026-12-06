@@ -3647,11 +3647,13 @@ const App: React.FC = () => {
             )}
 
             {showCloudPlay && (
-                <div className={desktopRightDetailClass || 'fixed inset-0 z-[300] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm'}>
+                <div className="fixed inset-0 z-[300] flex items-stretch justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-2">
                 <懒加载边界
                     onDismiss={closeCloudPlay}
                 >
-                    <div className={desktopRightDetailClass ? 'h-full w-full' : 'h-[min(760px,92vh)] w-full max-w-5xl'}>
+                    {/* 云端游玩面板尽可能铺满视口：手机端全屏，桌面端仅留极窄边距，
+                        避免历史右侧详情布局把面板压成一小块看不全。 */}
+                    <div className="h-full w-full max-w-none">
                         <CloudPlayModal
                             onClose={closeCloudPlay}
                             onLoadGame={actions.handleLoadGame}

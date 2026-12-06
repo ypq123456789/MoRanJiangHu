@@ -3,6 +3,7 @@ import { 同步地图节点人物列表 } from '../../utils/mapNpcLocation';
 import { 同步在场NPC当前位置 } from './responseCommandProcessor';
 import * as dbService from '../../services/dbService';
 import { 后台同步存档到云端 } from '../../services/cloudPlayService';
+import { 记录当前存档树 } from '../../utils/activeSaveTree';
 import type {
     GameResponse,
     存档结构,
@@ -782,6 +783,7 @@ export const 执行手动存档 = async (
 ): Promise<void> => {
     const save = 创建存档数据('manual', currentState, deps);
     const persistedSave = await dbService.保存存档并读取(save);
+    记录当前存档树(persistedSave?.元数据?.存档树ID || '', persistedSave?.角色数据?.姓名 || '');
     后台同步存档到云端(persistedSave);
     deps.setHasSave(true);
 };
@@ -819,6 +821,7 @@ const 执行自动存档内核 = async (
             自动存档节点ID: nodeId
         } as any;
         const persistedSave = await dbService.保存存档并读取(save);
+        记录当前存档树(persistedSave?.元数据?.存档树ID || '', persistedSave?.角色数据?.姓名 || '');
         后台同步存档到云端(persistedSave);
         deps.最近自动存档签名Ref.current = signature;
         deps.最近自动存档时间戳Ref.current = now;

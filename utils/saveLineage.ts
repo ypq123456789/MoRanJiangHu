@@ -115,7 +115,29 @@ export const 计算谱系短哈希 = (value: string): string => {
     return `${(left >>> 0).toString(16).padStart(8, '0')}${(right >>> 0).toString(16).padStart(8, '0')}`;
 };
 
+/**
+ * 生成全局唯一的树编码。
+ * 旧实现把树归属押在「姓名+初始时间+首条历史签名」的内容哈希上，
+ * 同名角色以相同开场文案多次开局（甚至只是不同月份重开）就会算出同一个 seriesId，
+ * 进而被 选择可继承系列父节点 / 云端差分基准 串到同一棵树（老板反馈：12/2 与 12/6 两档合并）。
+ * 树编码必须在"开新根"时一次性随机生成，之后由子节点原样继承，绝不从内容推导。
+ */
+export const 生成存档树ID = (): string => {
+    const cryptoObj: any = (typeof globalThis !== 'undefined' ? (globalThis as any).crypto : undefined);
+    const random = typeof cryptoObj?.randomUUID === 'function'
+        ? cryptoObj.randomUUID().replace(/-/g, '').slice(0, 16)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    return `tree-${random}`;
+};
+
+/** 读取存档所属树的稳定唯一编码；老存档没有该字段时返回空串，由调用方按旧谱系规则处理。 */
+export const 读取存档树ID = (save: Partial<存档结构> | null | undefined): string => (
+    readText((save as any)?.元数据?.存档树ID)
+);
+
 export const 读取存档系列ID = (save: Partial<存档结构>): string => {
+    const existingTreeId = readText((save.元数据 as any)?.存档树ID);
+    if (existingTreeId) return existingTreeId;
     const existing = readText((save.元数据 as any)?.存档系列ID);
     if (existing) return existing;
     // [修复] seed 只允许放"同一开局内绝对稳定"的特征：
@@ -148,8 +170,13 @@ export const 选择存档父节点 = (
     const historyCount = 读取历史长度(save);
     const timestamp = Number(save.时间戳 || 0);
     const explicitParentHash = readText((save.元数据 as any)?.存档父节点哈希);
+    const currentTreeId = 读取存档树ID(save);
     if (explicitParentHash) {
-        const explicit = candidates.find((item) => 读取存档谱系哈希(item) === explicitParentHash);
+        const explicit = candidates.find((item) => {
+            if (读取存档谱系哈希(item) !== explicitParentHash) return false;
+            const candidateTreeId = 读取存档树ID(item);
+            return !currentTreeId || !candidateTreeId || candidateTreeId === currentTreeId;
+        });
         if (explicit) return explicit;
     }
     return candidates
@@ -171,11 +198,18 @@ const 选择可继承系列父节点 = (
 ): Partial<存档结构> | null => {
     const currentHash = 读取存档谱系哈希(save);
     const currentAutoNodeId = readText((save.元数据 as any)?.自动存档节点ID);
+    const currentTreeId = 读取存档树ID(save);
     const historyCount = 读取历史长度(save);
     const timestamp = Number(save.时间戳 || 0);
     return candidates
         .filter((item) => 读取存档谱系哈希(item) && 读取存档谱系哈希(item) !== currentHash)
         .filter((item) => readText((item.元数据 as any)?.存档系列ID))
+        // 已经带树ID 的存档只能认同一棵树；不能因为内容哈希 seriesId 相同就继承别的树。
+        .filter((item) => {
+            const candidateTreeId = 读取存档树ID(item);
+            if (!currentTreeId || !candidateTreeId) return true;
+            return candidateTreeId === currentTreeId;
+        })
         .filter((item) => !currentAutoNodeId || readText((item.元数据 as any)?.自动存档节点ID) !== currentAutoNodeId)
         .filter((item) => 是同一开局候选(save, item))
         .filter((item) => 读取历史长度(item) <= historyCount)
@@ -210,6 +244,15 @@ export const 补全存档谱系元数据 = <T extends Partial<存档结构>>(
     const parent = 选择存档父节点({ ...save, 元数据: metadata } as Partial<存档结构>, candidates)
         || 可信继承父节点;
     const parentHash = parent ? 读取存档谱系哈希(parent) : explicitParentHash;
+    // [树唯一编码] 开新根时生成随机唯一 ID；有父节点时整棵子树原样继承。
+    // 绝不用「姓名+初始时间+开场签名」的内容哈希当树标识：那会让同名同开场的
+    // 两次独立开局（如 12/2 与 12/6）被判成同一棵时间树（老板反馈）。
+    const parentTreeId = parent ? 读取存档树ID(parent) || readText((parent.元数据 as any)?.存档系列ID) : '';
+    metadata.存档树ID = readText(metadata.存档树ID) || parentTreeId || 生成存档树ID();
+    if (metadata.存档树ID && metadata.存档树ID !== readText((save.元数据 as any)?.存档系列ID)) {
+        // 系列 ID 与树 ID 对齐，让云端摘要、差分基准、UI 分组都认同一棵树的唯一编码。
+        metadata.存档系列ID = metadata.存档树ID;
+    }
     const parentHistoryCount = parent ? 读取历史长度(parent) : 0;
     const existingBranchInput = readText(metadata.存档分支输入);
     const branchInput = parent

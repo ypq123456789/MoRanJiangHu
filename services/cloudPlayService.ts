@@ -52,6 +52,8 @@ export type 云端存档摘要 = {
     cloudId: string;
     syncHash: string;
     seriesId?: string;
+    /** 树的全局唯一编码，来自存档元数据.存档树ID；同名角色多次开局也绝不复用。 */
+    treeId?: string;
     rootCloudId?: string;
     parentCloudId?: string;
     title: string;
@@ -146,6 +148,9 @@ const 短文本哈希 = (value: string): string => {
 };
 
 const 构建存档系列ID = (save: Partial<存档结构>): string => {
+    // 树的唯一编码优先：同名角色不同开局各自随机生成，绝不因为内容哈希相同而并树。
+    const treeId = readString((save.元数据 as any)?.存档树ID);
+    if (treeId) return treeId;
     const existing = readString((save.元数据 as any)?.存档系列ID);
     if (existing) return existing;
     const history = Array.isArray(save.历史记录) ? save.历史记录 : [];
@@ -159,8 +164,10 @@ const 构建存档系列ID = (save: Partial<存档结构>): string => {
     return `series-${短文本哈希(JSON.stringify(seed))}`;
 };
 
+const 读取摘要树ID = (item: 云端存档摘要): string => readString(item?.treeId);
+
 const 读取摘要系列ID = (item: 云端存档摘要): string => (
-    readString(item.seriesId) || readString(item.rootCloudId) || readString(item.parentCloudId || item.baseCloudId) || item.cloudId
+    读取摘要树ID(item) || readString(item.seriesId) || readString(item.rootCloudId) || readString(item.parentCloudId || item.baseCloudId) || item.cloudId
 );
 
 const 读取清单缓存键 = (session: 云端游玩账号): string => `${MANIFEST_CACHE_PREFIX}${session.userId || session.username}`;
@@ -450,10 +457,12 @@ const 规范化云端存档清单 = (manifest: 云端存档清单): 云端存档
         const parentCloudId = readString(raw.parentCloudId || raw.baseCloudId);
         const rawParent = parentCloudId ? rawById.get(parentCloudId) : undefined;
         const parent = rawParent ? resolve(rawParent) : undefined;
-        const seriesId = readString(raw.seriesId) || parent?.seriesId || readString(raw.rootCloudId) || parent?.rootCloudId || raw.cloudId;
+        const treeId = 读取摘要树ID(raw) || (parent ? 读取摘要树ID(parent) : '') || raw.treeId || '';
+        const seriesId = treeId || readString(raw.seriesId) || parent?.seriesId || readString(raw.rootCloudId) || parent?.rootCloudId || raw.cloudId;
         const rootCloudId = readString(raw.rootCloudId) || parent?.rootCloudId || parent?.cloudId || raw.cloudId;
         const normalized = {
             ...raw,
+            treeId,
             seriesId,
             parentCloudId: rawParent?.cloudId || '',
             baseCloudId: rawParent?.cloudId || raw.baseCloudId,
@@ -869,12 +878,14 @@ const 构建云端摘要 = (
 ): 云端存档摘要 => {
     const syncHash = dbService.计算存档同步哈希(save);
     const seriesId = 构建存档系列ID(save);
+    const treeId = readString((save.元数据 as any)?.存档树ID) || seriesId;
     const parentCloudId = readString(options?.parentCloudId || options?.baseCloudId);
     const cloudId = `${save.类型 === 'auto' ? 'auto' : 'manual'}-${syncHash.slice(0, 16)}`;
     return {
         cloudId,
         syncHash,
         seriesId,
+        treeId,
         rootCloudId: readString(options?.rootCloudId) || (parentCloudId ? '' : cloudId),
         parentCloudId,
         title: readString(save.角色数据?.姓名) || '未知角色',
@@ -903,7 +914,9 @@ const 补全云端存档谱系元数据 = (save: 存档结构, item: 云端存�
         ...(save.元数据 || {})
     };
     if (syncHash) metadata.存档哈希 = syncHash;
-    const seriesId = readString(item.seriesId);
+    const treeId = 读取摘要树ID(item);
+    if (treeId) metadata.存档树ID = treeId;
+    const seriesId = treeId || readString(item.seriesId);
     if (seriesId) metadata.存档系列ID = seriesId;
     metadata.存档父节点哈希 = readString(item.parentSyncHash) || readString(metadata.存档父节点哈希);
     metadata.存档根节点哈希 = readString(item.rootSyncHash) || readString(metadata.存档根节点哈希) || syncHash;

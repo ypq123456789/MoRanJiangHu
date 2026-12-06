@@ -1460,6 +1460,8 @@ export interface 存档元数据结构 {
     对象存储存档ID?: string;
     对象存储同步时间?: string;
     存档系列ID?: string;
+    /** 每棵树开局时生成的全局唯一编码；同名角色多次开局也绝不复用。 */
+    存档树ID?: string;
     存档父节点哈希?: string;
     存档根节点哈希?: string;
     存档分支输入?: string;

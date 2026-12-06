@@ -26,6 +26,7 @@ import type {
 import { 执行手动存档, 执行自动存档, 执行读取存档 } from '../saveCoordinator';
 import type { 自动存档快照结构 } from '../saveCoordinator';
 import { buildSaveDebugSummary, recordSaveLoadTrace } from '../../../utils/saveLoadTrace';
+import { 记录当前存档树 } from '../../../utils/activeSaveTree';
 
 type 存档读取协调依赖 = Parameters<typeof 执行读取存档>[1];
 
@@ -272,6 +273,7 @@ export const 创建存读档工作流 = (deps: 存档编排工作流依赖) => {
             构建协调依赖()
         );
         if (!applied) return;
+        记录当前存档树(save?.元数据?.存档树ID || '', save?.角色数据?.姓名 || '');
         recordSaveLoadTrace('workflow.loadGame.afterCoordinator', {
             id: save?.id,
             elapsedMs: Date.now() - startAt

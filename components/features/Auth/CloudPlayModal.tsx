@@ -85,6 +85,10 @@ const clampPercent = (value: number | undefined): number => {
     return Math.max(0, Math.min(100, Math.round(value || 0)));
 };
 
+const readTreeId = (item: 云端存档摘要 | null | undefined): string => (
+    typeof item?.treeId === 'string' ? item.treeId.trim() : ''
+);
+
 type 云端时间树节点 = 云端存档摘要 & { children: 云端时间树节点[] };
 
 const 扁平化云端树节点 = (nodes: 云端时间树节点[]): 云端存档摘要[] => {
@@ -139,7 +143,15 @@ const 估算对象存储复制进度 = (progress: 对象存储同步进度 | nul
     return clampPercent((stageBase[progress.stage] || 0) + within);
 };
 
-const buildSeriesKey = (item: 云端存档摘要): string => item.seriesId || item.rootCloudId || item.title || item.cloudId;
+// 分组只认树的唯一编码，绝不用角色名兜底：老板反馈同名「杨培强」的多次独立开局
+// 被错误并到同一棵树。老存档没有树ID 时按 rootCloudId（根节点编码）分组，
+// 两者都没有才退回自身 cloudId，保证每条存档至少独立成组。
+const buildSeriesKey = (item: 云端存档摘要): string => {
+    const treeId = readTreeId(item);
+    if (treeId) return `tree:${treeId}`;
+    if (item.rootCloudId) return `root:${item.rootCloudId}`;
+    return `node:${item.cloudId}`;
+};
 
 const buildCloudSaveTrees = (saves: 云端存档摘要[]): Array<{ key: string; title: string; latest: 云端存档摘要; roots: 云端时间树节点[]; count: number; totalBytes: number }> => {
     const groups = new Map<string, 云端存档摘要[]>();
@@ -815,7 +827,9 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         </div>
     );
 
-    const renderCloudCard = (item: 云端时间树节点): React.ReactNode => (
+    const renderCloudCard = (item: 云端时间树节点): React.ReactNode => {
+        const treeId = readTreeId(item);
+        return (
         <div className="w-[min(16rem,calc(100vw-4rem))] shrink-0 snap-start border border-wuxia-gold/15 bg-black/25 px-3 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-serif text-sm font-bold text-paper-white">{item.title}</span>
@@ -824,6 +838,11 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
                 <span className={`border px-1.5 py-0.5 text-[10px] ${item.seriesId ? 'border-emerald-400/25 text-emerald-200' : 'border-amber-400/25 text-amber-200'}`}>
                     {item.seriesId ? '新谱系' : '旧存档'}
                 </span>
+                {treeId && (
+                    <span className="ml-auto border border-wuxia-gold/25 px-1.5 py-0.5 font-mono text-[10px] text-wuxia-gold" title={`本存档所属时间树唯一编码：${treeId}`}>
+                        树 {treeId.replace(/^tree-/, '').slice(0, 8)}
+                    </span>
+                )}
             </div>
             <div className="mt-1 text-xs leading-5 text-gray-400">
                 {item.type === 'auto' ? '自动存档' : '手动存档'} · 第 {Math.max(0, Math.floor(Number(item.turnCount || 0)))} 回合 · {item.location} · {item.gameTime}
@@ -849,7 +868,8 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
                 </button>
             </div>
         </div>
-    );
+        );
+    };
 
     const renderObjectStorageTimeline = (items: 对象存储时间树节点[]): React.ReactNode => (
         <div className="inline-flex min-w-full snap-x snap-mandatory items-start gap-0 px-1">
