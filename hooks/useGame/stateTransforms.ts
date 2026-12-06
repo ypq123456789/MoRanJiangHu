@@ -2286,7 +2286,7 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     }
 
     const rawEquip = role?.装备 && typeof role.装备 === 'object' ? role.装备 : ({} as any);
-    const 合并装备: Record<string, string> = {
+    const 合并装备: Record<string, any> = {
         ...武侠装备模板,
         ...当前题材默认值().equipment,
         ...(rawEquip as any)
@@ -2295,6 +2295,9 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         const s = 规范化文本(val as any);
         return !s || s === '无';
     };
+    const 已迁移旧别名槽位 = new Set<string>([
+        '背包', '副法宝', '项链', '戒指', '主法宝', '飞剑', '法袍', '上装', '下装', '灵兽'
+    ]);
     const 桥接别名槽位 = (target: 装备槽位, aliases: string[]) => {
         if (!是空装备引用(合并装备[target])) return;
         for (const alias of aliases) {
@@ -2311,7 +2314,13 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
     桥接别名槽位('胸部', ['上装']);
     桥接别名槽位('腿部', ['下装']);
     桥接别名槽位('坐骑', ['灵兽']);
-    role.装备 = Object.fromEntries(装备槽位列表.map((slot) => [slot, 合并装备[slot] ?? '无']));
+    const 规范装备对象: Record<string, any> = Object.fromEntries(装备槽位列表.map((slot) => [slot, 合并装备[slot] ?? '无']));
+    for (const [extraKey, extraVal] of Object.entries(rawEquip as Record<string, any>)) {
+        if (!装备槽位集合.has(extraKey as 装备槽位) && !已迁移旧别名槽位.has(extraKey) && extraVal !== undefined) {
+            规范装备对象[extraKey] = extraVal;
+        }
+    }
+    role.装备 = 规范装备对象;
 
     const sourceList = Array.isArray(role?.物品列表) ? role.物品列表 : [];
 
