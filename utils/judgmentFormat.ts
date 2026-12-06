@@ -21,6 +21,9 @@ const 判定固定前缀正则 = new RegExp(`^(?:【\\s*(?:${判定固定名称�
 const 判定自定义分类前缀正则 = /^(【\s*[^】｜\n\r]{1,16}\s*】|\[\s*[^\]｜\n\r]{1,16}\s*\])/;
 const 判定值难度特征正则 = /判定值\s*[+\-]?\d+(?:\.\d+)?\s*\/\s*难度\s*[+\-]?\d+(?:\.\d+)?/;
 const 判定结果特征正则 = /(?:^|[｜\s])结果\s*=/;
+// 与 dialogueLogNormalizer 的「不完整判定残片」过滤同口径：判定类发送者若文本里连
+// 判定值 / 结果字段 / 字段分隔符都没有，就只是被拆坏的标题残片，不能降级成旁白渲染。
+const 完整判定内容特征正则 = /判定值|结果\s*[=:：]|[｜|]/;
 const 判定结果词列表 = ['大成功', '大失败', '极成功', '极失败', '成功', '失败', '胜利', '落败', '锁定', '偏离', '致残', '重创', '肢残', '骨折', '破防', '截脉', '格挡', '僵持'];
 const 判定结果字段正则 = new RegExp(`结果\\s*=\\s*(?:${判定结果词列表.join('|')})`, 'g');
 const 判定大成功默认阈值 = 20;
@@ -111,9 +114,18 @@ export const 拆分正文内嵌入判定日志 = <T extends { sender?: string; t
     const source = 规范化正文协议字面换行(log?.text);
     if (!source.trim()) return [];
 
+    const senderIsJudgment = 是否判定日志文本(rawSender);
     const hasInlineJudgmentLine = source.split('\n').some(line => Boolean(提取判定日志前缀(line)));
-    if (!hasInlineJudgmentLine && !是否判定日志文本(rawSender)) {
+    if (!hasInlineJudgmentLine && !senderIsJudgment) {
         return [{ ...log, sender: rawSender, text: source.trim() }];
+    }
+    // 判定类发送者但没有内联判定标题行：本轮新加的拆行逻辑不能把这类日志降级成旁白，
+    // 否则「【洞察】+标题残片」会被合并进前一条旁白渲染出来（CI 回归根因）。
+    // 有完整判定字段 → 原样保留为判定日志；没有 → 残片，直接丢弃，与下游过滤口径一致。
+    if (senderIsJudgment && !hasInlineJudgmentLine) {
+        return 完整判定内容特征正则.test(source)
+            ? [{ ...log, sender: rawSender, text: source.trim() }]
+            : [];
     }
 
     const result: T[] = [];
