@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { 
     角色数据结构,
     环境信息结构, 
@@ -32,7 +32,7 @@ import {
 } from '../types';
 import type { InteractionHubTab } from '../components/features/Chat/InteractionHubModal';
 import { 默认中期转长期提示词, 默认短期转中期提示词, 默认NPC记忆总结提示词 } from '../prompts/runtime/defaults';
-import { 节日列表 } from '../data/world'; 
+import { 获取题材默认节日列表, 是否系统内置默认节日列表 } from '../data/world';
 import * as dbService from '../services/dbService';
 import { THEMES, 应用主题到根元素 } from '../styles/themes';
 import { 创建空接口设置, 读取接口设置本地镜像, 写入接口设置本地镜像, 规范化接口设置 } from '../utils/apiConfig';
@@ -276,7 +276,21 @@ export const useGameState = () => {
 
     const [prompts, setPrompts] = useState<提示词结构[]>([]);
     const [promptsReady, setPromptsReady] = useState(false);
-    const [festivals, setFestivals] = useState<节日结构[]>(节日列表);
+    const [customFestivals, setCustomFestivals] = useState<节日结构[] | null>(null);
+    const festivals = useMemo(
+        () => (customFestivals ?? 获取题材默认节日列表(开局配置)),
+        [customFestivals, 开局配置]
+    );
+    const setFestivals = useCallback((next: 节日结构[] | ((prev: 节日结构[]) => 节日结构[])) => {
+        setCustomFestivals((prevCustom) => {
+            const currentBase = prevCustom ?? 获取题材默认节日列表(开局配置);
+            const resolved = typeof next === 'function' ? next(currentBase) : next;
+            if (!Array.isArray(resolved) || 是否系统内置默认节日列表(resolved)) {
+                return null;
+            }
+            return resolved;
+        });
+    }, [开局配置]);
     const [currentTheme, setCurrentTheme] = useState<ThemePreset>('day');
     const scrollRef = useRef<HTMLDivElement>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
@@ -345,7 +359,7 @@ export const useGameState = () => {
                     setPromptsReady(true);
                 }
                 const savedFestivals = await dbService.读取设置(设置键.节日配置);
-                if (savedFestivals) setFestivals(savedFestivals as 节日结构[]);
+                if (Array.isArray(savedFestivals)) setFestivals(savedFestivals as 节日结构[]);
                 const savedVisual = await dbService.读取设置(设置键.视觉设置);
                 if (savedVisual) {
                     setVisualConfig(规范化视觉设置(savedVisual as Partial<视觉设置结构>));

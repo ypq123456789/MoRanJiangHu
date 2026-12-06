@@ -2,7 +2,7 @@ import { GameResponse } from '../../types';
 import { 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
 import { 识别旁白引号归属 } from '../../utils/narratedDialogue';
 import { 是否可推断人物主语, 是否可信正文标签发送者, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
-import { 拆分判定日志与后续正文, 提取判定日志前缀, 是否判定日志文本 } from '../../utils/judgmentFormat';
+import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
 import { 提取并清理Judge区块 } from '../../utils/judgeBlockExtractor';
 import { parseJsonWithRepair } from '../../utils/jsonRepair';
 import { 是否裸标准游戏时间行, 检测裸标准游戏时间行 } from '../../utils/bodyTextSanitizer';
@@ -1065,18 +1065,6 @@ const 解析无括号正文发送者行 = (_line: string): { sender: string; tex
     return null;
 };
 
-const 解析判定日志行 = (line: string): { sender: string; text: string; trailingBody?: string } | null => {
-    const text = (line || '').trim();
-    const prefix = 提取判定日志前缀(text);
-    if (!prefix) return null;
-    const split = 拆分判定日志与后续正文(text);
-    return {
-        sender: prefix,
-        text: split?.judgmentText || text,
-        trailingBody: split?.trailingBody
-    };
-};
-
 const Judge标签残片行正则 = /^\s*(?:<|&lt;)\s*\/?\s*judge\s*(?:>|&gt;)\s*$/i;
 const Judge文本块起始行正则 = /^判定类型\s*[:：]\s*\S+/;
 const Judge数值起始行正则 = /^判定值\s*[+\-]?\d+(?:\.\d+)?\s*\/\s*难度\s*[+\-]?\d+(?:\.\d+)?/;
@@ -1218,7 +1206,7 @@ const 是否完整闭合的角色对白 = (value: string): boolean => {
 const 标签前句末收尾正则 = /(?:^|[。！？!?…；;：:”’"'』」）)])$/;
 
 const 预处理未换行标签正文 = (body: string): string => {
-    const normalized = body.replace(/\r\n/g, '\n');
+    const normalized = 规范化正文协议字面换行(body);
     // 只在「同一行内存在『】…【』边界」时才需要处理。不能用整段换行总数判断：
     // 正文别处的换行足够多时，仍可能有某一行把多个标签挤在一起。
     if (!/】[^\n【】]*【/.test(normalized)) return normalized;
@@ -1257,12 +1245,10 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
             continue;
         }
 
-        const judgmentLine = 解析判定日志行(line);
-        if (judgmentLine) {
-            current = { sender: judgmentLine.sender, text: judgmentLine.text };
-            logs.push(current);
-            if (judgmentLine.trailingBody) {
-                current = { sender: '旁白', text: judgmentLine.trailingBody };
+        if (提取判定日志前缀(line)) {
+            const segments = 拆分判定链与后续旁白(line);
+            for (const segment of segments) {
+                current = { sender: segment.sender, text: segment.text };
                 logs.push(current);
             }
             continue;

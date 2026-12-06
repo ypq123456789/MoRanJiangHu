@@ -7,6 +7,7 @@ import { 构建区域文字样式 } from '../../../utils/visualSettings';
 import BookLoader from '../../ui/BookLoader';
 import { buildHistoryDebugSummary, recordSaveLoadTrace } from '../../../utils/saveLoadTrace';
 import { formatGenerationErrorForDisplay } from '../../../utils/generationErrorDisplay';
+import { 规范化正文协议字面换行 } from '../../../utils/judgmentFormat';
 
 interface Props {
     history: 聊天记录结构[];
@@ -525,9 +526,9 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                         const shouldCollapseThinking = visualConfig?.AI思考流式折叠 !== false;
                         const streamDisplay = 解析流式草稿显示(msg.content || '');
                         const liveDraftText = (streamDisplay.正文内容 || streamDisplay.原始内容 || msg.content || '').trim();
-                        const displayText = shouldCollapseThinking
+                        const displayText = 规范化正文协议字面换行(shouldCollapseThinking
                             ? (streamDisplay.正文内容 || liveDraftText || (msg.content || '...'))
-                            : (msg.content || '...');
+                            : (msg.content || '...'));
                         const footerLabel = streamDisplay.是否失败提示
                             ? 'FAILED'
                             : (streamDisplay.是否状态提示 ? 'WAITING' : 'STREAMING');
