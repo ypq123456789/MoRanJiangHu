@@ -290,4 +290,18 @@ describe('NSFW 长期档案字段', () => {
             value: 1
         }, baseState).allowed).toBe(false);
     });
+
+    it('push 只允许落在明确的数组字段上，数值字段会被拦截', () => {
+        expect(校验变量命令是否登记({
+            action: 'push',
+            key: '社交[0].亲密边界档案.基准矜持度',
+            value: 70
+        }, baseState).allowed).toBe(false);
+
+        expect(校验变量命令是否登记({
+            action: 'push',
+            key: '社交[0].首次亲密记录',
+            value: { 类型: '口交' }
+        }, baseState).allowed).toBe(true);
+    });
 });

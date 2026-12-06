@@ -243,6 +243,25 @@ const 是允许新增社交NPC字段 = (root: string, tokens: 路径片段[]): b
     return typeof field === 'string' && 社交NPC可新增字段.has(field);
 };
 
+// push 的叶子必须是“本就该是数组”的字段，防止把基准矜持度这类数值字段 push 成数组。
+const 社交NPC数组字段集合 = new Set([
+    '记忆',
+    '总结记忆',
+    '首次亲密记录',
+    '内射记录',
+    '名器档案',
+    '替代建议',
+    'BUFF',
+    '天赋列表',
+    '图片档案列表'
+]);
+
+const 是允许push的社交NPC数组字段 = (root: string, tokens: 路径片段[]): boolean => {
+    if (root !== '社交' || tokens.length < 2) return false;
+    const leaf = tokens[tokens.length - 1];
+    return typeof leaf === 'string' && 社交NPC数组字段集合.has(leaf);
+};
+
 const 是允许新增角色字段 = (root: string, tokens: 路径片段[]): boolean => {
     if (root !== '角色') return false;
     if (tokens.length !== 1) return false;
@@ -338,7 +357,12 @@ export const 校验变量命令是否登记 = (
         return { allowed: true, normalizedKey };
     }
 
-    if ((cmd.action === 'set' || cmd.action === 'add' || cmd.action === 'push') && (在同数组对象中存在字段(rootValue, tokens) || 是允许新增社交NPC字段(parsed.root, tokens) || 是允许新增角色字段(parsed.root, tokens))) {
+    // push 到“尚不存在的数组”只能落在明确的数组字段上；否则模型 push 一个数值字段会凭空造出数组。
+    const newFieldAllowed = 在同数组对象中存在字段(rootValue, tokens) || 是允许新增社交NPC字段(parsed.root, tokens) || 是允许新增角色字段(parsed.root, tokens);
+    if ((cmd.action === 'set' || cmd.action === 'add') && newFieldAllowed) {
+        return { allowed: true, normalizedKey };
+    }
+    if (cmd.action === 'push' && newFieldAllowed && 是允许push的社交NPC数组字段(parsed.root, tokens)) {
         return { allowed: true, normalizedKey };
     }
 
