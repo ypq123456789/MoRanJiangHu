@@ -40,12 +40,15 @@ describe('云端时间树按游戏时间连续性聚类', () => {
         expect(trees[0].roots[0].children).toHaveLength(1);
     });
 
-    it('重复上传的同一进度点只保留一个进度点', () => {
+    it('重复上传的同一进度点只保留一个进度点，但删除系列时仍能覆盖全部原始节点', () => {
         const first = make({ cloudId: 'auto-x1', gameTime: '3487:10:14:00:20', historyCount: 3, turnCount: 1, timestamp: 100 });
         const dup = make({ cloudId: 'auto-x2', gameTime: '3487:10:14:00:20', historyCount: 3, turnCount: 1, timestamp: 200 });
         const trees = 构建云端时间树([first, dup]);
         expect(trees).toHaveLength(1);
+        // 展示上只显示一个进度点
         expect(trees[0].count).toBe(1);
+        // 但删除集合必须包含两份原始存档，否则被合并的那份会残留在云端
+        expect(trees[0].allCloudIds.sort()).toEqual(['auto-x1', 'auto-x2']);
     });
 
     it('游戏时间倒退的档不会被挂到更晚的父节点下', () => {

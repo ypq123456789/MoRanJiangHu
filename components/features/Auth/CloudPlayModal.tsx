@@ -142,13 +142,24 @@ type 云端树系列 = {
     totalBytes: number;
     /** 这棵树最早一个进度点的游戏时间，用于区分同名角色的多次开局。 */
     startGameTime?: string;
+    /**
+     * 这一局在云端清单里的**全部原始 cloudId**（含被合并掉的重复上传）。
+     * 删除系列必须按它删，否则只删展示节点会把手动/自动重复存档留在云端。
+     */
+    allCloudIds: string[];
 };
 
 export const 构建云端时间树 = (saves: 云端存档摘要[]): 云端树系列[] => {
-    // 1) 内容去重：同一进度点的重复上传只保留最新一份
+    // 1) 内容去重：同一进度点的重复上传只保留最新一份。
+    //    同时记录每个进度点对应的全部原始 cloudId —— 删除系列时要按原始集合删，
+    //    否则被合并掉的重复存档会残留在云端。
     const 代表 = new Map<string, 云端存档摘要>();
+    const 键到原始ID = new Map<string, string[]>();
     for (const item of saves) {
         const key = 云端进度点键(item);
+        const ids = 键到原始ID.get(key) || [];
+        ids.push(item.cloudId);
+        键到原始ID.set(key, ids);
         const prev = 代表.get(key);
         if (!prev || Number(item.timestamp || 0) > Number(prev.timestamp || 0)) 代表.set(key, item);
     }
@@ -201,6 +212,10 @@ export const 构建云端时间树 = (saves: 云端存档摘要[]): 云端树系
         }
         const latest = [...sorted].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))[0];
         const startGameTime = sorted[0]?.gameTime || latest?.gameTime || '';
+        const allCloudIds = sorted.flatMap((point) => {
+            const ids = 键到原始ID.get(云端进度点键(point)) || [];
+            return ids.length > 0 ? ids : [point.cloudId];
+        });
         系列.push({
             key: `局:${roots[0]?.cloudId || sorted[0]?.cloudId || Math.random()}`,
             title: latest?.title || '未知角色',
@@ -208,7 +223,8 @@ export const 构建云端时间树 = (saves: 云端存档摘要[]): 云端树系
             roots,
             count: sorted.length,
             totalBytes: sorted.reduce((sum, item) => sum + Math.max(0, Number(item.packageSize || 0)), 0),
-            startGameTime
+            startGameTime,
+            allCloudIds
         });
     }
 
@@ -818,9 +834,18 @@ const CloudPlayModal: React.FC<Props> = ({ onClose, onLoadGame, onStartNewGame, 
         }
     };
 
-    const handleDeleteCloudSaveSeries = async (series: { key: string; title: string; roots: 云端时间树节点[]; count: number }) => {
+    const handleDeleteCloudSaveSeries = async (series: { key: string; title: string; roots: 云端时间树节点[]; count: number; allCloudIds?: string[] }) => {
         if (!session) return;
-        const allNodes = 扁平化云端树节点(series.roots);
+        // 按云端原始 cloudId 集合删除，而不是展示用的去重节点：
+        // 同一进度点的多次后台存档在列表里被合并成一个进度点，
+        // 只删展示节点会把这些重复存档留在云端。
+        const 原始ID集合 = Array.isArray(series.allCloudIds) && series.allCloudIds.length > 0
+            ? series.allCloudIds
+            : 扁平化云端树节点(series.roots).map((node) => node.cloudId);
+        const 清单按ID = new Map((manifest?.saves || []).map((item) => [item.cloudId, item]));
+        const allNodes = 原始ID集合
+            .map((cloudId) => 清单按ID.get(cloudId) || 扁平化云端树节点(series.roots).find((node) => node.cloudId === cloudId))
+            .filter((node): node is 云端存档摘要 => Boolean(node));
         if (allNodes.length === 0) return;
         if (!window.confirm(`确定删除整个云端系列「${series.title}」吗？这将删除该系列下的全部 ${allNodes.length} 个存档节点，且不可恢复。`)) return;
         setBusy(`delete-series:${series.key}`);
