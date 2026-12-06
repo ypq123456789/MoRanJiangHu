@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NPC结构, 场外对话消息结构 } from '../../../types';
-import { 判断角色对话位置, 角色对话确认键 } from '../../../utils/roleChatLocation';
+import { 判断角色对话位置 } from '../../../utils/roleChatLocation';
 import GroupRoleChatModal from './GroupRoleChatModal';
 
 interface Props {
@@ -68,7 +68,6 @@ const RoleChatModal: React.FC<Props> = ({
     const [rerolling, setRerolling] = useState(false);
     const [streamText, setStreamText] = useState('');
     const [error, setError] = useState('');
-    const [confirmedKey, setConfirmedKey] = useState('');
     const listRef = useRef<HTMLDivElement | null>(null);
 
     const NPC候选 = useMemo(() => {
@@ -97,7 +96,6 @@ const RoleChatModal: React.FC<Props> = ({
         if (!open) return;
         setError('');
         setStreamText('');
-        setConfirmedKey('');
         setSelectedNpcId((prev) => {
             if (prev && 在场NPC列表.some((npc) => String(npc?.id || npc?.姓名 || '') === prev)) return prev;
             return String(在场NPC列表[0]?.id || 在场NPC列表[0]?.姓名 || '');
@@ -117,8 +115,7 @@ const RoleChatModal: React.FC<Props> = ({
         || null;
     const busy = sending || rerolling || loading;
     const selectedCheck = selectedNpc ? 判断角色对话位置(selectedNpc, 环境) : null;
-    const selectedConfirmKey = selectedNpc ? 角色对话确认键(selectedNpc, 环境) : '';
-    const locationConfirmed = Boolean(selectedConfirmKey && confirmedKey === selectedConfirmKey);
+    const locationConfirmed = Boolean(selectedCheck?.可选);
     const canSend = 配置就绪 && !busy && Boolean(selectedNpc) && locationConfirmed && draft.trim().length > 0;
 
     // 只有「最后一条是本角色的 NPC 回复、其前一条是玩家发言」时才有可重ROLL的对象——
@@ -129,9 +126,7 @@ const RoleChatModal: React.FC<Props> = ({
         const 前条 = 当前对话[当前对话.length - 2];
         return 末条?.role === 'npc' && 前条?.role === 'player';
     }, [当前对话]);
-    // 重ROLL 复用上一句原话重新请求，位置同样要是「能交谈」的状态：
-    // 面板重开时 confirmedKey 会清空，若不看这一项，就会绕过普通发送必过的位置确认。
-    const 可重Roll = 有可重Roll对象 && (!selectedCheck?.需要确认 || locationConfirmed);
+    const 可重Roll = 有可重Roll对象 && locationConfirmed;
 
     const handleSend = async () => {
         const text = draft.trim();
@@ -283,18 +278,6 @@ const RoleChatModal: React.FC<Props> = ({
                         <div className="rounded-lg border border-gray-700 bg-black/30 p-3 text-xs text-gray-400 leading-relaxed">
                             当前场景没有在场角色：先推进剧情让角色登场，再回来找他对话。
                         </div>
-                    )}
-                    {selectedNpc && selectedCheck && (
-                        <label className={`flex items-start gap-2 rounded-lg border p-3 text-xs leading-relaxed ${selectedCheck.状态 === 'uncertain' ? 'border-amber-400/35 bg-amber-950/15 text-amber-100' : 'border-wuxia-cyan/25 bg-wuxia-cyan/5 text-gray-300'}`}>
-                            <input
-                                type="checkbox"
-                                checked={locationConfirmed}
-                                onChange={(e) => setConfirmedKey(e.target.checked ? selectedConfirmKey : '')}
-                                disabled={busy}
-                                className="mt-0.5 accent-amber-500"
-                            />
-                            <span><span className="font-bold">确认能够交谈：</span>{selectedCheck.原因}<br /><span className="text-[10px] opacity-70">记录位置：{selectedCheck.地点摘要}</span></span>
-                        </label>
                     )}
                     {NPC候选.some(item => !item.check.可选) && (
                         <details className="rounded-lg border border-gray-800 bg-black/20 p-2 text-[11px] text-gray-500">

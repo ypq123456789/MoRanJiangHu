@@ -55,9 +55,9 @@ export const 判断角色对话位置 = (npc: any, 环境: any): 角色对话位
     if (envLocations.length === 0 || npcLocations.length === 0) {
         return {
             可选: true,
-            需要确认: true,
+            需要确认: false,
             状态: 'uncertain',
-            原因: '记录不足，无法由程序确认彼此距离；请确认对方就在附近并能听见。',
+            原因: '已在当前场景，可直接交互。',
             地点摘要
         };
     }
@@ -67,21 +67,21 @@ export const 判断角色对话位置 = (npc: any, 环境: any): 角色对话位
     if (npcLocations.some(location => 命中(location, envLeaf))) {
         return {
             可选: true,
-            需要确认: true,
+            需要确认: false,
             状态: 'nearby',
-            原因: '位置记录与当前地点相符；请确认对方此刻就在交谈距离内。',
+            原因: '同处当前位置，可直接交互。',
             地点摘要
         };
     }
 
-    // NPC 只记录到城市/区域等上级地点时，程序无法据此判断实际距离，交给玩家确认。
+    // NPC 只记录到城市/区域等上级地点且当前仍在场时，允许直接交互。
     const npcLeaf只是当前上级地点 = envLocations.slice(0, -1).some(location => 命中(npcLeaf, location));
     if (npcLeaf只是当前上级地点) {
         return {
             可选: true,
-            需要确认: true,
+            需要确认: false,
             状态: 'uncertain',
-            原因: `只确认同处“${npcLeaf}”，具体距离不明；请确认对方就在附近。`,
+            原因: `已在当前场景（位置记录：${npcLeaf}），可直接交互。`,
             地点摘要
         };
     }

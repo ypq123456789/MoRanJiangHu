@@ -66,8 +66,8 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
     const 主阶段 = 阶段推进[0];
 
     return (
-        <div className="fixed inset-0 bg-black/95 backdrop-blur-md z-[200] hidden md:flex items-center justify-center p-6 animate-fadeIn">
-            <div className="bg-ink-black/90 w-full max-w-[1400px] h-[90vh] flex flex-col rounded-3xl border border-rose-900/30 shadow-[0_0_100px_rgba(225,29,72,0.1)] relative overflow-hidden ring-1 ring-white/5">
+        <div className="fixed inset-0 bg-black/95 backdrop-blur-md z-[200] hidden md:flex items-center justify-center p-4 xl:p-6 animate-fadeIn">
+            <div className="bg-ink-black/90 w-full max-w-[96vw] xl:max-w-[1680px] h-[92vh] flex flex-col rounded-3xl border border-rose-900/30 shadow-[0_0_100px_rgba(225,29,72,0.1)] relative overflow-hidden ring-1 ring-white/5">
                 {/* Background Textures & Gradients */}
                 <div className="absolute inset-0 z-0 pointer-events-none">
                     <div className="absolute inset-0 bg-[url('/assets/images/ui/paper-texture.png')] opacity-[0.03] mix-blend-overlay"></div>
@@ -96,7 +96,7 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
 
                 <div className="flex-1 flex overflow-hidden relative z-10">
                     {/* Sidebar Timeline View */}
-                    <aside className="w-[340px] shrink-0 bg-black/40 border-r border-rose-900/20 flex flex-col backdrop-blur-md relative">
+                    <aside className="w-[290px] xl:w-[320px] shrink-0 bg-black/40 border-r border-rose-900/20 flex flex-col backdrop-blur-md relative">
                         <div className="p-6 space-y-8 overflow-y-auto custom-scrollbar">
                             {!plan ? (
                                 <div className="h-full min-h-[400px] flex flex-col items-center justify-center text-gray-500 font-serif gap-6">
@@ -182,35 +182,35 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                             ))}
                         </div>
 
-                        <div className="flex-1 overflow-y-auto custom-scrollbar p-8 relative z-10 scroll-smooth">
+                        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 xl:p-8 relative z-10 scroll-smooth">
                             {!plan ? null : tab === 'heroines' ? (
-                                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-8">
+                                <div className={`grid gap-6 ${女主条目.length <= 1 ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
                                     {女主条目.length > 0 ? 女主条目.map((item: any, idx) => (
-                                        <div key={`${item?.女主姓名 || 'heroine'}-${idx}`} className="rounded-3xl border border-rose-900/30 bg-gradient-to-br from-black/80 to-rose-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-rose-700/50 transition-all">
+                                        <div key={`${item?.女主姓名 || 'heroine'}-${idx}`} className="w-full rounded-3xl border border-rose-900/30 bg-gradient-to-br from-black/80 to-rose-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-rose-700/50 transition-all">
                                             {/* Card background bloom */}
                                             <div className="absolute -right-20 -top-20 w-64 h-64 bg-rose-900/20 rounded-full blur-[80px] group-hover:bg-rose-800/30 transition-all pointer-events-none"></div>
                                             
-                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-6">
+                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-5">
                                                 <div>
                                                     <div className="flex items-baseline gap-3">
                                                         <div className="text-3xl font-serif font-bold text-rose-300 drop-shadow-md">{item?.女主姓名 || `角色 ${idx + 1}`}</div>
                                                         <span className="text-xs text-rose-400/60 font-mono tracking-widest">{item?.类型 || '未分类'}</span>
                                                     </div>
-                                                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                                                    <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
                                                         <div className="bg-black/50 px-3 py-1.5 rounded-lg border border-gray-800 text-gray-300">当前阶段：<span className="text-rose-200/80">{item?.当前阶段 || '未定'}</span></div>
                                                     </div>
                                                 </div>
-                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm ${取状态样式(item?.当前关系状态)}`}>
+                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm shrink-0 ${取状态样式(item?.当前关系状态)}`}>
                                                     {item?.当前关系状态 || '未定'}
                                                 </span>
                                             </div>
 
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-10">
+                                            <div className={`grid gap-4 relative z-10 ${女主条目.length <= 1 ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3' : 'grid-cols-1 md:grid-cols-2'}`}>
                                                 <数组块 标题="已成立事实" 内容={取数组(item?.已成立事实)} theme="rose" />
                                                 <数组块 标题="阶段目标" 内容={取数组(item?.阶段目标)} theme="gold" />
                                                 <数组块 标题="推进方式" 内容={取数组(item?.推进方式)} theme="cyan" />
                                                 <数组块 标题="允许突破条件" 内容={取数组(item?.允许突破条件)} theme="cyan" />
-                                                <div className="md:col-span-2">
+                                                <div className={女主条目.length <= 1 ? 'md:col-span-2 xl:col-span-2' : 'md:col-span-2'}>
                                                     <数组块 标题="阻断因素" 内容={取数组(item?.阻断因素)} theme="rose" />
                                                 </div>
                                                 {isFandomMode && (() => {
@@ -224,7 +224,7 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                     ].filter(Boolean);
                                                     if (偏转内容.length === 0) return null;
                                                     return (
-                                                        <div className="md:col-span-2">
+                                                        <div className={女主条目.length <= 1 ? 'md:col-span-2 xl:col-span-3' : 'md:col-span-2'}>
                                                             <数组块 标题="同人偏转" theme="purple" 内容={偏转内容} />
                                                         </div>
                                                     );
@@ -234,38 +234,38 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                     )) : <div className="col-span-full text-center py-32 text-gray-600 text-lg italic font-serif tracking-widest">红颜录中尚无记载。</div>}
                                 </div>
                             ) : tab === 'events' ? (
-                                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-8">
+                                <div className={`grid gap-6 ${女主互动事件.length <= 1 ? 'grid-cols-1' : 女主互动事件.length === 2 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3'}`}>
                                     {女主互动事件.length > 0 ? 女主互动事件.map((item: any, idx) => (
-                                        <div key={`${item?.事件名 || 'event'}-${idx}`} className="rounded-3xl border border-amber-900/30 bg-gradient-to-br from-black/80 to-amber-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-amber-700/50 transition-all">
+                                        <div key={`${item?.事件名 || 'event'}-${idx}`} className="w-full rounded-3xl border border-amber-900/30 bg-gradient-to-br from-black/80 to-amber-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-amber-700/50 transition-all">
                                             <div className="absolute -right-20 -top-20 w-64 h-64 bg-amber-900/10 rounded-full blur-[80px] group-hover:bg-amber-800/20 transition-all pointer-events-none"></div>
                                             
-                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-6">
+                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-5">
                                                 <div>
                                                     <div className="text-2xl font-serif font-bold text-amber-300 drop-shadow-md">{item?.事件名 || `事件 ${idx + 1}`}</div>
-                                                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                                                    <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
                                                         <div className="bg-rose-950/30 px-3 py-1.5 rounded-lg border border-rose-900/30 text-rose-300">{item?.女主姓名 || '未知女主'}</div>
                                                         <div className="bg-black/50 px-3 py-1.5 rounded-lg border border-gray-800 text-gray-400">计划触发：{item?.计划触发时间 || '未设定'}</div>
                                                     </div>
                                                 </div>
-                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm ${取状态样式(item?.当前状态)}`}>
+                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm shrink-0 ${取状态样式(item?.当前状态)}`}>
                                                     {item?.当前状态 || '待触发'}
                                                 </span>
                                             </div>
 
                                             {item?.事件说明 ? (
-                                                <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
+                                                <div className="mb-5 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
                                                     <span className="text-amber-500/50 mr-2">❝</span>
                                                     {item.事件说明}
                                                     <span className="text-amber-500/50 ml-2">❞</span>
                                                 </div>
                                             ) : null}
 
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-10">
+                                            <div className={`grid gap-4 relative z-10 ${女主互动事件.length <= 1 ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'}`}>
                                                 <数组块 标题="前置条件" 内容={取数组(item?.前置条件)} theme="gold" />
                                                 <数组块 标题="触发条件" 内容={取数组(item?.触发条件)} theme="cyan" />
                                                 <数组块 标题="成功结果" 内容={取数组(item?.成功结果)} theme="cyan" />
                                                 <数组块 标题="失败结果" 内容={取数组(item?.失败结果)} theme="rose" />
-                                                <div className="md:col-span-2">
+                                                <div className={女主互动事件.length <= 1 ? 'md:col-span-2 xl:col-span-4' : 'md:col-span-2'}>
                                                     <数组块 标题="阻断条件" 内容={取数组(item?.阻断条件)} theme="rose" />
                                                 </div>
                                                 {(() => {
@@ -274,49 +274,47 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                         const 分歧 = 取数组(item?.关联分歧线).join('、');
                                                         const 内容 = [联动 ? `与主剧情联动：${联动}` : '', 分歧 ? `关联分歧线：${分歧}` : ''].filter(Boolean);
                                                         if (内容.length === 0) return null;
-                                                        return <div className="md:col-span-2"><数组块 标题="联动 / 分歧" theme="purple" 内容={内容} /></div>;
+                                                        return <div className={女主互动事件.length <= 1 ? 'md:col-span-2 xl:col-span-4' : 'md:col-span-2'}><数组块 标题="联动 / 分歧" theme="purple" 内容={内容} /></div>;
                                                     }
                                                     const 任务 = 取数组(item?.关联剧情任务);
                                                     if (任务.length === 0) return null;
-                                                    return <div className="md:col-span-2"><数组块 标题="关联剧情任务" theme="purple" 内容={任务} /></div>;
+                                                    return <div className={女主互动事件.length <= 1 ? 'md:col-span-2 xl:col-span-4' : 'md:col-span-2'}><数组块 标题="关联剧情任务" theme="purple" 内容={任务} /></div>;
                                                 })()}
                                             </div>
                                         </div>
                                     )) : <div className="col-span-full text-center py-32 text-gray-600 text-lg italic font-serif tracking-widest">缘分尚未推演。</div>}
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-8">
+                                <div className={`grid gap-6 ${女主镜头规划.length <= 1 ? 'grid-cols-1' : 女主镜头规划.length === 2 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3'}`}>
                                     {女主镜头规划.length > 0 ? 女主镜头规划.map((item: any, idx) => (
-                                        <div key={`${item?.镜头标题 || 'shot'}-${idx}`} className="rounded-3xl border border-purple-900/30 bg-gradient-to-br from-black/80 to-purple-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-purple-700/50 transition-all">
+                                        <div key={`${item?.镜头标题 || 'shot'}-${idx}`} className="w-full rounded-3xl border border-purple-900/30 bg-gradient-to-br from-black/80 to-purple-950/10 p-6 shadow-xl relative overflow-hidden group hover:border-purple-700/50 transition-all">
                                             <div className="absolute -right-20 -top-20 w-64 h-64 bg-purple-900/10 rounded-full blur-[80px] group-hover:bg-purple-800/20 transition-all pointer-events-none"></div>
                                             
-                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-6">
+                                            <div className="flex items-start justify-between gap-4 relative z-10 mb-5">
                                                 <div>
                                                     <div className="flex items-center gap-3">
                                                         <span className="text-2xl opacity-80">🎬</span>
                                                         <div className="text-2xl font-serif font-bold text-purple-300 drop-shadow-md">{item?.镜头标题 || `镜头 ${idx + 1}`}</div>
                                                     </div>
-                                                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                                                    <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
                                                         <div className="bg-rose-950/30 px-3 py-1.5 rounded-lg border border-rose-900/30 text-rose-300">{item?.女主姓名 || '未知女主'}</div>
                                                         <div className="bg-black/50 px-3 py-1.5 rounded-lg border border-gray-800 text-gray-400">触发时间：{item?.触发时间 || '未设定'}</div>
                                                     </div>
                                                 </div>
-                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm ${取状态样式(item?.当前状态)}`}>
+                                                <span className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border shadow-sm shrink-0 ${取状态样式(item?.当前状态)}`}>
                                                     {item?.当前状态 || '待触发'}
                                                 </span>
                                             </div>
 
                                             {item?.镜头内容 ? (
-                                                <div className="mb-6 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
+                                                <div className="mb-5 p-4 rounded-xl bg-black/40 border border-gray-800/50 text-sm text-gray-300 leading-relaxed relative z-10 shadow-inner">
                                                     {item.镜头内容}
                                                 </div>
                                             ) : null}
 
-                                            <div className="grid grid-cols-1 gap-4 relative z-10">
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <数组块 标题="触发条件" 内容={取数组(item?.触发条件)} theme="cyan" />
-                                                    <数组块 标题="关联事件" 内容={取数组(item?.关联事件)} theme="gold" />
-                                                </div>
+                                            <div className={`grid gap-4 relative z-10 ${女主镜头规划.length <= 1 ? 'grid-cols-1 md:grid-cols-3' : 'grid-cols-1 md:grid-cols-2'}`}>
+                                                <数组块 标题="触发条件" 内容={取数组(item?.触发条件)} theme="cyan" />
+                                                <数组块 标题="关联事件" 内容={取数组(item?.关联事件)} theme="gold" />
                                                 <数组块 标题="沉淀内容" 内容={取数组(item?.沉淀内容)} theme="rose" />
                                                 {(() => {
                                                     if (isFandomMode) {
@@ -324,11 +322,11 @@ const HeroinePlanModal: React.FC<Props> = ({ plan, isFandomMode = false, onClose
                                                         const 分解组 = Array.isArray(item?.关联分解组) ? item.关联分解组.map((v: any) => String(v)).join('、') : '';
                                                         const 内容 = [分歧 ? `关联分歧线：${分歧}` : '', 分解组 ? `关联分解组：${分解组}` : ''].filter(Boolean);
                                                         if (内容.length === 0) return null;
-                                                        return <数组块 标题="分歧线 / 分解组" theme="purple" 内容={内容} />;
+                                                        return <div className={女主镜头规划.length <= 1 ? 'md:col-span-3' : 'md:col-span-2'}><数组块 标题="分歧线 / 分解组" theme="purple" 内容={内容} /></div>;
                                                     }
                                                     const 任务 = 取数组(item?.关联剧情任务);
                                                     if (任务.length === 0) return null;
-                                                    return <数组块 标题="关联剧情任务" theme="purple" 内容={任务} />;
+                                                    return <div className={女主镜头规划.length <= 1 ? 'md:col-span-3' : 'md:col-span-2'}><数组块 标题="关联剧情任务" theme="purple" 内容={任务} /></div>;
                                                 })()}
                                             </div>
                                         </div>

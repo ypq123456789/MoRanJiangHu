@@ -566,6 +566,15 @@ export const 构建NPC上下文 = (
         const 核心性格特征 = typeof npc?.核心性格特征 === 'string' ? npc.核心性格特征.trim() : '';
         const 好感度突破条件 = typeof npc?.好感度突破条件 === 'string' ? npc.好感度突破条件.trim() : '';
         const 关系突破条件 = typeof npc?.关系突破条件 === 'string' ? npc.关系突破条件.trim() : '';
+        const 档案 = npc?.档案 && typeof npc.档案 === 'object' ? npc.档案 : null;
+        const 读取博弈文本 = (key: string): string => {
+            const raw = npc?.[key] ?? 档案?.[key];
+            return typeof raw === 'string' ? raw.trim() : '';
+        };
+        const 当前诉求 = 读取博弈文本('当前诉求') || 读取博弈文本('动机');
+        const 核心顾忌 = 读取博弈文本('核心顾忌') || 读取博弈文本('弱点');
+        const 隐秘底牌 = 读取博弈文本('隐秘底牌') || 读取博弈文本('秘密');
+        const 当前算计 = 读取博弈文本('当前算计');
         const 关系网变量 = 标准化关系网变量(npc);
         const 视觉年龄 = 解析NPC视觉年龄(npc);
         return {
@@ -594,6 +603,10 @@ export const 构建NPC上下文 = (
             视觉年龄约束: 视觉年龄.narrativeConstraints.join('；') || undefined,
             简介: typeof npc?.简介 === 'string' ? npc.简介 : '暂无简介',
             ...(核心性格特征 ? { 核心性格特征 } : {}),
+            ...(当前诉求 ? { 当前诉求 } : {}),
+            ...(核心顾忌 ? { 核心顾忌 } : {}),
+            ...(隐秘底牌 ? { 隐秘底牌 } : {}),
+            ...(当前算计 ? { 当前算计 } : {}),
             ...(好感度突破条件 ? { 好感度突破条件 } : {}),
             ...(关系突破条件 ? { 关系突破条件 } : {}),
             ...(关系网变量.length > 0 ? { 关系网变量 } : {})

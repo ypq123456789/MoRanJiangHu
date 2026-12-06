@@ -278,4 +278,66 @@ describe('diagnosticReport', () => {
         expect(body.debugContext).toMatchObject({ lightweight: true });
         expect(body.logs.length).toBeLessThanOrEqual(30);
     });
+
+    it('手动轻量上报可关闭 autoUpload，且服务端仅对白名单 IP 或 bacon 账号放行自动上报', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            ok: true,
+            id: 'diag_manual_light',
+            createdAt: '2026-12-06T19:00:00+08:00',
+            expiresAt: '2027-01-05T19:00:00+08:00',
+            remainingToday: 9
+        }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        const { recordDiagnosticLog } = await import('../services/diagnosticLog');
+        const { submitLightweightDiagnosticReport } = await import('../services/diagnosticReport');
+        recordDiagnosticLog('info', 'manual panel test');
+        const manualRes = await submitLightweightDiagnosticReport('panel manual', { autoUpload: false });
+
+        expect(manualRes?.id).toBe('diag_manual_light');
+        const manualBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body || '{}'));
+        expect(manualBody.summary.autoUpload).toBe(false);
+
+        const { onRequestPost } = await import('../functions/api/diagnostics/report');
+        const bucketStore = new Map<string, string>();
+        const mockEnv = {
+            DIAGNOSTIC_REPORTS_R2: {
+                get: vi.fn(async (key: string) => {
+                    const val = bucketStore.get(key);
+                    return val ? { json: async () => JSON.parse(val), text: async () => val } : null;
+                }),
+                put: vi.fn(async (key: string, val: string) => {
+                    bucketStore.set(key, val);
+                }),
+                list: vi.fn(async () => ({ objects: [], truncated: false })),
+                delete: vi.fn(async () => undefined)
+            }
+        };
+
+        const makeReq = (accountName: string) => new Request('https://example.com/api/diagnostics/report', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'CF-Connecting-IP': '203.0.113.99'
+            },
+            body: JSON.stringify({
+                app: { versionName: '2.0.25', versionCode: 744 },
+                client: { deviceId: 'dev-1', accountName },
+                summary: { autoUpload: true, totalLogs: 1, byLevel: { error: 1 } },
+                logs: [{ id: '1', level: 'error', message: 'sync fail', createdAt: '2026-12-06T19:00:00+08:00' }]
+            })
+        });
+
+        const deniedRes = await onRequestPost({ request: makeReq('other_user'), env: mockEnv });
+        expect(deniedRes.status).toBe(403);
+
+        const baconRes = await onRequestPost({ request: makeReq('bacon'), env: mockEnv });
+        expect(baconRes.status).toBe(200);
+        const baconPayload = await baconRes.json();
+        expect(baconPayload.ok).toBe(true);
+        expect(baconPayload.remainingToday).toBeGreaterThan(10);
+    });
 });

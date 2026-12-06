@@ -52,7 +52,6 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
         .find(item => item.会话类型 === 'group' && item.群聊ID && Array.isArray(item.听众NPCIds)), [场外对话]);
     const [selectedIds, setSelectedIds] = useState<string[]>(() => restoredGroup?.听众NPCIds || []);
     const [firstNpcId, setFirstNpcId] = useState('');
-    const [confirmed, setConfirmed] = useState(false);
     const [draft, setDraft] = useState('');
     const [queuedText, setQueuedText] = useState('');
     const queuedTextRef = useRef('');
@@ -84,7 +83,6 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
         const nextContext = `${locationSignature}::${selectedIds.join('|')}`;
         if (participantContextRef.current === nextContext) return;
         participantContextRef.current = nextContext;
-        setConfirmed(false);
         setGroupId('');
         setLiveMessages([]);
     }, [locationSignature, selectedIds.join('|')]);
@@ -112,6 +110,8 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
         setSelectedIds(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]);
         setFirstNpcId(prev => prev === id ? '' : prev);
     };
+
+    const confirmed = selected.length >= 2 && selected.every(item => item.check.可选);
 
     const runBatch = async (text: string, continueOnly = false) => {
         if (selectedIds.length < 2 || !confirmed || !配置就绪 || loading) return;
@@ -235,10 +235,6 @@ const GroupRoleChatModal: React.FC<Props> = (props) => {
                         </div>
                     </label>)}
                     {selected.length >= 2 && <div className="rounded-lg border border-amber-400/30 bg-amber-950/10 p-2 space-y-2">
-                        <label className="flex items-start gap-2 text-[11px] text-amber-100">
-                            <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={busy} className="mt-0.5 accent-amber-500" />
-                            <span>我确认所选角色此刻都在附近，能够听见这场对话。</span>
-                        </label>
                         <label className="block text-[11px] text-gray-400">手动指定首位（可选）
                             <select value={firstNpcId} onChange={e => setFirstNpcId(e.target.value)} disabled={busy} className="mt-1 w-full bg-black/50 border border-gray-700 rounded p-1.5 text-gray-200">
                                 <option value="">自动判断（点名优先）</option>

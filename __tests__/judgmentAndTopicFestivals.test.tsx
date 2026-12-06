@@ -9,6 +9,8 @@ import { parseJudgmentText, JudgmentRenderer } from '../components/features/Chat
 import TurnItem from '../components/features/Chat/TurnItem';
 import WorldSettings from '../components/features/Settings/WorldSettings';
 import { 获取题材默认节日列表, 是否系统内置默认节日列表, 题材节日列表映射 } from '../data/world';
+import { 创建空记忆系统 } from '../hooks/useGame/storyState';
+import { 构建系统提示词 } from '../hooks/useGame/systemPromptBuilder';
 import type { OpeningConfig } from '../types';
 
 afterEach(() => {
@@ -94,6 +96,88 @@ describe('判定渲染与拆行兜底', () => {
         expect(narratorBlocks.join('\n')).not.toContain('【判定】');
         expect(narratorBlocks.join('\n')).not.toContain('\\n');
     });
+
+    it('JudgmentRenderer 默认收起判定思考，点击后才展开，并在仙侠模式下把旧存档判定内力文案归一化为灵力', () => {
+        render(
+            <TurnItem
+                turnNumber={2}
+                openingConfig={{ 题材模式: '仙侠' }}
+                response={{
+                    logs: [{ sender: '旁白', text: SAMPLE_SCREENSHOT_LOG }],
+                    judge_blocks: [{
+                        text: '判定目标：敛息探查\n消耗内力5点，防止内力见底。',
+                        raw: '判定目标：敛息探查\n消耗内力5点，防止内力见底。'
+                    }]
+                }}
+            />
+        );
+
+        // 判定思考默认收起，思考正文初始不可见
+        expect(screen.queryByText(/防止灵力见底/)).toBeNull();
+        expect(screen.getByText('灵力-5')).toBeTruthy();
+        expect(screen.queryByText('内力-5')).toBeNull();
+
+        // 点击「判定思考」后展开并同样完成旧文案归一化
+        fireEvent.click(screen.getAllByRole('button', { name: /判定思考/ })[0]);
+        expect(screen.getByText(/消耗灵力5点，防止灵力见底/)).toBeTruthy();
+    });
+
+    it('仙侠系统提示词向模型注入灵力/神识并兼容旧存档内力兜底，不暴露当前内力', () => {
+        const result = 构建系统提示词({
+            promptPool: [],
+            memoryData: 创建空记忆系统(),
+            socialData: [],
+            statePayload: {
+                角色: {
+                    姓名: '林清羽',
+                    境界: '炼气三层',
+                    境界层级: 3,
+                    灵根: '水木双灵根',
+                    当前精力: 90,
+                    最大精力: 100,
+                    当前内力: 89,
+                    最大内力: 120,
+                    当前灵力: 0,
+                    最大灵力: 0
+                },
+                环境: {},
+                世界: {}
+            },
+            gameConfig: {} as any,
+            memoryConfig: {} as any,
+            options: {
+                openingConfig: { 题材模式: '仙侠' } as OpeningConfig
+            },
+            worldbooks: [],
+            worldEvolutionEnabled: false
+        });
+
+        expect(result.systemPrompt).toContain('当前灵力: 89');
+        expect(result.systemPrompt).toContain('最大灵力: 120');
+        expect(result.systemPrompt).toContain('灵根: 水木双灵根');
+        expect(result.systemPrompt).not.toContain('当前内力:');
+        expect(result.systemPrompt).not.toContain('最大内力:');
+    });
+
+    it('TurnItem 将旧版拆分成两条的同任务【任务完成】与【奖励到账】日志合并渲染为单张奖励卡片', () => {
+        const { container } = render(
+            <TurnItem
+                turnNumber={3}
+                response={{
+                    logs: [
+                        { sender: '奖励', text: '【任务完成】「残卷异动与门外暗窥」已由杨培强确认完成。' },
+                        { sender: '奖励', text: '【奖励到账】「残卷异动与门外暗窥」由杨培强发放：下品灵石 +5、阵法熟练度 +15。' }
+                    ]
+                }}
+            />
+        );
+
+        const rewardCards = container.querySelectorAll('[data-reward-card="true"]');
+        expect(rewardCards).toHaveLength(1);
+        expect(screen.getByText('残卷异动与门外暗窥')).toBeTruthy();
+        expect(screen.getByText('下品灵石 +5')).toBeTruthy();
+        expect(screen.getByText('阵法熟练度 +15')).toBeTruthy();
+    });
 });
 
 describe('按题材适配的世界节日体系', () => {
@@ -160,5 +244,32 @@ describe('按题材适配的世界节日体系', () => {
         expect(onUpdate).toHaveBeenCalledTimes(1);
         expect(是否系统内置默认节日列表(onUpdate.mock.calls[0][0])).toBe(true);
         expect(onUpdate.mock.calls[0][0].some((f: any) => f.名称 === '跨年夜')).toBe(true);
+    });
+
+    it('NarratorRenderer 将连续单行旁白按换行自动拆成带段间距的独立段落', () => {
+        const multiLineText = [
+            '她嘴上虽不服软，身子却挪到了门槛边上。',
+            '她从腰间抽出一截削得溜光的窄竹片，顺着靴子边缘狠命刮了两下。',
+            '干透的黄泥块啪嗒啪嗒掉在门槛外的石阶缝里。'
+        ].join('\n');
+
+        const { container } = render(
+            <TurnItem
+                turnNumber={3}
+                response={{
+                    logs: [{ sender: '旁白', text: multiLineText }]
+                }}
+            />
+        );
+
+        const narrator = container.querySelector('.narrator-renderer');
+        expect(narrator).toBeTruthy();
+        const paragraphs = Array.from(narrator!.querySelectorAll('[data-narrator-paragraph="true"]'));
+        expect(paragraphs).toHaveLength(3);
+        expect(paragraphs.map(p => p.textContent)).toEqual([
+            '她嘴上虽不服软，身子却挪到了门槛边上。',
+            '她从腰间抽出一截削得溜光的窄竹片，顺着靴子边缘狠命刮了两下。',
+            '干透的黄泥块啪嗒啪嗒掉在门槛外的石阶缝里。'
+        ]);
     });
 });

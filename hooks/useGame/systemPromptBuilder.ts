@@ -78,6 +78,7 @@ import { 构建模板姓名黑名单提示词 } from '../../utils/templateNameBl
 import { 构建角色金钱显示快照 } from '../../utils/currencyDisplay';
 import { 构建货币快照, 构建货币参考注入, 构建当前地点汇率快照 } from '../../prompts/runtime/currencyReference';
 import { 获取展开货币系统 } from '../../utils/apiConfig';
+import { 获取题材风味档案 } from '../../utils/topicFlavorProfiles';
 import { 解析视觉年龄 } from '../../utils/visualAge';
 
 export type 运行时提示词状态 = {
@@ -451,6 +452,8 @@ export const 构建系统提示词 = ({
         };
         const 金钱原始 = role?.金钱 && typeof role.金钱 === 'object' ? role.金钱 : {};
         const 运行时配置 = openingConfig || source?.开局配置 || source?.openingConfig;
+        const 题材风味 = 获取题材风味档案(运行时配置);
+        const 是否仙侠题材 = 题材风味.group === 'xianxia';
         const 展开货币 = 获取展开货币系统(运行时配置?.modeRuntimeProfile);
         let 金钱: Record<string, any>;
         if (展开货币 && 金钱原始.货币桶) {
@@ -561,7 +564,7 @@ export const 构建系统提示词 = ({
                 大成方向: 取文本(raw?.大成方向),
                 圆满效果: 取文本(raw?.圆满效果),
                 武器限制: 取数组(raw?.武器限制),
-                消耗类型: 取文本(raw?.消耗类型),
+                消耗类型: 是否仙侠题材 && 取文本(raw?.消耗类型) === '内力' ? '灵力' : 取文本(raw?.消耗类型),
                 消耗数值: 取数值(raw?.消耗数值),
                 施展耗时: 取文本(raw?.施展耗时),
                 冷却时间: 取文本(raw?.冷却时间),
@@ -579,6 +582,13 @@ export const 构建系统提示词 = ({
             };
         });
 
+        const 使用旧内力兜底灵力 = 取数值(role?.最大灵力) <= 0 && 取数值(role?.最大内力) > 0;
+        const 当前灵力值 = 使用旧内力兜底灵力 ? 取数值(role?.当前内力) : 取数值(role?.当前灵力);
+        const 最大灵力值 = 使用旧内力兜底灵力 ? 取数值(role?.最大内力) : 取数值(role?.最大灵力);
+        const 含仙侠字段 = 是否仙侠题材
+            || Boolean(取文本(role?.灵根) || 取文本(role?.灵根资质) || 取文本(role?.丹田状态) || 取文本(role?.道基状态))
+            || role?.当前灵力 !== undefined
+            || role?.最大灵力 !== undefined;
         const orderedRole = {
             姓名: 取文本(role?.姓名),
             性别: 取文本(role?.性别),
@@ -592,6 +602,12 @@ export const 构建系统提示词 = ({
             称号: 取文本(role?.称号),
             境界: 取文本(role?.境界),
             境界层级: 取数值(role?.境界层级, 1),
+            ...(含仙侠字段 ? {
+                灵根: 取文本(role?.灵根),
+                灵根资质: 取文本(role?.灵根资质),
+                丹田状态: 取文本(role?.丹田状态),
+                道基状态: 取文本(role?.道基状态),
+            } : {}),
             天赋列表,
             出身背景,
             所属门派ID: 取文本(role?.所属门派ID),
@@ -600,8 +616,24 @@ export const 构建系统提示词 = ({
             金钱,
             当前精力: 取数值(role?.当前精力),
             最大精力: 取数值(role?.最大精力),
-            当前内力: 取数值(role?.当前内力),
-            最大内力: 取数值(role?.最大内力),
+            ...(是否仙侠题材 ? {
+                当前灵力: 当前灵力值,
+                最大灵力: 最大灵力值,
+                当前神识: 取数值(role?.当前神识),
+                最大神识: 取数值(role?.最大神识),
+                心魔值: 取数值(role?.心魔值),
+                功德: 取数值(role?.功德),
+                业力: 取数值(role?.业力),
+            } : {
+                当前内力: 取数值(role?.当前内力),
+                最大内力: 取数值(role?.最大内力),
+                ...(含仙侠字段 ? {
+                    当前灵力: 取数值(role?.当前灵力),
+                    最大灵力: 取数值(role?.最大灵力),
+                    当前神识: 取数值(role?.当前神识),
+                    最大神识: 取数值(role?.最大神识),
+                } : {})
+            }),
             ...(启用饱腹口渴系统 ? {
                 当前饱腹: 取数值(role?.当前饱腹),
                 最大饱腹: 取数值(role?.最大饱腹),

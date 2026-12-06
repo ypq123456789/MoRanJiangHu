@@ -152,4 +152,43 @@ describe('任务完成奖励结算', () => {
         expect(result.state.角色.金钱.baseAmount).toBe(10200);
         expect(result.state.任务列表[0].奖励到账记录).toEqual(expect.arrayContaining(['银 +2', '金 +1']));
     });
+
+    it('单条任务只生成1条合并奖励日志，且仙侠「下品灵石 x5」正确增加角色金钱', () => {
+        const state = 创建奖励状态();
+        state.角色.金钱 = { 上层货币: 0, 中品灵石: 0, 下品灵石: 3, 底层货币: 3, baseAmount: 3 } as any;
+        state.任务列表 = [
+            {
+                标题: '残卷异动与门外暗窥',
+                描述: '查探门外异动',
+                类型: '支线',
+                发布人: '杨培强',
+                当前状态: '已完成',
+                奖励描述: ['下品灵石 x5', '阵法熟练度 +15']
+            },
+            {
+                标题: '筹措灵石与补全残阵',
+                描述: '补全残阵',
+                类型: '支线',
+                发布人: '俞月荷',
+                当前状态: '已完成',
+                奖励描述: ['下品灵石 x10', '阵法熟练度 +20']
+            }
+        ];
+        const response: any = { logs: [], tavern_commands: [] };
+        const result = 结算已完成任务奖励({
+            response,
+            state,
+            roleNormalizeOptions: { 题材模式: '仙侠' }
+        });
+
+        expect(result.changed).toBe(true);
+        // 两条已完成任务各只产生 1 条合并后的奖励日志，不再每个任务弹 2 个框
+        const rewardLogs = response.logs.filter((log: any) => log.sender === '奖励');
+        expect(rewardLogs).toHaveLength(2);
+        expect(rewardLogs[0].text).toContain('【任务完成】「残卷异动与门外暗窥」');
+        expect(rewardLogs[0].text).toContain('【奖励到账】「残卷异动与门外暗窥」');
+        expect(result.state.角色.金钱.底层货币).toBe(18);
+        expect(result.state.角色.金钱.baseAmount).toBe(18);
+        expect(result.state.角色.技艺.find((item: any) => item.名称 === '阵法')?.熟练度).toBe(35);
+    });
 });

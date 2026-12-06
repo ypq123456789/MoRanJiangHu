@@ -1318,6 +1318,7 @@ export interface 游戏设置结构 {
     剧情风格: 剧情风格类型; // Story style injected as assistant context before COT
     NTL后宫档位: NTL后宫档位; // NTL-only tier selector
     启用酒馆预设模式: boolean; // Use SillyTavern preset prompt/order pipeline
+    酒馆预设保留内置文风?: boolean; // Keep built-in white-sketch short-sentence style block under Tavern preset mode
     酒馆预设列表?: 酒馆预设条目结构[];
     当前酒馆预设ID?: string | null;
     酒馆提示词后处理?: 酒馆提示词后处理类型;

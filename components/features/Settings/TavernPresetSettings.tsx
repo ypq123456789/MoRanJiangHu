@@ -454,6 +454,21 @@ const TavernPresetSettings: React.FC<Props> = ({ settings, onSave, apiConfig, on
                     />
                 </label>
 
+                <label className="flex items-center justify-between gap-3 text-xs text-gray-300">
+                    <div>
+                        <span>保留内置白描短句文风</span>
+                        <p className="text-[11px] text-gray-500 mt-0.5">开启后，即使启用酒馆预设也会保留项目自带的单句一行、口语短句与白描节奏约束</p>
+                    </div>
+                    <ToggleSwitch
+                        checked={form.酒馆预设保留内置文风 === true}
+                        onChange={(next) => {
+                            const nextConfig = { ...form, 酒馆预设保留内置文风: next };
+                            应用配置(nextConfig, { autoSave: true });
+                        }}
+                        ariaLabel="切换酒馆预设保留内置文风"
+                    />
+                </label>
+
                 <div className="flex gap-2 flex-wrap">
                     <GameButton
                         onClick={() => fileInputRef.current?.click()}

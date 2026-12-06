@@ -163,7 +163,7 @@ const countByLevel = (logs: DiagnosticLogEntry[]) => logs.reduce<Record<string, 
 
 const buildReportPayload = async (
     logs: DiagnosticLogEntry[],
-    options?: { autoUpload?: boolean; triggerReason?: string; lightweight?: boolean }
+    options?: { autoUpload?: boolean; triggerReason?: string; lightweight?: boolean; accountName?: string }
 ) => {
     const currentRelease = await getCurrentAppRelease().catch(() => ({
         versionCode: RELEASE_INFO.versionCode,
@@ -180,6 +180,8 @@ const buildReportPayload = async (
         },
         client: {
             deviceId: getOrCreateDeviceId(),
+            // 自动上报按账号放行（bacon），服务端据此判断是否接受，避免绑定动态 IP。
+            accountName: options?.accountName || '',
             userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
             language: typeof navigator !== 'undefined' ? navigator.language : '',
             platform: typeof navigator !== 'undefined' ? navigator.platform : '',
@@ -237,15 +239,18 @@ export const submitDiagnosticReport = async (entries?: DiagnosticLogEntry[]): Pr
  * 不计入每日手动上报配额，但保留服务端 Retention / 大小限制。
  */
 export const submitLightweightDiagnosticReport = async (
-    triggerReason = ''
+    triggerReason = '',
+    options?: { accountName?: string; autoUpload?: boolean }
 ): Promise<DiagnosticReportResult | null> => {
     const logs = getDiagnosticLogs().slice(0, 30);
     if (!logs.length) return null;
+    const isAutoUpload = options?.autoUpload !== false;
     const payload = await submitDiagnosticPayload(await buildReportPayload(logs, {
         lightweight: true,
-        autoUpload: true,
-        triggerReason
-    }), { autoUpload: true }).catch(() => null);
+        autoUpload: isAutoUpload,
+        triggerReason,
+        accountName: options?.accountName
+    }), { autoUpload: isAutoUpload }).catch(() => null);
     if (!payload?.ok || !payload?.id) return null;
     return {
         id: String(payload.id),

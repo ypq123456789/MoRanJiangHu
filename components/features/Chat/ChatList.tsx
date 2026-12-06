@@ -1,5 +1,5 @@
 import React from 'react';
-import { 聊天记录结构, NPC结构, 视觉设置结构 } from '../../../types';
+import { 聊天记录结构, NPC结构, OpeningConfig, 视觉设置结构 } from '../../../types';
 import type { 地图层级结构, 势力结构 } from '../../../models/world';
 import type { 酒馆沙箱动作 } from '../../../models/system';
 import TurnItem from './TurnItem';
@@ -16,6 +16,7 @@ interface Props {
     onUpdateHistory?: (index: number, newJson: string) => Promise<string | null> | string | null;
     onPolishTurn?: (index: number) => Promise<string | null> | string | null;
     visualConfig?: 视觉设置结构;
+    openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null;
     socialList?: NPC结构[];
     playerProfile?: { 姓名?: string; 头像图片URL?: string; 天赋列表?: any[]; 出身背景?: any };
     onOpenNpcDetail?: (npcId: string) => void;
@@ -104,7 +105,7 @@ const 解析流式草稿显示 = (content: string): 流式草稿显示结构 => 
     };
 };
 
-const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction }) => {
+const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, openingConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction }) => {
     const normalizedRenderCount = Number.isFinite(renderCount) ? Math.max(1, Math.floor(renderCount)) : 10;
     const chatStyle = 构建区域文字样式(visualConfig, '聊天');
     const 紧凑字号 = 'var(--ui-compact-font-size, 14px)';
@@ -489,6 +490,7 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                                     lineHeight={visualConfig?.段落间距}
                                     collapseThinkingStream={visualConfig?.AI思考流式折叠 !== false}
                                     visualConfig={visualConfig}
+                                    openingConfig={openingConfig}
                                     socialList={socialList}
                                     playerProfile={playerProfile}
                                     onOpenNpcDetail={onOpenNpcDetail}

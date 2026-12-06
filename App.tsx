@@ -3261,6 +3261,7 @@ const App: React.FC = () => {
                                     onUpdateHistory={actions.updateHistoryItem} 
                                     onPolishTurn={actions.handlePolishTurn}
                                     visualConfig={effectiveVisualConfig}
+                                    openingConfig={state.开局配置}
                                     socialList={state.社交}
                                     playerProfile={playerProfile}
                                     onOpenNpcDetail={openNpcDetailFromChat}
