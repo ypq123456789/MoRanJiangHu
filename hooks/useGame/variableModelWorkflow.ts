@@ -218,6 +218,13 @@ export const 查找社交NPC索引 = (socialRaw: unknown, sender: string): numbe
     }
     const 取姓名候选 = (npc: any): string[] => [npc?.姓名, ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])].map(标准化人物匹配文本).filter(Boolean);
     const 取身份候选 = (npc: any): string[] => [npc?.身份, npc?.简介].map(标准化人物匹配文本).filter(Boolean);
+    // 精确姓名/曾用名相等的普通人物必须优先于一切「身份/简介提到发送者」的模糊命中。
+    // 女一等早出场NPC的简介里常提到说话者姓名（如“与李四一同长大”），旧的 findIndex 顺序
+    // 会让这类条目抢走映射，把说话者整回合的变量更新写到别人档案上
+    // （玩家反馈：已建档男NPC每次更新变量都覆盖到女一身上，随后档案被冲掉）。
+    const exactNonMajor = socialRaw.findIndex((npc: any) => npc && typeof npc === 'object'
+        && !是主要角色(npc) && !是否仅闻名NPC(npc) && 取姓名候选(npc).some((item) => item === target));
+    if (exactNonMajor >= 0) return exactNonMajor;
     // 中文昵称和身份称谓沿用旧匹配；外文姓名候选不做子串匹配。
     const 常规命中 = (candidates: string[]): boolean => candidates.some(item => item === target || item.includes(target) || target.includes(item));
     const 常规姓名命中 = (candidates: string[]): boolean => candidates.some(item => isMultilingualNpcName(item)
@@ -276,11 +283,17 @@ export const 构建正文对白人物审计提示 = (
             return `- ${sender}：本回合有独立对白框，但当前 \`社交[]\` 未找到对应完整档案；必须通过 \`push 社交 = {...}\` 新建完整 NPC 档案，包含真实姓名（中文通常2-4字；外文保留原语言格式；已有姓名原样保留）、性别、年龄、境界、身份、简介、是否主要角色、是否在场、位置、记忆、天赋列表、出身背景、当前装备、背包、BUFF、DEBUFF、技艺、战斗数值与七部位状态；当前装备未确认的槽位写“无”，背包没有明确随身物就写空数组，禁止只写“剧情对话人物/未知身份/未知境界”。`;
         }
         const npc = Array.isArray(baseState.社交) ? (baseState.社交 as any[])[index] : null;
+        // 姓名对不上的匹配只来自身份/简介线索，必须明确警示：不能把发送者档案写进这条目。
+        const targetKey = 标准化人物匹配文本(sender);
+        const nameMatched = Boolean(npc && [npc?.姓名, ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])]
+            .map((name: unknown) => 标准化人物匹配文本(name))
+            .some((item) => item === targetKey));
+        const 匹配依据警示 = nameMatched ? '' : '（注意：本条目是按身份/简介线索匹配的，姓名与发送者并不一致；若发送者其实是另一位已建档人物，必须改为更新那个人物的原有索引，严禁把发送者的姓名、性别、身份、外貌、身材、衣着或私密档案写进本条目）';
         const gaps = 对白人物基础缺口(npc, { xianxiaMode: options?.xianxiaMode === true });
         if (gaps.length <= 0) {
-            return `- ${sender}：已匹配 \`社交[${index}]\`，仍需复核本回合对白是否带来位置、记忆、关系、指令、伤势、装备或技艺变化。`;
+            return `- ${sender}：已匹配 \`社交[${index}]\`，仍需复核本回合对白是否带来位置、记忆、关系、指令、伤势、装备或技艺变化。${匹配依据警示}`;
         }
-        return `- ${sender}：已匹配 \`社交[${index}]\`，但档案仍缺 ${gaps.join('、')}；本回合必须用 \`set 社交[${index}].字段 = ...\` 或必要的 \`push 社交[${index}].数组字段 = ...\` 补齐，不能继续保留半残“剧情对话人物”档案。`;
+        return `- ${sender}：已匹配 \`社交[${index}]\`，但档案仍缺 ${gaps.join('、')}；本回合必须用 \`set 社交[${index}].字段 = ...\` 或必要的 \`push 社交[${index}].数组字段 = ...\` 补齐，不能继续保留半残“剧情对话人物”档案。${匹配依据警示}`;
     });
     return [
         '【本回合正文对白人物审计】',

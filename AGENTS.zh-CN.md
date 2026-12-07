@@ -1046,3 +1046,12 @@ B2 APK 分发已于 2026-07-13 废弃。部分遗留辅助代码和环境变量�
 - 需要如实说明的、有意保留的边界：中转的提前返回只拆掉了 **Cloudflare 的** 100 秒天花板。客户端自身的首字节看门狗依然生效——主剧情的上限是 `首次响应超时秒`（默认 120 秒），世界观生成则是 300 秒的空闲预算（`执行带超时(..., { idleTimeout: true })`，每来一个流式增量就重置）。若模型需要的时间超过调用方给的预算，仍会被中止；这属于设置/产品层面的决策，不是中转的缺陷。
 - 测试：`__tests__/aiRelayCors.test.ts` 新增两条用例（超过 80 秒后提前返回 200 + `X-MSJH-Relay-Early` 并把收尾交给 `waitUntil`，随后把上游 524 变成可读的 SSE 错误帧；非流式请求超过截止时间则**不得**提前返回），`__tests__/aiRelayStreamFallback.test.ts` 新增「网关超时」「流内错误帧」用例以及一个 `翻译网关超时提示` 分组。
 - 测试套件说明：`npm run test:run` 报出的失败只来自两处——`.release-repo-v634/**`（仍被 vitest 收集的陈旧备份目录，含其自带的 `node_modules`）与真实调用 AI 的 E2E 用例（返回 HTTP 403 `PERMISSION_DENIED`，Gemini 授权问题）。两者都与源码改动无关；请以非 E2E 的单测套件作为判断依据。
+
+## 2026-12-07 用 bacon 云端账号做真机浏览器验证（含 D1 Time Travel 恢复记录）
+
+- 云端游玩账号 `bacon`（用户名 bacon）是指定的真机浏览器验证账号。凭据只存放在 Windows 用户环境变量 `MORAN_CLOUD_PLAY_USERNAME` / `MORAN_CLOUD_PLAY_PASSWORD` 中，严禁写进仓库文件、提交、日志、截图或对话记录。
+- bacon 的云端设置包里保存了可用的验证接口：名称"gg公益站"，地址 `https://gcli.ggchan.dev/v1`，模型 `抗截断-pg-gemini-3.8-flash`（OpenAI 兼容、支持流式）。在页面端提取（登录 → `settings-download` → 以 `clientSalt` 为盐、对 `username\npassword` 做 PBKDF2-SHA256 16 万次迭代 → AES-GCM 解密 → 取 `settings[api_settings]`），把提取出的 `api_settings` 写入本地镜像（`moranjianghu.apiConfig.localMirror.v1`）和 IndexedDB `settings` 库，然后清除云端会话，避免任何后台同步。
+- **绝不要在一次性浏览器配置里通过应用界面登录该账号**：登录会触发 `同步云端设置`（先下载合并、后上传），上传会把临时配置本地的设置发布到云端——2026-12-07 就因此把 bacon 的云端设置包覆盖成了测试配置。当天已通过 D1 Time Travel 恢复：`wrangler d1 time-travel restore moranjianghu-db-backup --bookmark=<事发前书签>`（恢复前先抓一个当前书签作为回滚保险）。恢复前先核查影响面：逐表查询比事发时间新的行；结果只有事发行和一条 `online_hourly_history` 聚合，统计行已先快照、恢复后回填。
+- `wrangler d1 execute --file` 走 D1 导入 API，不返回 SELECT 数据行（只有导入汇总）——查询请用 `--command` 内联 SQL。`scripts/run-with-cf-creds.mjs` 会弄坏带引号的 `--command` SQL；直接从 `.dev.vars` 注入 `CLOUDFLARE_EMAIL/CLOUDFLARE_API_KEY/CLOUDFLARE_ACCOUNT_ID` 后直接调用 wrangler 即可。REST `/query` 的 `bookmark` 参数只做读一致性，不做历史读；Time Travel 只能恢复不能只读查询。
+- bacon 网关 `ai.bacon123.eu.org` 在 2026-12-07 对所有模型返回 `当前无可用凭证`（密钥本身有效——`/v1/models` 能列出 210 个模型）。视为网关侧凭证故障，改用上面的 gg公益站接口。旧的 `MORAN_E2E_AI_*` 模型名已不在网关模型列表里。
+- NPC 对白索引修复的验证结论：在 gg公益站接口上跑真实回合，审计提示把 李四 → `社交[1]`（本人索引）、苏婉儿 → `社交[0]`；回合结束后女一档案完好，李四缺失的字段（年龄/出身背景）补在他自己的条目上。
