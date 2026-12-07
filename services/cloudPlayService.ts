@@ -1,4 +1,5 @@
 import type { 存档结构 } from '../types';
+import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
 import * as dbService from './dbService';
 import { 导出ZIP存档文件, 解析ZIP存档文件 } from './saveArchiveService';
 import { 上传Blob到图床, buildImageHostProxyUrl } from './imageHostService';
@@ -640,7 +641,7 @@ const 保存会话 = (session: 云端游玩账号): void => {
         expiresAt: Date.now() + CLOUD_PLAY_SESSION_TTL_MS,
         session
     };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+    safeLocalStorageSetItem(SESSION_KEY, JSON.stringify(payload));
 };
 
 export const 设置云端游玩存储模式 = (mode: 云端游玩存储模式 | 'local'): void => {
@@ -712,10 +713,10 @@ export const 准备开启云端新存档 = (preferredMode: 云端游玩存储模
     return null;
 };
 
-export const 已确认云端游玩风险 = (): boolean => localStorage.getItem(RISK_ACK_KEY) === 'true';
+export const 已确认云端游玩风险 = (): boolean => safeLocalStorageGetItem(RISK_ACK_KEY) === 'true';
 
 export const 设置云端游玩风险确认 = (): void => {
-    localStorage.setItem(RISK_ACK_KEY, 'true');
+    safeLocalStorageSetItem(RISK_ACK_KEY, 'true');
 };
 
 export const 注册云端游玩账号 = async (username: string, password: string): Promise<云端游玩账号> => {

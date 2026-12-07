@@ -1,4 +1,4 @@
-import { 去除展示引用括号 } from '../../../utils/displayText';
+import { 去除展示引用括号, 解析装备引用展示名称 } from '../../../utils/displayText';
 import React, { useEffect, useState } from 'react';
 import { NPC结构 } from '../../../models/social';
 import type { 香闺秘档部位类型 } from '../../../models/imageGeneration';
@@ -16,6 +16,7 @@ import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
 import { 识别组织题材风格 } from '../../../utils/sectLibrary';
+import { 规范化修真境界文本 } from '../../../utils/realmDisplay';
 
 interface Props {
     socialList: NPC结构[];
@@ -1405,7 +1406,7 @@ const MobileSocial: React.FC<Props> = ({
                                                            px-2.5 py-1 控框大小
                                                            text-[10px] 控字号 */
                                                         <span className="rounded-lg border border-wuxia-gold/20 bg-black/35 px-1 py-0.5 text-[8px] leading-none text-wuxia-gold/90">
-                                                            LV.{currentNPC.境界}
+                                                            LV.{规范化修真境界文本(currentNPC.境界)}
                                                         </span>
                                                     )}
                                                 </div>
@@ -1493,7 +1494,7 @@ const MobileSocial: React.FC<Props> = ({
                                             <div className="mb-1.5 text-[9px] tracking-[0.18em] text-wuxia-gold/70">装备</div>
                                             <div className="grid grid-cols-2 gap-1 text-[10px] text-gray-300">
                                                 {Object.entries((currentNPC as any).当前装备 || {}).map(([key, value]) => (
-                                                    <div key={key} className="flex justify-between gap-2 rounded bg-black/25 px-1.5 py-1"><span className="text-gray-500">{key}</span><span className="truncate">{String(value || '无')}</span></div>
+                                                    <div key={key} className="flex justify-between gap-2 rounded bg-black/25 px-1.5 py-1"><span className="text-gray-500">{key}</span><span className="truncate">{解析装备引用展示名称(value, 读取NPC背包(currentNPC))}</span></div>
                                                 ))}
                                             </div>
                                         </div>

@@ -21,6 +21,7 @@ import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureT
 import { 读取伙伴列表 } from '../../utils/openingCompanion';
 import { 正文字数差距在容错内 } from '../../utils/bodyLengthTolerance';
 import { 门派研习标记 } from '../../utils/sectLibrary';
+import { 同步内置提示词到最新 } from '../../utils/builtinPromptSync';
 import { 过滤非场景世界书, 构建2_0写作规则池, 净化2_0酒馆预设 } from './promptFiltering';
 import { 构建本回合导演简报, type SceneBriefOutput } from './sceneBriefBuilder';
 import type { StoryV2Config, StoryV2EngineState } from './types';
@@ -34,7 +35,7 @@ export interface RenderedStoryTurn {
     tokenUsage?: 通用Token用量;
 }
 
-const 构建V2演出协议 = (requireActionOptions: boolean): string => [
+export const 构建V2演出协议 = (requireActionOptions: boolean): string => [
     '【2.0 主剧情导演演出协议 · 必须严格遵守（覆盖任何旧预设习惯）】',
     '1. 你的职责是“严密因果与高张力舞台演出者”，而非散步流水账记叙者或机械降神爽文。',
     '2. 严格服从【2.0 剧情导演简报】与【信息隔离墙】：',
@@ -44,6 +45,7 @@ const 构建V2演出协议 = (requireActionOptions: boolean): string => [
     '3. 不写低价值重复劳动（砍柴/推车/重复擦汗），每次交锋都要推进真实利害、交换筹码或显露新裂痕；同时严禁替玩家主动做重大决定或输出 `<变量规划>`/`<剧情规划>`。',
     '4. 严格标签规范：',
     '   - 【角色名】行只写角色亲口说出的台词。台词前后或中途的动作、语气、神态和心理都按原顺序另起【旁白】行，用角色姓名交代动作；角色沉默时整段只写【旁白】。',
+    '   - 无论主角、已知 NPC 还是无名龙套（如【血煞盟帮众】【灰衣壮汉】【店小二】【门外守卫】），只要开口说话都必须单独成行写为【说话人】“台词”，严禁把未标说话人的台词（无论是否带引号）直接写进【旁白】！',
     requireActionOptions
         ? '   - 顶层标签：`<thinking>...</thinking>` -> `<正文>...</正文>` -> `<短期记忆>...</短期记忆>` -> `<行动选项>...</行动选项>`；'
         : '   - 顶层标签：`<thinking>...</thinking>` -> `<正文>...</正文>` -> `<短期记忆>...</短期记忆>`（本次关闭了行动选项，严禁输出 `<行动选项>` 标签！）；',
@@ -67,9 +69,19 @@ export const 过滤并精简V2行动选项 = (options?: string[]): string[] => {
     });
 };
 
-const 清洗基线冗余提示词池 = (rawPool?: 提示词结构[], coreWorldText?: string): 提示词结构[] => {
+export const 清洗基线冗余提示词池 = (rawPool?: 提示词结构[], coreWorldText?: string): 提示词结构[] => {
     const source = Array.isArray(rawPool) && rawPool.length > 0 ? rawPool : 默认提示词;
-    return 构建2_0写作规则池(source, coreWorldText);
+    return 构建2_0写作规则池(同步内置提示词到最新(source).pool, coreWorldText);
+};
+
+export const 构建V2文风与对白兜底提醒 = (gameConfig: StoryV2Config['gameConfig'], styleText?: string): string => {
+    const tavernMode = 酒馆预设模式可用(gameConfig);
+    if (tavernMode && gameConfig.酒馆预设保留内置文风 !== true) return '';
+    if (typeof styleText === 'string' && !styleText.trim() && !tavernMode) {
+        // 玩家显式关闭或删除了参考文风时，仍守住说话人标签底线，不强塞文风。
+        return '【对白标签硬约束】所有角色（含无名帮众、路人、守卫）开口说话必须单独成行写为【说话人】“台词”，严禁把台词塞进【旁白】。';
+    }
+    return '【文风与对白硬约束】严格执行已注入的《参考文风》：白描短句、单句一行（每条【旁白】约 12~40 字，少叠定语形容词副词）、穿插 2~3 成接地气大白话心里盘算、对白口语短句接短句；所有角色（含无名帮众、路人、守卫）开口说话必须单独成行写为【说话人】“台词”，严禁把台词写进【旁白】。';
 };
 
 const 清洗2_0解析后正文日志 = (response: GameResponse): GameResponse => {
@@ -280,7 +292,7 @@ export const 渲染开局回合V2 = async (
         gameConfig,
         memoryConfig: 规范化记忆配置(),
         fallbackPlayerName: state.角色?.姓名 || '主角',
-        builtinPromptEntries: [],
+        builtinPromptEntries: config.builtinPromptEntries || [],
         worldbooks: filteredWorldbooks,
         worldEvolutionEnabled: false,
         options: {
@@ -312,6 +324,7 @@ export const 渲染开局回合V2 = async (
         state.环境?.小地点,
         state.环境?.具体地点
     ].filter((seg) => typeof seg === 'string' && seg.trim()).join(' > ');
+    const v2StyleReminder = 构建V2文风与对白兜底提醒(gameConfig, sysCtx.contextPieces.文风提示词);
     const openingTaskInput = [
         '请基于以上【世界观】、【主角与同伴建档】与【2.0 剧情导演开局简报】，生成极具沉浸感与戏剧张力的第 0 回合开场第一幕。',
         startLocationPath
@@ -321,6 +334,7 @@ export const 渲染开局回合V2 = async (
         briefOutput.directorBriefText,
         briefOutput.knowledgeIsolationText,
         storyContract,
+        v2StyleReminder,
         `目标字数：正文约 ${gameConfig.字数要求 || 1500} 字。`
     ].filter(Boolean).join('\n\n');
 
@@ -349,7 +363,8 @@ export const 渲染开局回合V2 = async (
                 openingConfigPrompt,
                 briefOutput.directorBriefText,
                 briefOutput.knowledgeIsolationText,
-                storyContract
+                storyContract,
+                v2StyleReminder
             ].filter(Boolean).join('\n\n')
         });
     } else {
@@ -357,16 +372,22 @@ export const 渲染开局回合V2 = async (
         const push = (role: 通用消息['role'], content: string) => {
             if (content && content.trim()) orderedMessages.push({ role, content: content.trim() });
         };
+        push('system', sysCtx.contextPieces.叙事约束提示词);
         push('system', sysCtx.contextPieces.AI角色声明);
         push('system', sysCtx.contextPieces.worldPrompt);
         push('system', sysCtx.contextPieces.地图建筑状态);
+        push('system', sysCtx.contextPieces.同人设定摘要);
         push('system', sysCtx.contextPieces.境界体系提示词);
+        push('system', sysCtx.contextPieces.otherPrompts);
+        push('system', sysCtx.contextPieces.难度设置提示词);
         push('system', sysCtx.contextPieces.在场NPC档案);
         push('system', sysCtx.contextPieces.叙事人称提示词);
+        push('system', sysCtx.contextPieces.字数设置提示词);
         push('system', stylePrompt);
         push('system', realWorldPrompt);
         push('system', wordPrompt);
         push('system', sysCtx.contextPieces.格式提示词);
+        push('system', sysCtx.contextPieces.COT提示词);
         push('user', openingTaskInput);
         if (gameConfig.启用COT伪装注入 !== false && cotPseudo) {
             push('assistant', cotPseudo);
@@ -477,7 +498,7 @@ export const 渲染主剧情回合V2 = async (
         gameConfig,
         memoryConfig: 规范化记忆配置(),
         fallbackPlayerName: state.角色?.姓名 || '主角',
-        builtinPromptEntries: [],
+        builtinPromptEntries: config.builtinPromptEntries || [],
         worldbooks: filteredWorldbooks,
         worldEvolutionEnabled: false,
         options: {
@@ -503,10 +524,11 @@ export const 渲染主剧情回合V2 = async (
         updatedMemSys: state.记忆系统,
         sendInput: playerInput,
         playerRole: state.角色,
-        builtinPromptEntries: [],
+        builtinPromptEntries: config.builtinPromptEntries || [],
         worldbooks: filteredWorldbooks
     });
 
+    const v2TurnStyleReminder = 构建V2文风与对白兜底提醒(gameConfig, builtContext.contextPieces.文风提示词);
     const orderedMessages: 通用消息[] = [
         ...(req.orderedMessages as 通用消息[]),
         {
@@ -516,8 +538,9 @@ export const 渲染主剧情回合V2 = async (
                 briefOutput.directorBriefText,
                 briefOutput.knowledgeIsolationText,
                 storyContract,
+                v2TurnStyleReminder,
                 `目标篇幅：正文严格控制在本轮约 ${gameConfig.字数要求 || 1600} 字（误差控制在 ±20% 内）。`
-            ].join('\n\n')
+            ].filter(Boolean).join('\n\n')
         }
     ];
 

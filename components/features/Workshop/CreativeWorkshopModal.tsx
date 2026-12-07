@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../../../utils/safeStorage';
 import { 从模式世界书提取提示词, 创意工坊模块分区, 创意工坊模块可发布到社区, 获取创意工坊模块来源标签, 是否完整模式包Payload, type 创意工坊模块条目, type 创意工坊模块类型, type 创意工坊世界细节生成配置 } from '../../../data/creativeWorkshopModules';
 import { 获取题材预设背景, 获取题材预设天赋 } from '../../../data/presets';
 import type { 接口设置结构, ModeRuntimeProfile, 世界书结构, 世界书条目结构 } from '../../../types';
@@ -1645,14 +1646,20 @@ const CreativeWorkshopModal: React.FC<Props> = ({ open, onClose, onNovelDecompos
     const 提交工坊反馈 = () => {
         if (!reportTarget || !reportText.trim()) return;
         const key = `moranjianghu.workshop.reports.${reportTarget.id}`;
-        const existing = JSON.parse(localStorage.getItem(key) || '[]');
+        let existing: any[] = [];
+        try {
+            const parsed = JSON.parse(safeLocalStorageGetItem(key) || '[]');
+            if (Array.isArray(parsed)) existing = parsed;
+        } catch {
+            existing = [];
+        }
         existing.push({
             text: reportText.trim(),
             gameText: reportGameText.trim() || undefined,
             createdAt: new Date().toISOString(),
             userAgent: navigator.userAgent.slice(0, 120)
         });
-        localStorage.setItem(key, JSON.stringify(existing));
+        safeLocalStorageSetItem(key, JSON.stringify(existing.slice(-20)));
         setStatus(`已提交对「${reportTarget.title}」的反馈，感谢！`);
         setReportTarget(null);
         setReportText('');

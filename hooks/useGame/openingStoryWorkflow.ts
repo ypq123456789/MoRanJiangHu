@@ -1002,6 +1002,7 @@ export const 执行开场剧情生成工作流 = async (
                     openingExtraRequirement: options?.开局额外要求 || ''
                 },
                 promptPool: promptSnapshot,
+                builtinPromptEntries: deps.builtinPromptEntries,
                 worldbooks: deps.worldbooks
             };
             设置2_0开局主剧情进度({

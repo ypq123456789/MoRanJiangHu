@@ -23,12 +23,30 @@ describe('additional name support (non-standard CJK names)', () => {
             expect(是否可信角色发送者('上官婉儿')).toBe(true);
         });
 
-        it('rejects 4-char name without known surname', () => {
-            expect(是否可信角色发送者('阿卡菲尔')).toBe(false);
+        it('accepts 4-char fantasy/random AI name under blacklist mode (阿卡菲尔)', () => {
+            expect(是否可信角色发送者('阿卡菲尔')).toBe(true);
         });
 
-        it('rejects 7-char CJK name (超过6字上限)', () => {
-            expect(是否可信角色发送者('伊丽莎白万万岁')).toBe(false);
+        it('accepts arbitrary AI role/minor-character tags regardless of suffix or digits', () => {
+            expect(是否可信角色发送者('独眼老瞎子')).toBe(true);
+            expect(是否可信角色发送者('玄阴宫护法使')).toBe(true);
+            expect(是否可信角色发送者('血煞盟帮众')).toBe(true);
+            expect(是否可信角色发送者('路人甲')).toBe(true);
+            expect(是否可信角色发送者('壮汉甲')).toBe(true);
+            expect(是否可信角色发送者('黑衣人1')).toBe(true);
+        });
+
+        it('rejects overlong >12-char CJK fragment', () => {
+            expect(是否可信角色发送者('这是一个明显过长的叙事句子标签')).toBe(false);
+        });
+
+        it('rejects blacklisted pronouns, crowd tags, weather, and placeholders', () => {
+            expect(是否可信角色发送者('众人')).toBe(false);
+            expect(是否可信角色发送者('对方')).toBe(false);
+            expect(是否可信角色发送者('林间细雨')).toBe(false);
+            expect(是否可信角色发送者('系统')).toBe(false);
+            expect(是否可信角色发送者('双手')).toBe(false);
+            expect(是否可信角色发送者('死死')).toBe(false);
         });
 
         it('rejects obvious narration noise (她轻声细语地)', () => {

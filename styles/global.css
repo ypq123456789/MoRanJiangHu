@@ -2539,14 +2539,19 @@ html[data-theme="day"] .right-panel-bottom-fade {
 
   .desktop-right-detail-modal--equipment .fixed > div [class*="md:grid-cols-[1fr_auto_1fr]"] {
     grid-template-columns: minmax(0, 1fr) !important;
-    gap: 0.75rem !important;
+    gap: 0.45rem !important;
     justify-items: center !important;
     align-items: start !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:grid-cols-[1fr_auto_1fr]"] > [class*="md:w-64"] {
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-layout-body {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-center-card {
     order: 1 !important;
-    width: min(100%, 12rem) !important;
+    width: min(100%, 10.5rem) !important;
     padding-top: 0 !important;
   }
 
@@ -2560,40 +2565,63 @@ html[data-theme="day"] .right-panel-bottom-fade {
     justify-content: center !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:max-w-[19rem]"] {
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-slots-group {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     width: min(100%, 30rem) !important;
     max-width: 30rem !important;
-    gap: 0.5rem !important;
+    gap: 0.375rem !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:h-[82px]"] {
-    height: 4.5rem !important;
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-slot-card {
+    height: 3.75rem !important;
+    padding: 0.375rem 0.5rem !important;
+    gap: 0.45rem !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:w-56"] {
-    width: 7.25rem !important;
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-slot-card--compact {
+    padding: 0.3rem 0.375rem !important;
+    gap: 0.3rem !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:h-[450px]"] {
-    height: 12.75rem !important;
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-slot-icon {
+    width: 2rem !important;
+    height: 2rem !important;
+  }
+
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-center-portrait {
+    width: 6.25rem !important;
+    height: 7.25rem !important;
+  }
+
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-center-badge {
+    margin-top: 0.35rem !important;
+    padding: 0.25rem 0.6rem !important;
   }
 
   .desktop-right-detail-modal--equipment .fixed > div [class*="md:w-[600px]"] {
-    width: min(22rem, 74%) !important;
-    height: min(22rem, 74%) !important;
-    top: 0.5rem !important;
+    width: min(20rem, 70%) !important;
+    height: min(20rem, 70%) !important;
+    top: 0.25rem !important;
     transform: translateX(-50%) !important;
   }
 
   .desktop-right-detail-modal--equipment .fixed > div [class*="md:w-[450px]"] {
-    width: min(16rem, 64%) !important;
-    height: min(16rem, 64%) !important;
+    width: min(14rem, 60%) !important;
+    height: min(14rem, 60%) !important;
   }
 
-  .desktop-right-detail-modal--equipment .fixed > div [class*="md:max-w-sm"] {
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-bottom-row {
+    width: min(100%, 30rem) !important;
     max-width: 30rem !important;
+    margin-top: 0.45rem !important;
+  }
+
+  .desktop-right-detail-modal--equipment .fixed > div .equipment-bottom-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 0.375rem !important;
+    padding: 0.3rem !important;
   }
 
   .desktop-right-detail-modal--equipment .fixed > div [class*="md:w-[450px]"].shrink-0 {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { safeLocalStorageSetItem } from '../../utils/safeStorage';
 import GameButton from '../ui/GameButton';
 import { GitHubSyncButton } from '../features/Auth/GitHubSyncButton';
 import { RELEASE_INFO } from '../../data/releaseInfo';
@@ -657,7 +658,7 @@ const LandingPage: React.FC<Props> = ({
     }, [handleOpenWorkshop]);
 
     const handleRequireWorkshopLogin = React.useCallback(() => {
-        localStorage.setItem(WORKSHOP_PENDING_LOGIN_KEY, 'true');
+        safeLocalStorageSetItem(WORKSHOP_PENDING_LOGIN_KEY, 'true');
         setWorkshopOpen(false);
         onRequireWorkshopLogin?.();
     }, [onRequireWorkshopLogin]);

@@ -14,10 +14,12 @@ import { 计算正文字数容错字数, 正文字数差距在容错内 } from '
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
 import { 默认文章优化提示词 } from '../../prompts/runtime/defaults';
 import { 核心_文章优化思维链 } from '../../prompts/core/cotPolish';
+import { 写作_风格 } from '../../prompts/writing/style';
 import { 环境时间转标准串 } from './timeUtils';
 import { 规范化环境信息, 构建完整地点文本 } from './stateTransforms';
 import { 剥离外层引号, 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
-import { 是否可信正文标签发送者, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
+import { 是否可信正文标签发送者, 是否临场身份称呼, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
+import { 酒馆预设模式可用 } from './promptRuntime';
 import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
 import { 构建运行时额外提示词 } from '../../prompts/runtime/nsfw';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
@@ -236,7 +238,13 @@ export const 解析正文日志文本 = (bodyText: string, options?: { declaredN
         if (match) {
             const sender = 规范化正文发送者(match[1]);
             const text = (match[2] || '').trim();
-            if (!是否可信正文标签发送者(sender, { declaredNames: options?.declaredNames })) {
+            if (!text && current?.sender === '旁白' && /[的之]$/.test(current.text.trim())) {
+                pendingDialogueSender = '';
+                写入旁白行(line);
+                continue;
+            }
+            const roleTitleSpeech = /^[“"「『]/u.test(text) && 是否临场身份称呼(sender);
+            if (!roleTitleSpeech && !是否可信正文标签发送者(sender, { declaredNames: options?.declaredNames })) {
                 pendingDialogueSender = '';
                 写入旁白行(line);
                 continue;
@@ -367,15 +375,26 @@ export const 执行正文润色 = async (
         const coreFormatPrompt = deps.prompts.find((item) => item.id === 'core_format');
         const content = typeof coreFormatPrompt?.内容 === 'string' ? coreFormatPrompt.内容 : '';
         if (!content.trim()) return '';
-        const match = content.match(/##\s*2\.\s*正文结构与叙事约束（硬约束 \+ 质量约束）([\s\S]*?)(?=\n##\s*3\.|\n<\/输出结构与指令场景>|$)/);
+        const match = content.match(/##\s*2\.\s*正文结构[^\n]*([\s\S]*?)(?=\n##\s*3\.|\n<\/输出结构与指令场景>|$)/);
         if (!match) return '';
         const body = (match[1] || '').trim();
         if (!body) return '';
         return [
             '【附加格式协议（自动注入）】',
-            '## 2. 正文结构与叙事约束（硬约束 + 质量约束）',
+            '## 2. 正文结构',
             body
         ].join('\n');
+    })();
+    const polishStyleSection = (() => {
+        const tavernMode = 酒馆预设模式可用(runtimeGameConfig);
+        if (tavernMode && runtimeGameConfig.酒馆预设保留内置文风 !== true) return '';
+        const stylePrompt = deps.prompts.find((item) => item.id === 'write_style');
+        if (stylePrompt && stylePrompt.启用 === false) return '';
+        const content = typeof stylePrompt?.内容 === 'string' && stylePrompt.内容.trim()
+            ? stylePrompt.内容.trim()
+            : (写作_风格.内容 || '').trim();
+        const filtered = 按功能开关过滤提示词内容(content, runtimeGameConfig).trim();
+        return filtered ? `【参考文风（自动注入 · 润色时必须守住单句一行与白描口语质感）】\n${filtered}` : '';
     })();
     const polishEmotionGuard = (() => {
         const emotionPrompt = deps.prompts.find((item) => item.id === 'write_emotion_guard');
@@ -496,6 +515,7 @@ export const 执行正文润色 = async (
     ].join('\n');
     const effectivePolishPrompt = [
         promptText,
+        polishStyleSection,
         polishFormatSection,
         polishEmotionGuard,
         polishRuntimeGuard,

@@ -147,9 +147,9 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
     if (group === 'xianxia') {
         return {
             levelNames: [
-                '练气一层', '练气二层', '练气三层', '练气四层',
-                '练气五层', '练气六层', '练气七层', '练气八层',
-                '练气九层', '练气十层', '练气十一层', '练气十二层',
+                '炼气一层', '炼气二层', '炼气三层', '炼气四层',
+                '炼气五层', '炼气六层', '炼气七层', '炼气八层',
+                '炼气九层', '炼气十层', '炼气十一层', '炼气十二层',
                 '筑基初期', '筑基中期', '筑基后期', '筑基圆满',
                 '金丹初期', '金丹中期', '金丹后期', '金丹圆满',
                 '元婴初期', '元婴中期', '元婴后期', '元婴圆满',
@@ -159,7 +159,7 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
                 '大乘初期', '大乘中期', '大乘后期', '大乘圆满',
                 '渡劫初期', '渡劫中期', '渡劫后期', '渡劫圆满'
             ],
-            stageNames: ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫'],
+            stageNames: ['炼气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫'],
             tierAliases: { 初期: '初期', 前期: '初期', 中期: '中期', 后期: '后期', 圆满: '圆满', '一': '一层', '二': '二层', '三': '三层', '四': '四层' },
             format: '{stage}{tier}',
             parseRules: [
@@ -196,11 +196,13 @@ export const 获取境界配置 = (模式?: 题材模式类型 | null, runtimePr
 const 中文数字映射: Record<string, string> = { '1': '一', '2': '二', '3': '三', '4': '四', 一: '一', 二: '二', 两: '二', 三: '三', 四: '四' };
 const 阶段映射: Record<string, string> = { 初期: '一', 前期: '一', 中期: '二', 后期: '三', 圆满: '四' };
 
+const 规范化境界输入词 = (text: string): string => text.replace(/\s+/g, '').replace(/练气/g, '炼气');
+
 const 查找完整境界层级 = (text: string, cfg: 境界配置): number => {
-    const compactText = (text || '').replace(/\s+/g, '');
+    const compactText = 规范化境界输入词(text || '');
     if (!compactText || !Array.isArray(cfg.levelNames)) return 0;
     const matchedIndex = cfg.levelNames
-        .map((name, index) => ({ name: String(name || '').replace(/\s+/g, ''), index }))
+        .map((name, index) => ({ name: 规范化境界输入词(String(name || '')), index }))
         .filter(item => item.name)
         .sort((a, b) => b.name.length - a.name.length)
         .find(item => compactText.includes(item.name))?.index;
@@ -211,7 +213,7 @@ export const 规范化境界显示文本 = (value: unknown, fallback = '', cfg?:
     const config = cfg || 默认武侠境界;
     const text = typeof value === 'string' ? value.trim() : '';
     if (!text) return fallback;
-    const compact = text.replace(/\s+/g, '');
+    const compact = 规范化境界输入词(text);
     if (config.stageNames && config.format) {
         const stagePattern = config.stageNames.join('|');
         const tierKeys = Object.keys(config.tierAliases || {}).join('|');
@@ -226,12 +228,12 @@ export const 规范化境界显示文本 = (value: unknown, fallback = '', cfg?:
             return config.format.replace('{stage}', numericMatch[1]).replace('{tier}', tier);
         }
     }
-    return text;
+    return compact;
 };
 
 export const 获取境界层级 = (textRaw: string, cfg?: 境界配置): number => {
     const config = cfg || 默认武侠境界;
-    const text = [textRaw].map(v => typeof v === 'string' ? v : '').join(' ').replace(/\s+/g, '');
+    const text = 规范化境界输入词([textRaw].map(v => typeof v === 'string' ? v : '').join(' '));
     if (!text) return 1;
     const exactLevel = 查找完整境界层级(text, config);
     if (exactLevel > 0) return exactLevel;

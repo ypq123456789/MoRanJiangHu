@@ -556,7 +556,7 @@ const 能力默认值 = (mode: 题材模式类型) => {
     if (mode === '仙侠') {
         return {
             primaryAxis: '灵根、灵力、神识、法宝、术法和道心',
-            progressionNames: ['练气', '筑基', '金丹', '元婴', '化神'],
+            progressionNames: ['炼气', '筑基', '金丹', '元婴', '化神'],
             attributePointRules: '属性点代表根基、体魄、悟性、神识、灵力运转与机缘承载提升。',
             skillGrowthVerb: '提升熟练度',
             combatResolution: '战斗必须考虑境界压制、法宝品阶、灵力消耗、神识、阵法与因果代价。'

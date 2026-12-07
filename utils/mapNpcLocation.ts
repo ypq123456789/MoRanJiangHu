@@ -130,6 +130,12 @@ export const 构建地图人物标记 = (
         const records = 提取NPC位置记录(npc);
         const parts = 去重归一文本(records.flatMap(拆分位置文本));
         const name = 取文本(npc?.姓名) || 取文本(npc?.名称);
+        // 同行且在场的队友当前正与主角身处同一现场，无论旧档/AI 位置字段是否残留异名或未收录别名，
+        // 都直接锚定到主角所在当前节点，避免女主/同伴从舆图上凭空消失。
+        if (npc?.是否在场 === true && npc?.是否队友 === true && currentId) {
+            add(currentId, name, false);
+            continue;
+        }
         if (!parts.length) {
             if (npc?.是否在场 === true) add(currentId, name, false);
             continue;
@@ -162,10 +168,8 @@ export const 构建地图人物标记 = (
                 || (!explicitPaths.length && !nodeNames.has(path[0]) && path[0].includes(entry.name)));
         })?.node;
         if (!target) {
-            // AI 改写位置字段（末级房间未收录）时，旧逻辑静默丢弃人物，表现为「女主上回合在地图、
-            // 下回合凭空消失」。这里回落到路径上最后一个已收录的祖先节点，而不是无条件塞进玩家房间：
-            // - 未收录片段在已收录节点之后 = 当前场所里新出现的房间，人物仍在该场所；
-            // - 未收录片段在已收录节点之前 = 异地场所（如「远方城隍庙 > 后堂药房」），不能混到玩家这里。
+            // AI 改写位置字段（末级房间未收录或夹带城西等未收录中间段）时，先沿当前分支回落到最后一个已收录节点；
+            // 若该路径明确始于当前分支已知祖先且包含当前房间名，直接落到 currentId，防止被上收成隐藏的父级节点。
             if (npc?.是否在场 === true && name) {
                 for (const path of paths) {
                     const firstKnown = path.findIndex(part => nodeNames.has(part));
@@ -174,7 +178,10 @@ export const 构建地图人物标记 = (
                     const knownTail = path.slice(firstKnown).filter(part => nodeNames.has(part));
                     const ancestor = nodes.find(entry => entry.name === knownTail[knownTail.length - 1]);
                     if (!ancestor || !currentBranch.includes(ancestor.name)) continue;
-                    add(ancestor.node.ID, name, false);
+                    const targetId = current && current.name && knownTail.includes(current.name)
+                        ? currentId
+                        : ancestor.node.ID;
+                    add(targetId, name, false);
                     break;
                 }
             }

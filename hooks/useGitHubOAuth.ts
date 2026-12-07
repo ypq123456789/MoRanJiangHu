@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { safeLocalStorageGetItem, safeLocalStorageRemoveItem, safeLocalStorageSetItem } from '../utils/safeStorage';
 import {
     buildSyncApiUrl,
     getSyncApiBaseUrl,
@@ -194,11 +195,11 @@ const readPendingOAuthState = (): PendingOAuthState | null => {
 };
 
 const writePendingOAuthState = (value: PendingOAuthState) => {
-    localStorage.setItem(OAUTH_STATE_KEY, JSON.stringify(value));
+    safeLocalStorageSetItem(OAUTH_STATE_KEY, JSON.stringify(value));
 };
 
 const clearPendingOAuthState = () => {
-    localStorage.removeItem(OAUTH_STATE_KEY);
+    safeLocalStorageRemoveItem(OAUTH_STATE_KEY);
 };
 
 const isMatchingCallbackUrl = (urlValue: string, redirectUris: string[]) => {
@@ -403,7 +404,7 @@ const getWebRedirectUri = (primaryClientId = '', backupClientId = '') => {
 };
 
 export function useGitHubOAuth() {
-    const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+    const [token, setToken] = useState<string | null>(() => safeLocalStorageGetItem(TOKEN_KEY));
     const [isLoggingIn, setIsLoggingIn] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [oauthSession, setOAuthSession] = useState<GitHubOAuthSessionState>(createIdleOAuthSession);
@@ -450,7 +451,7 @@ export function useGitHubOAuth() {
     }, [resetOAuthSession]);
 
     const finishWithToken = useCallback((nextToken: string) => {
-        localStorage.setItem(TOKEN_KEY, nextToken);
+        safeLocalStorageSetItem(TOKEN_KEY, nextToken);
         clearPendingOAuthState();
         setToken(nextToken);
         setError(null);

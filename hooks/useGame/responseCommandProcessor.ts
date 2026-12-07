@@ -498,7 +498,7 @@ export const 同步在场NPC当前位置 = (
     return socialList.map(npc => {
         if (!npc || npc.是否在场 !== true) return npc;
         const locations = 提取NPC位置记录(npc);
-        if (locations.length && (!room || !locations.every(value => 地点路径匹配分支(value, branch)))) return npc;
+        if (npc.是否队友 !== true && locations.length && (!room || !locations.every(value => 地点路径匹配分支(value, branch)))) return npc;
         if (npc.当前位置 === current && npc.当前地点 === current && npc.位置路径 === fullPath) return npc;
         return { ...npc, 当前位置: current, 当前地点: current, 位置路径: fullPath };
     });

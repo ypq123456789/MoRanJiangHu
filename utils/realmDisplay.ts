@@ -6,6 +6,8 @@ const 读取文本 = (value: unknown): string => (
     typeof value === 'string' ? value.trim() : ''
 );
 
+export const 规范化修真境界文本 = (value: unknown): string => 读取文本(value).replace(/练气/g, '炼气');
+
 const 默认武侠境界词 = /开脉|聚息|归元|御劲|化罡|通玄|神照|返真|天人|未知|未明|未定|不详|境界值|境界层级/;
 const 仙侠境界词 = /凡人|未入道|炼气|筑基|金丹|元婴|化神|炼虚|合体/;
 const 境界占位词 = /^(?:未知|未明|未定|不详|未知境界|未明境界|未定境界|境界值\s*\d*|境界层级\s*\d*)$/;
@@ -58,7 +60,7 @@ const 提取境界映射 = (realmPrompt?: string): Array<{ level: number; label:
 
 export const 推断单位仙侠 = (unit: any): boolean => {
     if (!unit || typeof unit !== 'object') return false;
-    const realm = 读取文本(unit?.境界);
+    const realm = 规范化修真境界文本(unit?.境界);
     if (/炼气|筑基|金丹|元婴|化神|炼虚|合体/.test(realm)) return true;
     const textSignals = [
         读取文本(unit?.灵根),
@@ -83,16 +85,16 @@ export const 获取单位境界显示 = (
     fallback = '未明境界',
     options?: { forceXianxia?: boolean; realmPrompt?: string; worldPrompt?: string; openingConfig?: any }
 ): string => {
-    const raw = 读取文本(unit?.境界);
-    const mappedRealm = 获取境界映射名称(unit?.境界层级, options);
+    const raw = 规范化修真境界文本(unit?.境界);
+    const mappedRealm = 规范化修真境界文本(获取境界映射名称(unit?.境界层级, options));
     const manualMappedRealm = options?.realmPrompt
-        ? 提取境界映射(options.realmPrompt).find((item) => item.level === Math.max(1, Math.floor(Number(unit?.境界层级) || 1)))?.label || ''
+        ? 规范化修真境界文本(提取境界映射(options.realmPrompt).find((item) => item.level === Math.max(1, Math.floor(Number(unit?.境界层级) || 1)))?.label || '')
         : '';
-    const hardcodedXianxia = 获取硬编码仙侠境界名称(unit?.境界层级);
+    const hardcodedXianxia = 规范化修真境界文本(获取硬编码仙侠境界名称(unit?.境界层级));
     const explicitMode = 读取文本(options?.openingConfig?.题材模式);
     const level = Math.max(1, Number(unit?.境界层级) || 0);
     const topicMappedRealm = explicitMode && explicitMode !== '仙侠'
-        ? 获取境界配置(explicitMode as any, options?.openingConfig?.modeRuntimeProfile || null).levelNames[level - 1] || ''
+        ? 规范化修真境界文本(获取境界配置(explicitMode as any, options?.openingConfig?.modeRuntimeProfile || null).levelNames[level - 1] || '')
         : '';
     const allowXianxiaInference = !explicitMode || explicitMode === '仙侠' || explicitMode === '都市修仙';
     const shouldUseXianxia = allowXianxiaInference && (options?.forceXianxia === true || 推断单位仙侠(unit));

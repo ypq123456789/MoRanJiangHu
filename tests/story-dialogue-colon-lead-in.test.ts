@@ -96,4 +96,28 @@ describe('无名角色用身份称呼署名', () => {
             { sender: '旁白', text: '“让开让开！”' }
         ]);
     });
+
+    it('文章优化剥离引号后重新渲染，无名龙套说话人（如灰衣壮汉、血煞盟帮众）不退回旁白', () => {
+        const afterPolish = [
+            { sender: '旁白', text: '隔着湿冷的柴门，两道唾骂声穿透进来。' },
+            { sender: '血煞盟帮众', text: '呸！这破烂西街全是穷酸等死的叫花子！' },
+            { sender: '灰衣壮汉', text: '少废话，先搜这间破柴房！' }
+        ];
+        expect(规范化可渲染对白日志(afterPolish)).toEqual(afterPolish);
+    });
+
+    it('严格对白校验拦截混在【旁白】里的裸口语台词，同时不误伤第二人称心里盘算', () => {
+        const unquotedSpeechInNarrator = 正文响应(
+            '【旁白】隔着湿冷的柴门，两道肆无忌惮的唾骂声压着雨点穿透进来。',
+            '【旁白】呸！这破烂西街全是穷酸等死的叫花子，哪来二两油水？'
+        );
+        expect(() => parseStoryRawText(unquotedSpeechInNarrator, { validateDialogueFormat: true }))
+            .toThrow('口语台词写在【旁白】行内');
+
+        const innerMonologue = 正文响应(
+            '【旁白】冷风顺着门缝往裤脚里钻，冻得人直缩脖子。',
+            '【旁白】这茶钱都敢多算我两文，真当外乡人好糊弄。'
+        );
+        expect(parseStoryRawText(innerMonologue, { validateDialogueFormat: true }).logs).toHaveLength(1);
+    });
 });

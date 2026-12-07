@@ -1,4 +1,5 @@
-import { 去除展示引用括号 } from '../../../utils/displayText';
+import { 去除展示引用括号, 解析装备引用展示名称 } from '../../../utils/displayText';
+import { 规范化修真境界文本 } from '../../../utils/realmDisplay';
 import React, { useState } from 'react';
 import { OpeningConfig, 角色数据结构, NPC结构 } from '../../../types';
 import { 获取题材界面文案, 获取题材资源文案 } from '../../../utils/resourceLabels';
@@ -166,15 +167,8 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
         return '';
     };
 
-    const 解析装备名称 = (raw?: string, items?: any[]): string => {
-        const v = (raw || '').trim();
-        if (!v || v === '无') return v || '无';
-        if (!/^Item\d+$/i.test(v) || !Array.isArray(items)) return v;
-        const found = items.find((it: any) => it?.ID === v || it?.id === v);
-        return 去除展示引用括号(found?.名称 || found?.name || v);
-    };
-    const EquipItem: React.FC<{ label: string; value?: string; highlight?: boolean }> = ({ label, value, highlight }) => {
-        const displayValue = 解析装备名称(value, (character as any).物品列表);
+    const EquipItem: React.FC<{ label: string; value?: string; items?: any[]; highlight?: boolean }> = ({ label, value, items, highlight }) => {
+        const displayValue = 解析装备引用展示名称(value, items ?? (character as any).物品列表);
         return (
             <div className={`flex justify-between items-center text-sm border-b border-wuxia-gold/10 py-2.5 last:border-0 hover:bg-wuxia-gold/5 px-2 -mx-2 rounded transition-colors ${highlight ? 'hover:bg-pink-900/10' : ''}`}>
                 <span className={`text-gray-400 font-serif ${highlight ? 'text-pink-400/80 tracking-widest' : ''}`}>{label}</span>
@@ -214,7 +208,7 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                             <div className="mb-2 flex items-center gap-3">
                                 <span className="text-3xl font-bold tracking-wider text-gray-100 drop-shadow-md">{character.姓名 || '主角'}</span>
                                 <span className="rounded-full border border-wuxia-gold/30 bg-wuxia-gold/15 px-3 py-1 text-xs text-wuxia-gold">队长</span>
-                                <span className="rounded border border-wuxia-gold/30 bg-wuxia-gold/20 px-2 py-0.5 text-[10px] text-wuxia-gold">{character.境界 || '境界不明'}</span>
+                                <span className="rounded border border-wuxia-gold/30 bg-wuxia-gold/20 px-2 py-0.5 text-[10px] text-wuxia-gold">{规范化修真境界文本(character.境界) || '境界不明'}</span>
                             </div>
                             <div className="text-xs text-gray-500 font-mono">{character.称号 || character.出身背景?.名称 || 界面文案.标题.队员未变化}</div>
                         </div>
@@ -267,9 +261,9 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 <div className="text-sm font-bold tracking-widest text-wuxia-gold/80">{界面文案.标题.武器装备}</div>
                             </div>
                             <div className="px-1">
-                                <EquipItem label="主手兵刃" value={(character as any).装备?.武器 || (character as any).装备?.主武器} />
-                                <EquipItem label="防护衣甲" value={(character as any).装备?.防具 || (character as any).装备?.服装} />
-                                <EquipItem label="随身配饰" value={(character as any).装备?.饰品} />
+                                <EquipItem label="主手兵刃" value={(character as any).装备?.武器 || (character as any).装备?.主武器} items={(character as any).物品列表} />
+                                <EquipItem label="防护衣甲" value={(character as any).装备?.防具 || (character as any).装备?.服装 || (character as any).装备?.胸部} items={(character as any).物品列表} />
+                                <EquipItem label="随身配饰" value={(character as any).装备?.饰品} items={(character as any).物品列表} />
                             </div>
                         </div>
                         <div className="rounded-2xl border border-wuxia-gold/10 bg-black/40 p-5">
@@ -418,9 +412,9 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                 <div className="text-sm text-wuxia-gold/80 font-serif tracking-widest font-bold">{界面文案.标题.武器装备}</div>
                             </div>
                             <div className="px-1 relative z-10">
-                                <EquipItem label="主手兵刃" value={npc.当前装备?.主武器} />
-                                <EquipItem label="副手持物" value={npc.当前装备?.副武器} />
-                                <EquipItem label="随身配饰" value={npc.当前装备?.饰品} />
+                                <EquipItem label="主手兵刃" value={npc.当前装备?.主武器} items={npc.背包} />
+                                <EquipItem label="副手持物" value={npc.当前装备?.副武器} items={npc.背包} />
+                                <EquipItem label="随身配饰" value={npc.当前装备?.饰品} items={npc.背包} />
                             </div>
                         </div>
 
@@ -431,11 +425,11 @@ const TeamModal: React.FC<Props> = ({ character, teammates, openingConfig, onClo
                                     <div className="text-sm text-pink-400/90 font-serif tracking-widest font-bold">{界面文案.标题.服饰装备}</div>
                                 </div>
                                 <div className="px-1 relative z-10">
-                                    <EquipItem label="外装罗裙" value={npc.当前装备?.服装} highlight />
-                                    <EquipItem label="贴身亵衣" value={npc.当前装备?.内衣} highlight />
-                                    <EquipItem label="贴身亵裤" value={npc.当前装备?.内裤} highlight />
-                                    <EquipItem label="足下罗袜" value={npc.当前装备?.袜饰} highlight />
-                                    <EquipItem label="足下绣鞋" value={npc.当前装备?.鞋履} highlight />
+                                    <EquipItem label="外装罗裙" value={npc.当前装备?.服装} items={npc.背包} highlight />
+                                    <EquipItem label="贴身亵衣" value={npc.当前装备?.内衣} items={npc.背包} highlight />
+                                    <EquipItem label="贴身亵裤" value={npc.当前装备?.内裤} items={npc.背包} highlight />
+                                    <EquipItem label="足下罗袜" value={npc.当前装备?.袜饰} items={npc.背包} highlight />
+                                    <EquipItem label="足下绣鞋" value={npc.当前装备?.鞋履} items={npc.背包} highlight />
                                 </div>
                             </div>
                         )}

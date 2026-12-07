@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { safeLocalStorageSetItem } from '../../../utils/safeStorage';
 import { useGitHubOAuth } from '../../../hooks/useGitHubOAuth';
 import { WebDAVSyncPanel } from './WebDAVSyncPanel';
 import { ObjectStorageSyncPanel } from './ObjectStorageSyncPanel';
@@ -113,7 +114,7 @@ export const GitHubSyncButton: React.FC<GitHubSyncButtonProps> = ({ floating = t
 
         setIsLoadingMeta(true);
         try {
-            localStorage.setItem(GITHUB_REPO_KEY, repoToUse);
+            safeLocalStorageSetItem(GITHUB_REPO_KEY, repoToUse);
             const [data, settingsData] = await Promise.all([
                 fetchSyncMetaData(token),
                 fetchSettingsSyncMetaData(token)
@@ -172,7 +173,7 @@ export const GitHubSyncButton: React.FC<GitHubSyncButtonProps> = ({ floating = t
             alert('请先输入 GitHub 私有仓库名，只填仓库名，不要带用户名。');
             return false;
         }
-        localStorage.setItem(GITHUB_REPO_KEY, normalizedRepoInput);
+        safeLocalStorageSetItem(GITHUB_REPO_KEY, normalizedRepoInput);
         setRepoName(getBoundRepoConfig());
         await refreshSyncMeta(normalizedRepoInput);
         return true;

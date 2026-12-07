@@ -428,7 +428,11 @@ export const 读取本地创意工坊模块 = (): 创意工坊模块条目[] => 
 
 export const 保存本地创意工坊模块 = (modules: 创意工坊模块条目[]): void => {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(本地创意工坊模块存储键, JSON.stringify(modules));
+    try {
+        localStorage.setItem(本地创意工坊模块存储键, JSON.stringify(modules));
+    } catch {
+        // 存储配额不足时忽略，避免阻塞工坊流程
+    }
 };
 
 const 读取云端创意工坊模块缓存 = (): 创意工坊模块条目[] => {

@@ -1,7 +1,7 @@
 import { isMultilingualNpcName, hasNpcNamePollution } from './npcName';
 import type { GameLog } from '../types';
 
-import { 是否可信角色发送者, 是否含姓名叙事污染, 规范化正文发送者名, 是否临场身份称呼, 是否可推断人物主语 } from './dialogueSpeakerGuard';
+import { 是否可信角色发送者, 是否含姓名叙事污染, 规范化正文发送者名, 是否临场身份称呼, 是否可推断无标签身份称谓, 是否可推断人物主语 } from './dialogueSpeakerGuard';
 import { 提取并清理Judge区块 } from './judgeBlockExtractor';
 import { 拆分正文内嵌入判定日志, 是否判定日志文本 } from './judgmentFormat';
 import { 识别旁白引号归属 } from './narratedDialogue';
@@ -18,7 +18,7 @@ const 结尾引号正则 = /[”"」』]$/;
 const 说话尾迹正则 = /(?:说|说道|道|问|问道|喊|喊道|喝|喝道|答|答道|回|回道|唤|唤道|骂|骂道|笑|笑道|叹|叹道|吩咐|提醒|解释|应|应道|接|接道|开口|继续|补充|又道)\s*[：:]?\s*$/;
 const 语气修饰尾迹正则 = /(?:轻声|低声|沉声|冷声|温声|柔声|厉声|朗声|小声|淡淡|缓缓|忽然|忽地|笑着|苦笑着|皱眉|抬眼|侧首|回头|点头|摇头|叹息|压低声音)\s*$/;
 const 动作修饰尾迹正则 = /(?:点点头|摇摇头|点点|摇摇|皱了皱眉|皱了皱|皱眉|抬头|低头|回头|转头|转身|侧首|抬眼|垂眼|看着|望着|盯着|瞥向|注视|沉默片刻|轻咳一声|冷笑一声|苦笑一声|笑了笑|叹了口气|压低声音|放低声音)\s*$/;
-const 泛称说话人正则 = /^(?:他|她|它|你|我|这人|那人|有人|众人|众弟子|众门人|众侍从|众士卒|众人齐声|众弟子齐声|众门人齐声|众侍从齐声|众士卒齐声|对方|男子|女子|少年|少女|老人|老者|汉子|侍女|侍从|弟子|门人|店小二|台词|旁白|独白|内心|心理|画外音|旁白音)$/;
+const 泛称说话人正则 = /^(?:他|她|它|这人|那人|有人|无人|众人|众弟子|众门人|众侍从|众士卒|众人齐声|众弟子齐声|众门人齐声|众侍从齐声|众士卒齐声|对方|旁人|来人|某人|台词|旁白|独白|内心|心理|画外音|旁白音)$/;
 const 非单一说话人正则 = /^(?:旁白|判定|NSFW判定|系统|众人|众弟子|众门人|众侍从|众士卒|众人齐声|众弟子齐声|众门人齐声|众侍从齐声|众士卒齐声|所有人|全场|人群|群声|齐声|同门|弟子们|门人们)$/;
 const 语气词说话人正则 = /^(?:轻声|低声|沉声|冷声|温声|柔声|厉声|朗声|小声|淡淡|缓缓|忽然|忽地|笑着|苦笑着)$/;
 const 非人名短语说话人正则 = /^(?:随着|伴随|当他|当她|当你|当我|如果|若是|只是|这是|那是|这个|那个|这种|那种|此时|这时|随后|然后|接着|同时|终于|突然|忽然|仍然|已经|开始|继续|所有|全场|一切|空气|雨声|风声|灯光|夜色|晨光|脚步|声音)/;
@@ -62,10 +62,12 @@ const 清理说话人 = (value: string, confirmedSpeakers?: Set<string>, speechB
     if (是身份称呼对白标签(text, speechBody || '')) return special;
     if (是否含姓名叙事污染(text)) return '';
 
-    // [修复] 如果原始 sender 已在确认名单中，直接通过，避免二次验证误杀
+    // [修复] 如果原始 sender 已在确认名单中，直接通过，避免引号剥离后二次验证误杀
     const normalizedOriginal = 规范化正文发送者名(text);
-    if (!hasNpcNamePollution(value) && confirmedSpeakers?.has(normalizedOriginal)
-        && 是否可信角色发送者(normalizedOriginal, { declaredNames: confirmedSpeakers })) return normalizedOriginal;
+    if (!hasNpcNamePollution(value)
+        && !非单一说话人正则.test(normalizedOriginal)
+        && confirmedSpeakers?.has(normalizedOriginal)
+        && 是否可信角色发送者(normalizedOriginal, { declaredNames: confirmedSpeakers, allowRoleTitle: true })) return normalizedOriginal;
     if (isMultilingualNpcName(text)) return 是否可信角色发送者(text) ? text : '';
 
     text = text.split(/[，,、；;。！？!?\s]/).filter(Boolean).pop() || text;
@@ -147,8 +149,8 @@ export const 剥离外层引号 = (text: string): string => {
     return source.slice(1, -1).trim();
 };
 
-const 是否无效角色对白 = (sender: string, text: string): boolean => {
-    const normalizedSender = 清理说话人(sender, undefined, text);
+const 是否无效角色对白 = (sender: string, text: string, confirmedSpeakers?: Set<string>): boolean => {
+    const normalizedSender = 清理说话人(sender, confirmedSpeakers, text);
     if (!normalizedSender || 非单一说话人正则.test(normalizedSender)) return true;
     const speech = 剥离外层引号(text);
     if (!speech || (拟声词正则.test(speech) && !角色发声拟声词正则.test(speech))) return true;
@@ -510,7 +512,7 @@ const 拆分旁白夹杂无标签对白 = (log: GameLog): GameLog[] => {
             const speech = 剥离外层引号(rawSpeech);
             if (
                 speech
-                && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 4)
+                && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 8)
                 && (hasQuotedSpeech || !可疑方括号无引号旁白标签正则.test(bracketSpeakerName))
                 && !非单一说话人正则.test(bracketSpeakerName)
                 && (!泛称说话人正则.test(bracketSpeakerName) || (hasQuotedSpeech && 是否临场身份称呼(bracketSpeakerName)))
@@ -527,7 +529,7 @@ const 拆分旁白夹杂无标签对白 = (log: GameLog): GameLog[] => {
     return result.length > 1 ? 合并相邻同发送者(result) : [log];
 };
 
-const 裸名引号对白行正则 = /^([\u4e00-\u9fff·]{2,4})\s*([""「『].{1,800}[」』""])$/;
+const 裸名引号对白行正则 = /^([\u4e00-\u9fff·]{2,8})\s*([""「『].{1,800}[」』""])$/;
 
 const 拆分旁白中的裸名引号对白 = (log: GameLog): GameLog[] => {
     const source = typeof log?.text === 'string' ? log.text.replace(/\r\n/g, '\n') : '';
@@ -548,7 +550,7 @@ const 拆分旁白中的裸名引号对白 = (log: GameLog): GameLog[] => {
             const speech = 剥离外层引号(rawSpeech);
             if (
                 speech
-                && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 4)
+                && bracketSpeakerName.length <= (hasQuotedSpeech ? 12 : 8)
                 && (hasQuotedSpeech || !可疑方括号无引号旁白标签正则.test(bracketSpeakerName))
                 && !非单一说话人正则.test(bracketSpeakerName)
                 && (!泛称说话人正则.test(bracketSpeakerName) || (hasQuotedSpeech && 是否临场身份称呼(bracketSpeakerName)))
@@ -642,7 +644,7 @@ export const 是否引文来源引导句 = (line: string): boolean => 引文来�
 const 是可署名说话人 = (name: string, confirmed: Set<string>): boolean => (
     /^[\u4e00-\u9fa5]{2,6}$/u.test(name)
     && !名字禁用字符正则.test(name)
-    && (confirmed.has(name) || 是否可推断人物主语(name, confirmed) || 是否临场身份称呼(name))
+    && (confirmed.has(name) || 是否可推断人物主语(name, confirmed) || 是否可推断无标签身份称谓(name))
 );
 
 // 从 start 起取名字，要求它后面（同一分句内、最多隔 14 个字）紧跟嗓音或言说线索。
@@ -815,7 +817,7 @@ export const 规范化可渲染对白日志 = (logs: GameLog[] | undefined): Gam
             return [附加原始片段({ sender, text }, rawSource)];
         }
         return 拆分角色行(附加原始片段({ sender, text }, rawSource)).map(part =>
-            part.sender !== '旁白' && 是否无效角色对白(sender, part.text)
+            part.sender !== '旁白' && 是否无效角色对白(sender, part.text, confirmedSpeakers)
                 ? { ...part, sender: '旁白' }
                 : part
         );

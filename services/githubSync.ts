@@ -4,6 +4,7 @@ import * as dbService from './dbService';
 import { 构建同步API地址, 是否原生Capacitor环境 } from '../utils/nativeRuntime';
 import { 设置键 } from '../utils/settingsSchema';
 import { 解析图片资源引用ID } from '../utils/imageAssets';
+import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
 
 export const GITHUB_TOKEN_KEY = 'github_sync_token';
 export const GITHUB_REPO_KEY = 'github_sync_repo';
@@ -519,12 +520,12 @@ const 获取当前用户 = async (token: string): Promise<GitHubUser> => {
     return { login };
 };
 
-const 读取仓库名缓存 = (): string => 读取文本(localStorage.getItem(GITHUB_REPO_KEY));
+const 读取仓库名缓存 = (): string => 读取文本(safeLocalStorageGetItem(GITHUB_REPO_KEY));
 
 const 保存仓库名缓存 = (repo: string): void => {
     const normalized = 规范化仓库名(repo);
     if (!normalized) return;
-    localStorage.setItem(GITHUB_REPO_KEY, normalized);
+    safeLocalStorageSetItem(GITHUB_REPO_KEY, normalized);
 };
 
 const 获取或询问仓库名 = (): string => {

@@ -2152,6 +2152,7 @@ export const 执行主剧情发送工作流 = async (
                     worldName: currentState.开局配置?.modeRuntimeProfile?.identity?.displayName || currentState.开局配置?.题材模式 || '墨色江湖 2.0'
                 },
                 promptPool: currentState.prompts,
+                builtinPromptEntries: currentState.内置提示词列表,
                 worldbooks: currentState.世界书列表
             };
             let latestRawDraftForV2Timeout = '';
