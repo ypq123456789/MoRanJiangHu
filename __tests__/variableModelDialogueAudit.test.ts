@@ -181,4 +181,62 @@ describe('variable model dialogue NPC audit', () => {
         expect(prompt).toContain('李四：已匹配 `社交[0]`');
         expect(prompt).not.toContain('严禁把发送者的姓名、性别、身份、外貌');
     });
+
+    it('prompts push 社交 instead of 社交[0] when heroine bio mentions an outside speaker title', () => {
+        const prompt = 构建正文对白人物审计提示({
+            logs: [
+                { sender: '旁白', text: '驿站外风雪骤紧。' },
+                { sender: '杨家前哨管事', text: '把路引拿出来检查。' }
+            ]
+        } as any, {
+            角色: { 姓名: '乔斯' },
+            环境: {},
+            世界: {},
+            社交: [
+                {
+                    姓名: '云凛',
+                    性别: '女',
+                    身份: '寒照玄府少主',
+                    简介: '与主角同行，方才刚摆脱杨家前哨管事的盘查。',
+                    是否主要角色: true
+                }
+            ],
+            战斗: {},
+            玩家门派: {},
+            任务列表: [],
+            约定列表: []
+        });
+
+        expect(prompt).toContain('杨家前哨管事：本回合有独立对白框');
+        expect(prompt).toContain('push 社交');
+        expect(prompt).not.toContain('杨家前哨管事：已匹配 `社交[0]`');
+    });
+
+    it('guards major role title fallback without demanding field fills onto the wrong slot', () => {
+        const prompt = 构建正文对白人物审计提示({
+            logs: [
+                { sender: '圣女', text: '退下吧。' }
+            ]
+        } as any, {
+            角色: { 姓名: '沈墨' },
+            环境: {},
+            世界: {},
+            社交: [
+                {
+                    姓名: '苏婉儿',
+                    性别: '女',
+                    身份: '明月圣女',
+                    是否主要角色: true
+                }
+            ],
+            战斗: {},
+            玩家门派: {},
+            任务列表: [],
+            约定列表: []
+        });
+
+        expect(prompt).toContain('只有确系本人时才更新 `社交[0]`');
+        expect(prompt).toContain('push 社交 = {...}');
+        expect(prompt).not.toContain('本回合必须用 `set 社交[0].字段 = ...`');
+    });
 });

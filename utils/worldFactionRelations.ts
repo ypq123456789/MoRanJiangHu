@@ -7,6 +7,7 @@ export type 势力关系边 = {
     targetId: string;
     targetName: string;
     relation: string;
+    directed?: boolean;
 };
 
 export type 势力关系色调 = 'good' | 'neutral' | 'bad';
@@ -97,6 +98,154 @@ const 规范关系 = (value: unknown): string => {
     return '未知';
 };
 
+const 是否主从关系文本 = (relation: string): boolean => (
+    /^(?:附属|宗主|从属|附庸|傀儡|下属)$/i.test(取文本(relation))
+    || /从属|附庸|附属|宗主|傀儡|vassal|suzerain/i.test(取文本(relation))
+);
+
+const 读取关系强度 = (relation: string): number => {
+    const tone = 归类势力关系色调(relation);
+    if (tone === 'bad') return 3;
+    if (tone === 'good') return 2;
+    return 1;
+};
+
+/**
+ * 统一仲裁两个势力之间的方向性关系（特别是 `附属` ↔ `宗主` 与历史遗留的双向 `从属`）。
+ * 返回 `vassalSide` 表示哪一方处于附属地位，指向另一方（宗主）。
+ */
+export const 仲裁双向势力关系 = (params: {
+    idA: string;
+    idB: string;
+    powerA?: number;
+    powerB?: number;
+    relAToB?: string;
+    relBToA?: string;
+}): {
+    relAToB: string;
+    relBToA: string;
+    directed: boolean;
+    vassalSide?: 'A' | 'B';
+    edgeRelation: string;
+} => {
+    const { idA, idB, powerA = 5, powerB = 5 } = params;
+    const rawA = 取文本(params.relAToB) || '中立';
+    const rawB = 取文本(params.relBToA) || '中立';
+    const sA = 读取关系强度(rawA);
+    const sB = 读取关系强度(rawB);
+    const winning = sB > sA ? rawB : rawA;
+
+    if (!是否主从关系文本(winning) && !(是否主从关系文本(rawA) && sA >= sB) && !(是否主从关系文本(rawB) && sB >= sA)) {
+        const symmetric = winning || '中立';
+        return { relAToB: symmetric, relBToA: symmetric, directed: false, edgeRelation: symmetric };
+    }
+
+    // 主从关系只在一方宣称敌对时才让位于敌对，否则均归并为「附属 ↔ 宗主」
+    if (sA === 3 || sB === 3) {
+        const badRel = sA === 3 ? rawA : rawB;
+        return { relAToB: badRel, relBToA: badRel, directed: false, edgeRelation: badRel };
+    }
+
+    const aClaimsBIsSuzerain = /^(?:宗主)$/i.test(rawA);
+    const aClaimsBIsVassal = /^(?:附属)$/i.test(rawA);
+    const bClaimsAIsSuzerain = /^(?:宗主)$/i.test(rawB);
+    const bClaimsAIsVassal = /^(?:附属)$/i.test(rawB);
+
+    let vassalSide: 'A' | 'B';
+    if ((aClaimsBIsSuzerain || bClaimsAIsVassal) && !aClaimsBIsVassal && !bClaimsAIsSuzerain) {
+        vassalSide = 'A';
+    } else if ((aClaimsBIsVassal || bClaimsAIsSuzerain) && !aClaimsBIsSuzerain && !bClaimsAIsVassal) {
+        vassalSide = 'B';
+    } else if (powerA !== powerB) {
+        vassalSide = powerA < powerB ? 'A' : 'B';
+    } else {
+        const aIsLegacySub = 是否主从关系文本(rawA) && !是否主从关系文本(rawB);
+        const bIsLegacySub = 是否主从关系文本(rawB) && !是否主从关系文本(rawA);
+        if (aIsLegacySub) vassalSide = 'A';
+        else if (bIsLegacySub) vassalSide = 'B';
+        else vassalSide = idA <= idB ? 'A' : 'B';
+    }
+
+    if (vassalSide === 'A') {
+        return { relAToB: '宗主', relBToA: '附属', directed: true, vassalSide: 'A', edgeRelation: '附属' };
+    }
+    return { relAToB: '附属', relBToA: '宗主', directed: true, vassalSide: 'B', edgeRelation: '附属' };
+};
+
+/**
+ * 规范化全量势力关系网：
+ * 1. 把旧版双向/单向 `从属` 自动拆成相对关系（弱方看强方为 `宗主`，强方看弱方为 `附属`）；
+ * 2. 对 `敌对` / `友好` / `联盟` 做对称化与冲突仲裁；
+ * 3. 可选按所有节点补全缺失的 `中立` 边。
+ */
+export const 规范化势力列表关系网 = <T extends Record<string, any>>(
+    factions: T[],
+    options?: { fillMissingNeutral?: boolean }
+): T[] => {
+    const list = Array.isArray(factions) ? factions : [];
+    if (list.length <= 1) return list;
+    const fillMissingNeutral = options?.fillMissingNeutral ?? false;
+    const nameIndex = 构建势力名称索引(list);
+    const idByKey = new Map<string, string>();
+    const metaById = new Map<string, { id: string; power: number; rawNet: Map<string, string> }>();
+    const orderedIds: string[] = [];
+
+    list.forEach((faction, index) => {
+        const id = 取文本(faction?.ID || faction?.id) || `faction-${index + 1}`;
+        const name = 取势力显示名(faction, `势力 ${index + 1}`);
+        idByKey.set(id, id);
+        if (name && !idByKey.has(name)) idByKey.set(name, id);
+        orderedIds.push(id);
+        metaById.set(id, {
+            id,
+            power: Number(faction?.实力等级) || 5,
+            rawNet: new Map<string, string>()
+        });
+    });
+
+    list.forEach((faction, index) => {
+        const id = orderedIds[index];
+        const meta = metaById.get(id);
+        if (!meta) return;
+        解析势力关系条目(faction?.关系网, nameIndex).forEach((entry) => {
+            const targetId = idByKey.get(entry.targetId) || idByKey.get(entry.targetName);
+            if (!targetId || targetId === id) return;
+            meta.rawNet.set(targetId, entry.relation);
+        });
+    });
+
+    const resolvedNets = new Map<string, Record<string, string>>();
+    orderedIds.forEach((id) => resolvedNets.set(id, {}));
+
+    for (let i = 0; i < orderedIds.length; i += 1) {
+        for (let j = i + 1; j < orderedIds.length; j += 1) {
+            const idA = orderedIds[i];
+            const idB = orderedIds[j];
+            const metaA = metaById.get(idA)!;
+            const metaB = metaById.get(idB)!;
+            const rawA = metaA.rawNet.get(idB);
+            const rawB = metaB.rawNet.get(idA);
+            if (!rawA && !rawB && !fillMissingNeutral) continue;
+
+            const resolved = 仲裁双向势力关系({
+                idA,
+                idB,
+                powerA: metaA.power,
+                powerB: metaB.power,
+                relAToB: rawA,
+                relBToA: rawB
+            });
+            resolvedNets.get(idA)![idB] = resolved.relAToB;
+            resolvedNets.get(idB)![idA] = resolved.relBToA;
+        }
+    }
+
+    return list.map((faction, index) => ({
+        ...faction,
+        关系网: resolvedNets.get(orderedIds[index]) || {}
+    }));
+};
+
 export const 构建势力名称索引 = (factions: unknown): Map<string, string> => {
     const index = new Map<string, string>();
     (Array.isArray(factions) ? factions : []).forEach((item, arrayIndex) => {
@@ -149,12 +298,6 @@ export const 解析势力关系条目 = (
     return relations;
 };
 
-const 归并冲突关系强度 = (tone: 势力关系色调): number => {
-    if (tone === 'bad') return 3;
-    if (tone === 'good') return 2;
-    return 1;
-};
-
 /**
  * 保证无向势力图任意两方之间至多一条、且绝不同时出现「友好+敌对」矛盾边，
  * 并基于全部有效势力节点按 C(N, 2) 补齐缺失的中立关系线。
@@ -181,14 +324,14 @@ export const 构建势力关系边列表 = (
 ): 势力关系边[] => {
     const list = Array.isArray(factions) ? factions : [];
     const nameIndex = 构建势力名称索引(list);
-    const orderedNodes: Array<{ id: string; name: string }> = [];
+    const orderedNodes: Array<{ id: string; name: string; power: number }> = [];
     const seenNodeIds = new Set<string>();
-    const canonicalByKey = new Map<string, { id: string; name: string }>();
+    const canonicalByKey = new Map<string, { id: string; name: string; power: number }>();
 
-    const registerNode = (id: string, name: string) => {
+    const registerNode = (id: string, name: string, power = 5) => {
         if (!id || seenNodeIds.has(id)) return;
         seenNodeIds.add(id);
-        const node = { id, name };
+        const node = { id, name, power };
         orderedNodes.push(node);
         canonicalByKey.set(id, node);
         if (name && !canonicalByKey.has(name)) {
@@ -201,34 +344,17 @@ export const 构建势力关系边列表 = (
         const record = item as Record<string, unknown>;
         const id = 取文本(record.ID) || `faction-${arrayIndex + 1}`;
         const name = 取势力显示名(record, nameIndex.get(id) || `势力 ${arrayIndex + 1}`);
-        registerNode(id, name);
+        const power = Number(record.实力等级) || 5;
+        registerNode(id, name, power);
     });
     (extraNodes || []).forEach((node) => registerNode(node.id, node.name));
 
-    const pairBest = new Map<string, 势力关系边>();
-    const 提交无向边 = (source: { id: string; name: string }, target: { id: string; name: string }, relation: string) => {
-        if (source.id === target.id) return;
-        const [first, second] = source.id <= target.id ? [source, target] : [target, source];
-        const pairKey = `${first.id}||${second.id}`;
-        const candidate: 势力关系边 = {
-            sourceId: first.id,
-            sourceName: first.name,
-            targetId: second.id,
-            targetName: second.name,
-            relation
-        };
-        const existing = pairBest.get(pairKey);
-        if (!existing) {
-            pairBest.set(pairKey, candidate);
-            return;
-        }
-        const nextTone = 归类势力关系色调(candidate.relation);
-        const prevTone = 归类势力关系色调(existing.relation);
-        // 冲突仲裁：同一对势力不得同时既友好又敌对，高优先冲突（敌对 > 友好 > 中立）覆盖低优先
-        if (归并冲突关系强度(nextTone) > 归并冲突关系强度(prevTone)) {
-            pairBest.set(pairKey, candidate);
-        }
-    };
+    const directedClaims = new Map<string, {
+        first: { id: string; name: string; power: number };
+        second: { id: string; name: string; power: number };
+        relFirstToSecond?: string;
+        relSecondToFirst?: string;
+    }>();
 
     list.forEach((item, arrayIndex) => {
         if (!item || typeof item !== 'object' || Array.isArray(item)) return;
@@ -239,7 +365,49 @@ export const 构建势力关系边列表 = (
         解析势力关系条目(record.关系网, nameIndex).forEach((relation) => {
             const targetNode = canonicalByKey.get(relation.targetId) || canonicalByKey.get(relation.targetName);
             if (!targetNode || targetNode.id === sourceNode.id) return;
-            提交无向边(sourceNode, targetNode, relation.relation);
+            const [first, second] = sourceNode.id <= targetNode.id
+                ? [sourceNode, targetNode]
+                : [targetNode, sourceNode];
+            const pairKey = `${first.id}||${second.id}`;
+            const entry = directedClaims.get(pairKey) || { first, second };
+            if (sourceNode.id === first.id) {
+                entry.relFirstToSecond = relation.relation;
+            } else {
+                entry.relSecondToFirst = relation.relation;
+            }
+            directedClaims.set(pairKey, entry);
+        });
+    });
+
+    const pairBest = new Map<string, 势力关系边>();
+    directedClaims.forEach((claim, pairKey) => {
+        const resolved = 仲裁双向势力关系({
+            idA: claim.first.id,
+            idB: claim.second.id,
+            powerA: claim.first.power,
+            powerB: claim.second.power,
+            relAToB: claim.relFirstToSecond,
+            relBToA: claim.relSecondToFirst
+        });
+        if (resolved.directed) {
+            const vassal = resolved.vassalSide === 'A' ? claim.first : claim.second;
+            const suzerain = resolved.vassalSide === 'A' ? claim.second : claim.first;
+            pairBest.set(pairKey, {
+                sourceId: vassal.id,
+                sourceName: vassal.name,
+                targetId: suzerain.id,
+                targetName: suzerain.name,
+                relation: resolved.edgeRelation,
+                directed: true
+            });
+            return;
+        }
+        pairBest.set(pairKey, {
+            sourceId: claim.first.id,
+            sourceName: claim.first.name,
+            targetId: claim.second.id,
+            targetName: claim.second.name,
+            relation: resolved.edgeRelation
         });
     });
 
@@ -266,9 +434,29 @@ export const 构建势力关系边列表 = (
 
 export const 归类势力关系色调 = (relation: string): 势力关系色调 => {
     const text = 取文本(relation);
-    if (/敌|仇|冲突|战争|围剿|敌对| hostile/i.test(text)) return 'bad';
-    if (/友|盟|联盟|同盟|亲善|合作|友好| ally|alliance|friendly/i.test(text)) return 'good';
+    if (/敌|仇|冲突|战争|围剿|敌对|hostile/i.test(text)) return 'bad';
+    if (/友|盟|联盟|同盟|亲善|合作|友好|附属|宗主|从属|附庸|ally|alliance|friendly|vassal|suzerain/i.test(text)) return 'good';
     return 'neutral';
+};
+
+/**
+ * 计算单向有向边（如 `附属` → `宗主`）的视觉箭头位置与像素旋转角，
+ * 让箭头落在连线中段偏宗主侧且不会被节点圆圈遮挡。
+ */
+export const 计算有向边箭头坐标 = (
+    edge: Pick<势力关系图边, 'sourceX' | 'sourceY' | 'targetX' | 'targetY'>,
+    aspectRatio = 16 / 9
+): { x: number; y: number; angleDeg: number } => {
+    const dx = edge.targetX - edge.sourceX;
+    const dy = edge.targetY - edge.sourceY;
+    const dxAspect = dx * aspectRatio;
+    const distAspect = Math.hypot(dxAspect, dy);
+    const t = distAspect > 36 ? 0.62 : 0.5;
+    return {
+        x: edge.sourceX + dx * t,
+        y: edge.sourceY + dy * t,
+        angleDeg: (Math.atan2(dy, dxAspect) * 180) / Math.PI
+    };
 };
 
 export const 构建势力关系图数据 = (factions: unknown, playerFactionId?: string, playerSect?: { ID?: string; 名称?: string }): {

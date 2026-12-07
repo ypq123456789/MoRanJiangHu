@@ -411,4 +411,17 @@ describe('dialogueLogNormalizer story readability cleanup', () => {
         expect(logs[0].sender).toBe('旁白');
         expect(logs[0].text).toContain('柜子后面可能有机关');
     });
+
+    it('strips stray leading digits before dialogue quotes during render normalization without hurting valid numbers', () => {
+        const logs = 规范化可渲染对白日志([
+            { sender: '俞月荷', text: '26“培强哥……慢一点……”' },
+            { sender: '掌柜', text: '“一共26两银子。”' },
+            { sender: '掌柜', text: '26"显示器只要五百' }
+        ] as any);
+
+        expect(logs).toEqual([
+            { sender: '俞月荷', text: '“培强哥……慢一点……”' },
+            { sender: '掌柜', text: '“一共26两银子。”\n26"显示器只要五百' }
+        ]);
+    });
 });

@@ -21,6 +21,7 @@ import { 是否无门派标识, 职位等级排序 } from '../../models/sect';
 import { 生成开局门派名称, 是合法组织专名, 派生合法组织专名 } from '../../utils/openingSectName';
 export { 是否无门派标识 } from '../../models/sect';
 import { 读取主角声望 } from '../../models/world';
+import { 规范化势力列表关系网 } from '../../utils/worldFactionRelations';
 import type { 任务结构, 任务状态 } from '../../models/task';
 import { 归一化六维到境界预算 } from '../../utils/attributeBudget';
 import { 修复开局伙伴社交列表 } from '../../utils/openingCompanion';
@@ -220,13 +221,13 @@ const 规范化世界基底地图层级 = (rawLayers: any[]): any[] => {
 };
 
 const 势力类型集合 = new Set(['门派', '家族', '商会', '镖局', '官府', '帮派', '散修联盟', '其他']);
-const 势力关系集合 = new Set(['友好', '中立', '敌对', '从属', '联盟']);
+const 势力关系集合 = new Set(['友好', '中立', '敌对', '附属', '宗主', '从属', '联盟']);
 
 const 规范化世界基底势力列表 = (rawFactions: any[]): any[] => {
     const source = Array.isArray(rawFactions) ? rawFactions : [];
     const ids = new Set<string>();
     const fallbackId = (index: number) => `FCT-${String(index + 1).padStart(3, '0')}`;
-    return source
+    const mapped = source
         .map((faction, index) => {
             const idRaw = 取文本(faction?.ID || faction?.id) || fallbackId(index);
             let id = idRaw;
@@ -262,6 +263,7 @@ const 规范化世界基底势力列表 = (rawFactions: any[]): any[] => {
             };
         })
         .filter((faction) => faction.名称);
+    return 规范化势力列表关系网(mapped, { fillMissingNeutral: false });
 };
 
 /**
@@ -312,35 +314,8 @@ const 标准化势力列表 = (rawFactions: any[]): any[] => {
         });
     if (normalized.length <= 1) return normalized;
 
-    // 双向对齐与冲突仲裁：确保任意两方 (i < j) 的关系唯一一致且不缺漏（缺失自动补为「中立」）
-    const keyToId = new Map<string, string>();
-    normalized.forEach((f) => {
-        keyToId.set(f.ID, f.ID);
-        if (f.名称 && !keyToId.has(f.名称)) keyToId.set(f.名称, f.ID);
-    });
-    const relStrength = (rel: string) => (/敌|仇|战|冲突/.test(rel) ? 3 : /友|盟/.test(rel) ? 2 : 1);
-    const pairRel = new Map<string, string>();
-    normalized.forEach((f) => {
-        Object.entries(f.关系网 || {}).forEach(([rawTarget, rel]) => {
-            const targetId = keyToId.get(取文本(rawTarget));
-            if (!targetId || targetId === f.ID) return;
-            const relText = 取文本(rel) || '中立';
-            const pairKey = [f.ID, targetId].sort().join('||');
-            const prev = pairRel.get(pairKey);
-            if (!prev || relStrength(relText) > relStrength(prev)) {
-                pairRel.set(pairKey, relText);
-            }
-        });
-    });
-    return normalized.map((f) => {
-        const nextNet: Record<string, string> = {};
-        normalized.forEach((other) => {
-            if (other.ID === f.ID) return;
-            const pairKey = [f.ID, other.ID].sort().join('||');
-            nextNet[other.ID] = pairRel.get(pairKey) || '中立';
-        });
-        return { ...f, 关系网: nextNet };
-    });
+    // 双向对齐与冲突仲裁：确保任意两方关系一致（含附属↔宗主相对方向）且不缺漏（缺失自动补为「中立」）
+    return 规范化势力列表关系网(normalized, { fillMissingNeutral: true });
 };
 
 /**

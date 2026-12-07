@@ -196,7 +196,14 @@ export const validateVariableReviewCommands = async (prepared: Prepared, command
     const acceptedCommands: TavernCommand[] = [];
     const rejectedCommands: VariableReviewRejectedCommand[] = [];
     let moneyCommandAccepted = false;
-    const params = { baseState: prepared.input.currentState, parsedResponse: prepared.response, openingConfig: deps.openingConfig, npcNameContext: nameContext };
+    const params = {
+        baseState: prepared.input.currentState,
+        parsedResponse: prepared.response,
+        openingConfig: deps.openingConfig,
+        npcNameContext: nameContext,
+        beforeSocial: prepared.beforeState?.社交,
+        reviewNotes: prepared.reviewContext.reviewNotes
+    };
     const deathBatchValid = 检测NPC死亡判定风险命令(commands, params.baseState.社交, params.parsedResponse).length === 0;
     for (const command of commands) {
         let issue = variableReviewCommandTouchesExcludedData(command) ? { code: 'safety' as const, reason: '审查不允许修改图片、缓存或UI数据' } : validateVariableCommandBasics(command, prepared.input.currentState, true);
@@ -229,7 +236,7 @@ export const executeVariableReviewCommands = (prepared: Prepared, validation: Aw
         const acceptedCommands: TavernCommand[] = [];
         const previewState = 执行响应命令处理({ ...prepared.response, tavern_commands: commands }, prepared.input.currentState,
             { ...processorDeps, 境界配置: 获取境界配置(deps.openingConfig?.题材模式, deps.openingConfig?.modeRuntimeProfile), 角色规范化选项: { 题材模式: deps.openingConfig?.题材模式 } }, undefined,
-            { executionMode, applyState: false, reviewTimeReference: prepared.beforeState?.环境?.时间, reviewNameContext: validation.nameContext, onCommandDiagnostic: diagnostic => {
+            { executionMode, applyState: false, reviewTimeReference: prepared.beforeState?.环境?.时间, reviewNameContext: validation.nameContext, reviewBeforeSocial: prepared.beforeState?.社交, reviewNotes: prepared.reviewContext.reviewNotes, onCommandDiagnostic: diagnostic => {
                 if (diagnostic.status === 'accepted') acceptedCommands.push(diagnostic.command);
                 else rejectedCommands.push({ command: diagnostic.command, code: diagnostic.code || 'safety', reason: diagnostic.reason || '未通过执行保护' });
             } });

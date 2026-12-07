@@ -15,6 +15,24 @@ export const 无名说话人占位 = '？？？';
 
 const 开头引号正则 = /^[“"「『]/;
 const 结尾引号正则 = /[”"」』]$/;
+const 引号前编号残片正则 = /^\d{1,4}(?:\s|[.、]\s*)?(?=[“「『"])/;
+
+/**
+ * 清理模型在【角色名】与开引号之间偶发吐出的孤立编号或 token 残片（如 `26“哈啊……”`）。
+ * 仅当数字紧接对话引号、且英文直双引号至少存在对应闭合引号时生效，避免误伤 `26岁“……”` 或 `26"显示器`。
+ */
+export const 清理角色对白引号前编号残片 = (text: string): string => (
+    (text || '').replace(/\r\n/g, '\n').split('\n').map((rawLine) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return rawLine;
+        const match = trimmed.match(引号前编号残片正则);
+        if (!match) return rawLine;
+        const quotedRest = trimmed.slice(match[0].length);
+        if (!quotedRest) return rawLine;
+        if (quotedRest[0] === '"' && 查找首段闭合引号位置(quotedRest) <= 1) return rawLine;
+        return quotedRest;
+    }).join('\n')
+);
 const 说话尾迹正则 = /(?:说|说道|道|问|问道|喊|喊道|喝|喝道|答|答道|回|回道|唤|唤道|骂|骂道|笑|笑道|叹|叹道|吩咐|提醒|解释|应|应道|接|接道|开口|继续|补充|又道)\s*[：:]?\s*$/;
 const 语气修饰尾迹正则 = /(?:轻声|低声|沉声|冷声|温声|柔声|厉声|朗声|小声|淡淡|缓缓|忽然|忽地|笑着|苦笑着|皱眉|抬眼|侧首|回头|点头|摇头|叹息|压低声音)\s*$/;
 const 动作修饰尾迹正则 = /(?:点点头|摇摇头|点点|摇摇|皱了皱眉|皱了皱|皱眉|抬头|低头|回头|转头|转身|侧首|抬眼|垂眼|看着|望着|盯着|瞥向|注视|沉默片刻|轻咳一声|冷笑一声|苦笑一声|笑了笑|叹了口气|压低声音|放低声音)\s*$/;
@@ -59,7 +77,8 @@ const 清理说话人 = (value: string, confirmedSpeakers?: Set<string>, speechB
     const special = 规范化正文发送者名(text);
     if (special === '奖励') return special;
     if (special === '你' || special === '我') return special;
-    if (是身份称呼对白标签(text, speechBody || '')) return special;
+    const cleanedSpeechBody = 清理角色对白引号前编号残片(speechBody || '');
+    if (是身份称呼对白标签(text, cleanedSpeechBody)) return special;
     if (是否含姓名叙事污染(text)) return '';
 
     // [修复] 如果原始 sender 已在确认名单中，直接通过，避免引号剥离后二次验证误杀
@@ -229,11 +248,11 @@ const 取首段引号对白与余文 = (text: string): { speech: string; rest: s
 };
 
 const 是否可抽取方括号对白 = (speakerName: string, body: string): { speaker: string; speech: string; rest: string } | null => {
-    const bodyText = (body || '').trim();
+    const bodyText = 清理角色对白引号前编号残片((body || '').trim());
     const speaker = 清理说话人(speakerName)
         || (是身份称呼对白标签(speakerName, bodyText) ? 规范化正文发送者名(speakerName) : '');
     if (!speaker || 非单一说话人正则.test(speaker) || (泛称说话人正则.test(speaker) && !是否临场身份称呼(speaker))) return null;
-    const text = (body || '').trim();
+    const text = bodyText;
     if (!text || 是否Judge残留文本(text)) return null;
 
     const quoted = 取首段引号对白与余文(text);
@@ -797,9 +816,12 @@ export const 规范化可渲染对白日志 = (logs: GameLog[] | undefined): Gam
         .flatMap((item) => {
         const rawSender = (item?.sender || '旁白').trim() || '旁白';
         const sourceText = typeof item?.text === 'string' ? item.text.trim() : String(item?.text ?? '').trim();
-        const rawText = 提取并清理Judge区块(sourceText).cleanText;
+        const rawTextCleaned = 提取并清理Judge区块(sourceText).cleanText;
+        const isMetaOrNarrator = rawSender === '旁白' || rawSender === '奖励' || 是否判定日志文本(rawSender);
+        const rawText = isMetaOrNarrator ? rawTextCleaned : 清理角色对白引号前编号残片(rawTextCleaned);
         const rawSource = 读取日志原始片段(item);
-        const text = 拆分过长旁白段落(rawSender === '旁白' ? '旁白' : 清理说话人(rawSender, confirmedSpeakers, rawText) || '旁白', rawText);
+        const resolvedRenderSender = rawSender === '旁白' ? '旁白' : (清理说话人(rawSender, confirmedSpeakers, rawText) || '旁白');
+        const text = 拆分过长旁白段落(resolvedRenderSender, rawText);
         if (是否Judge残留文本(text)) return [];
         if (是否判定日志文本(rawSender) || 是否判定日志文本(text)) {
             if (是否判定日志文本(rawSender) && !完整判定文本特征正则.test(text)) return [];
@@ -841,10 +863,13 @@ export const 规范化对白日志 = (
         .flatMap((item) => {
             const rawSender = (item?.sender || '旁白').trim() || '旁白';
             const rawSource = 读取日志原始片段(item);
-            const text = 拆分过长旁白段落(rawSender, typeof item?.text === 'string' ? item.text : String(item?.text ?? ''));
+            const rawBodyText = typeof item?.text === 'string' ? item.text : String(item?.text ?? '');
+            const isMetaOrNarrator = rawSender === '旁白' || rawSender === '奖励' || 是否判定日志文本(rawSender);
+            const cleanedRawBodyText = isMetaOrNarrator ? rawBodyText : 清理角色对白引号前编号残片(rawBodyText);
+            const text = 拆分过长旁白段落(rawSender, cleanedRawBodyText);
             if (是否判定日志文本(rawSender) || 是否判定日志文本(text)) return [附加原始片段({ sender: rawSender, text }, rawSource)];
             if (rawSender === '奖励') return [附加原始片段({ sender: rawSender, text }, rawSource)];
-            const sender = rawSender === '旁白' ? '旁白' : (清理说话人(rawSender, confirmedSpeakers, typeof item?.text === 'string' ? item.text : String(item?.text ?? '')) || '旁白');
+            const sender = rawSender === '旁白' ? '旁白' : (清理说话人(rawSender, confirmedSpeakers, cleanedRawBodyText) || '旁白');
             const log = 附加原始片段({ sender, text }, rawSource);
             if (sender !== '旁白') return 拆分角色行(log);
             return 拆分旁白中的显式方括号对白(log)

@@ -73,7 +73,7 @@ export const 读取同门名录 = (sect: 详细门派结构, { socialList, world
     // 旧档有时只保留世界势力投影，按投影器写出的明确名录字段恢复。
     if (!ledgers.length) {
         for (const faction of factions) {
-            const leader = /^领袖[：:]([^；;\n]+)(?:[；;]|$)/u.exec(faction.描述 || '')?.[1];
+            const leader = /^领袖[：:]([^；;\n]+)(?:[；;\n]|$)/u.exec(faction.描述 || '')?.[1];
             if (leader) note(leader, '领袖');
             const core = /^核心成员[：:]([^；;\n]+)$/u.exec(faction.代表性物品风格 || '')?.[1];
             core?.split('、').forEach(name => note(name, '核心成员'));

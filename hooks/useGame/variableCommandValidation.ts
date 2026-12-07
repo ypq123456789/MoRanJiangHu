@@ -6,7 +6,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import { 校验变量命令是否登记 } from '../../utils/variableRegistry';
 import { 提取命中新女性角色姓名黑名单 } from '../../utils/femaleNameSelector';
 import { 提取命中模板姓名黑名单 } from '../../utils/templateNameBlacklist';
-import { 检测NPC姓名改写风险命令, 检测社交删除风险命令 } from '../../utils/npcRetentionGuard';
+import { 检测NPC姓名改写风险命令, 检测NPC档案覆写风险命令, 检测社交删除风险命令 } from '../../utils/npcRetentionGuard';
 import { 检测NPC境界回退风险命令 } from '../../utils/npcRealmRegressionGuard';
 import { 检测NPC死亡判定风险命令 } from '../../utils/npcDeathGuard';
 import { 获取境界配置, type 境界配置 } from '../../utils/realmConfig';
@@ -86,6 +86,8 @@ export const 校验变量命令角色安全 = (commands: TavernCommand[], params
     openingConfig?: OpeningConfig;
     realmConfig?: 境界配置;
     npcNameContext: NpcTemplateNameContext;
+    beforeSocial?: any[];
+    reviewNotes?: string;
 }): void => {
         const blacklistHits = 提取命中新女性角色姓名黑名单({
             ...params.npcNameContext,
@@ -182,6 +184,19 @@ export const 校验变量命令角色安全 = (commands: TavernCommand[], params
         const deathIssues = 检测NPC死亡判定风险命令(commands, params.baseState.社交, params.parsedResponse);
         if (deathIssues.length > 0) {
             const message = `变量生成试图把 NPC 判定为死亡/已故，但证据不足：${deathIssues.join('；')}。死亡判定必须同时写入：当前血量归零、死亡状态、死亡时间、死亡描述；否则只能写重伤、濒死、失踪或状态未知。请重新生成变量命令。`;
+            const error = new Error(message);
+            (error as any).parseDetail = message;
+            throw error;
+        }
+
+        const profileOverwriteIssues = 检测NPC档案覆写风险命令(
+            commands,
+            params.baseState.社交,
+            params.parsedResponse,
+            { beforeSocial: params.beforeSocial, reviewNotes: params.reviewNotes }
+        );
+        if (profileOverwriteIssues.length > 0) {
+            const message = `变量生成试图无依据覆写既有 NPC 核心档案：${profileOverwriteIssues.join('；')}。若本回合发言者或新人物与该 NPC 并非同一人，必须通过 push 社交 = {...} 新建独立档案或更新对应人物原有索引，严禁把他人性别/身份/外貌写入既有角色（尤其是女一/主要角色）。请重新生成变量命令。`;
             const error = new Error(message);
             (error as any).parseDetail = message;
             throw error;

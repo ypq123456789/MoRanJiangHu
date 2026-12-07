@@ -30,7 +30,7 @@ import { sanitizeInventoryCommand } from './inventoryCommandGuard';
 import { isDisposableReviewCleanup } from './variableReviewCleanup';
 import { approvedEquipmentReviewMoves, isApprovedEquipmentReviewCommand } from './variableReviewEquipment';
 import { 姓名含已知中文姓氏 } from '../../utils/chineseName';
-import { 合并保留既有NPC列表, 命令存在社交删除风险, 是否占位名, 查找姓名保护对应NPC, 检测NPC姓名改写风险命令 } from '../../utils/npcRetentionGuard';
+import { 合并保留既有NPC列表, 命令存在社交删除风险, 是否占位名, 查找姓名保护对应NPC, 检测NPC姓名改写风险命令, 提取NPC档案覆写风险命令索引 } from '../../utils/npcRetentionGuard';
 import { 提取NPC境界回退风险命令索引 } from '../../utils/npcRealmRegressionGuard';
 import type { 境界配置 } from '../../utils/realmConfig';
 import { 提取NPC死亡风险命令索引, 状态效果是死亡判定 } from '../../utils/npcDeathGuard';
@@ -1913,6 +1913,8 @@ export const 执行响应命令处理 = (
         executionMode?: 'normal' | 'review-preview' | 'review-apply';
         reviewNameContext?: NpcTemplateNameContext;
         reviewTimeReference?: unknown;
+        reviewBeforeSocial?: any[];
+        reviewNotes?: string;
         onCommandDiagnostic?: (diagnostic: { command: TavernCommand; status: 'accepted' | 'rejected'; code?: VariableCommandRejectionCode; reason?: string }) => void;
         heroinePlanEnabled?: boolean;
     }
@@ -1930,7 +1932,9 @@ export const 执行响应命令处理 = (
             校验变量命令角色安全(response.tavern_commands, {
                 baseState: { ...currentState, ...baseState }, parsedResponse: response,
                 realmConfig: deps.境界配置,
-                npcNameContext: options?.reviewNameContext || { currentSocial: (baseState || currentState).社交 }
+                npcNameContext: options?.reviewNameContext || { currentSocial: (baseState || currentState).社交 },
+                beforeSocial: options?.reviewBeforeSocial,
+                reviewNotes: options?.reviewNotes
             });
         } catch (error: any) {
             response.tavern_commands.forEach(command => options?.onCommandDiagnostic?.({ command, status: 'rejected', code: variableCommandProtectionCode(error.message), reason: error.message }));
@@ -1980,9 +1984,18 @@ export const 执行响应命令处理 = (
             response,
             deps.境界配置
         );
+        const profileOverwriteCommandIndices = 提取NPC档案覆写风险命令索引(
+            response.tavern_commands,
+            socialBuffer,
+            response,
+            { beforeSocial: options?.reviewBeforeSocial, reviewNotes: options?.reviewNotes }
+        );
         response.tavern_commands.forEach((cmd, commandIndex) => {
             if (deathRiskCommandIndices.has(commandIndex) || realmRegressionCommandIndices.has(commandIndex)) {
                 rejectCommand(cmd, '死亡或境界变化证据不足', 'insufficientEvidence'); return;
+            }
+            if (profileOverwriteCommandIndices.has(commandIndex)) {
+                rejectCommand(cmd, '无依据覆写既有 NPC 性别或核心身份体貌档案', 'insufficientEvidence'); return;
             }
             if (reviewPreview) {
                 const issue = validateVariableCommandBasics(cmd, { 角色: charBuffer, 环境: envBuffer, 社交: socialBuffer, 世界: worldBuffer, 战斗: battleBuffer, 玩家门派: sectBuffer, 任务列表: tasksBuffer, 约定列表: agreementsBuffer }, true);
