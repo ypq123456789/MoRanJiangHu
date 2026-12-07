@@ -1,4 +1,5 @@
 import { 去除展示引用括号 } from './utils/displayText';
+import { safeLocalStorageSetItem } from './utils/safeStorage';
 import React from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import TopBar from './components/layout/TopBar';
@@ -1790,8 +1791,7 @@ const App: React.FC = () => {
     }), [appUiStyleVars, desktopRightDetailWidth]);
 
     React.useEffect(() => {
-        if (typeof window === 'undefined') return;
-        window.localStorage.setItem(DESKTOP_DETAIL_WIDTHS_STORAGE_KEY, JSON.stringify(desktopDetailWidths));
+        safeLocalStorageSetItem(DESKTOP_DETAIL_WIDTHS_STORAGE_KEY, JSON.stringify(desktopDetailWidths));
     }, [desktopDetailWidths]);
 
     const resetDesktopDetailWidth = React.useCallback(() => {

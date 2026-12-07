@@ -102,7 +102,7 @@ export const buildWorldContextForDiy = (worldConfig: WorldGenConfig, openingConf
         : usesCustomRuntime
             ? `当前存档使用「${effective.label}」模式包：世界观、组织、经济与能力体系必须贴合该模式包口径，不要套用基底题材的默认门派/境界模板。`
             : topicMode === '仙侠'
-                ? '仙侠题材应优先使用练气、筑基、金丹、元婴、化神、渡劫等修真口径；不得改写成斗气、斗者、斗师、斗王等斗气体系。'
+                ? '仙侠题材应优先使用炼气、筑基、金丹、元婴、化神、渡劫等修真口径；不得改写成斗气、斗者、斗师、斗王等斗气体系。'
                 : '请优先根据玩家填写的作品、题材、世界名称和关键词生成专属世界观，不要套用与当前题材无关的默认境界体系。';
     return [
         `当前题材：${usesCustomRuntime ? effective.label : topicMode}`,
@@ -128,7 +128,7 @@ export const buildRealmExtraPromptForDiy = (worldConfig: WorldGenConfig, opening
         : usesCustomRuntime
             ? `当前存档使用自定义模式包：成长主轴为「${runtimeProfile?.ability?.primaryAxis || '模式包设定'}」${模式包境界名.length > 0 ? `，既有阶段命名为：${模式包境界名.join('、')}` : ''}；境界体系必须承接该口径，不要回退成基底题材的默认境界命名。`
             : topicMode === '仙侠'
-                ? '仙侠题材应优先使用修真境界，如练气、筑基、金丹、元婴、化神、炼虚、合体、渡劫；不得生成斗者、斗师、斗王、斗皇、斗宗、斗尊等斗气体系。'
+                ? '仙侠题材应优先使用修真境界，如炼气、筑基、金丹、元婴、化神、炼虚、合体、渡劫；不得生成斗者、斗师、斗王、斗皇、斗宗、斗尊等斗气体系。'
                 : '请生成符合本作品/题材代入感的境界体系，优先使用玩家提供的题材关键词，不要回退成无关作品模板。';
     return [
         `当前题材：${usesCustomRuntime ? effective.label : topicMode}`,

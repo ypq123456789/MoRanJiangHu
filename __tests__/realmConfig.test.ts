@@ -6,6 +6,7 @@ describe('realmConfig topic realm mapping', () => {
     it('maps xianxia full realm names to exact cumulative levels', () => {
         const cfg = 获取境界配置('仙侠' as any);
 
+        expect(获取境界层级('炼气五层', cfg)).toBe(5);
         expect(获取境界层级('练气五层', cfg)).toBe(5);
         expect(获取境界层级('筑基中期', cfg)).toBe(14);
         expect(获取境界层级('筑基圆满', cfg)).toBe(16);
@@ -23,7 +24,8 @@ describe('realmConfig topic realm mapping', () => {
     it('returns full realm names for callers that need display candidates', () => {
         const cfg = 获取境界配置('仙侠' as any);
 
-        expect(获取境界名称列表(cfg)).toContain('练气五层');
+        expect(获取境界名称列表(cfg)).toContain('炼气五层');
+        expect(获取境界名称列表(cfg)).not.toContain('练气五层');
         expect(获取境界名称列表(cfg)).toContain('筑基圆满');
     });
 });

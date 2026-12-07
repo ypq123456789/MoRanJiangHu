@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { 净化2_0酒馆预设, 过滤非场景世界书, 构建2_0写作规则池 } from '../engine/storyV2/promptFiltering';
-import { 过滤并精简V2行动选项, 渲染主剧情回合V2 } from '../engine/storyV2/storyTurnRenderer';
+import { 过滤并精简V2行动选项, 渲染开局回合V2, 渲染主剧情回合V2 } from '../engine/storyV2/storyTurnRenderer';
 import { 构建本回合导演简报 } from '../engine/storyV2/sceneBriefBuilder';
 import { 从状态构建2_0导演圣经, 提取2_0流式正文预览 } from '../engine/storyV2/legacySaveBridge';
 import { 执行导演后处理V2 } from '../engine/storyV2/directorPostTurn';
@@ -1237,5 +1237,41 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(plan?.女主镜头规划?.[0]?.镜头标题).toBe('檐下初见');
         expect(plan?.阶段推进).toEqual([]);
         expect(plan?.女主互动事件).toEqual([]);
+    });
+
+    it('渲染开局回合V2 在未开酒馆预设时保留《山海提灯》白描文风、开局COT与无名角色说话人约束', async () => {
+        const request = vi.mocked(chatClient.请求模型文本).mockResolvedValueOnce(
+            '<正文>\n【旁白】屋顶瓦缝漏下冷雨。\n【血煞盟帮众】“先搜这间破柴房！”\n</正文>\n<短期记忆>雨夜藏身柴房。</短期记忆>'
+        );
+        const res = await 渲染开局回合V2({
+            turnIndex: 0,
+            gameInitialTime: '3721:08:14:00:00',
+            worldPrompt: '太古界九州江湖。',
+            directorBible: 创建空白导演圣经(),
+            世界: {},
+            剧情: {},
+            社交: [],
+            角色: { 姓名: '杨培强' } as any,
+            环境: { 大地点: '太古界', 中地点: '中州大地', 小地点: '落霞城', 具体地点: '破旧柴房' } as any,
+            记忆系统: { 回忆档案: [], 即时记忆: [], 短期记忆: [], 中期记忆: [], 长期记忆: [] },
+            历史记录: [],
+            任务列表: [],
+            世界大事: []
+        } as any, {
+            gameConfig: { ...默认游戏设置, 启用酒馆预设模式: false, 启用行动选项: false, 启用严格正文对白格式: true },
+            openingConfig: {} as any,
+            worldConfig: { worldName: '墨色江湖 2.0' },
+            apiConfig: { id: 'main', model: 'test' } as any
+        }, { stream: false });
+
+        const sentMessages = request.mock.calls[0][1].map((m) => m.content).join('\n');
+        expect(sentMessages).toContain('山海提灯');
+        expect(sentMessages).toContain('单句一行');
+        expect(sentMessages).toContain('开局COT');
+        expect(sentMessages).toContain('血煞盟帮众');
+        expect(res.response.logs).toEqual([
+            { sender: '旁白', text: '屋顶瓦缝漏下冷雨。' },
+            { sender: '血煞盟帮众', text: '“先搜这间破柴房！”' }
+        ]);
     });
 });

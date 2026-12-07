@@ -1,5 +1,5 @@
 
-import { 去除展示引用括号 } from '../../../utils/displayText';
+import { 去除展示引用括号, 解析装备引用展示名称 } from '../../../utils/displayText';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NPC结构 } from '../../../models/social';
@@ -18,6 +18,7 @@ import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
 import { 识别组织题材风格 } from '../../../utils/sectLibrary';
+import { 规范化修真境界文本 } from '../../../utils/realmDisplay';
 
 interface Props {
     socialList: NPC结构[];
@@ -906,7 +907,7 @@ const SocialModal: React.FC<Props> = ({
                                     <div className="social-roster-card__meta text-[10px] text-gray-500 flex items-center gap-1 mt-0.5 min-w-0 overflow-hidden">
                                         {显示境界 && npc.境界 && (
                                             <>
-                                                <span className="min-w-0 truncate">{npc.境界}</span>
+                                                <span className="min-w-0 truncate">{规范化修真境界文本(npc.境界)}</span>
                                                 <span className="w-1 h-1 rounded-full bg-gray-700 shrink-0"></span>
                                             </>
                                         )}
@@ -1069,7 +1070,7 @@ const SocialModal: React.FC<Props> = ({
 
                                             <div className="flex flex-wrap gap-1.5 mb-3 leading-none">
                                                 {显示境界 && currentNPC.境界 && (
-                                                    <span className="max-w-[14rem] truncate text-[11px] leading-none bg-black/60 border border-wuxia-gold/20 px-2 py-1 rounded text-wuxia-gold/80 shadow-inner">LV.{currentNPC.境界}</span>
+                                                    <span className="max-w-[14rem] truncate text-[11px] leading-none bg-black/60 border border-wuxia-gold/20 px-2 py-1 rounded text-wuxia-gold/80 shadow-inner">LV.{规范化修真境界文本(currentNPC.境界)}</span>
                                                 )}
                                                 <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300">{currentNPC.身份}</span>
                                                 <span className={`text-[11px] leading-none px-2 py-1 flex items-center gap-1 rounded border border-white/10 bg-black/60 ${当前角色已死亡 ? 'text-gray-300' : currentNPC.是否在场 ? 'text-emerald-400' : 'text-gray-500'}`}>
@@ -1294,7 +1295,7 @@ const SocialModal: React.FC<Props> = ({
                                                     <div className="mb-2 text-[10px] tracking-[0.2em] text-wuxia-gold/70">装备</div>
                                                     <div className="space-y-1 text-xs text-gray-300">
                                                         {Object.entries((currentNPC as any).当前装备 || {}).length > 0 ? Object.entries((currentNPC as any).当前装备 || {}).map(([key, value]) => (
-                                                            <div key={key} className="flex justify-between gap-3"><span className="text-gray-500">{key}</span><span>{去除展示引用括号(String(value || '无'))}</span></div>
+                                                            <div key={key} className="flex justify-between gap-3"><span className="text-gray-500">{key}</span><span>{解析装备引用展示名称(value, 读取NPC背包(currentNPC))}</span></div>
                                                         )) : <span className="text-xs text-gray-600">暂无装备</span>}
                                                     </div>
                                                 </div>

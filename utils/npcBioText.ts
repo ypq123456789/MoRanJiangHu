@@ -42,5 +42,5 @@ export const 整理NPC简介文本 = (value: unknown): string => {
         if (保留句子.length > 0) 结果段落.push(保留句子.join(''));
     }
 
-    return 结果段落.join('\n');
+    return 结果段落.join('\n').replace(/练气/g, '炼气');
 };

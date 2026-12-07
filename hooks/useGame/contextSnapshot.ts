@@ -10,6 +10,17 @@ import { 构建COT伪装提示词, 酒馆预设模式可用 } from './promptRunt
 import { countOpenAIChatMessagesTokensWithBreakdown } from '../../utils/tokenEstimate';
 import { 获取激活小说拆分注入文本 } from '../../services/novelDecompositionInjection';
 import { formatHistoryToScript } from './historyUtils';
+import { 省次数模式已启用 } from '../../utils/apiConfig';
+import { 构建同人运行时提示词包 } from '../../prompts/runtime/fandom';
+import { 核心_思维链 } from '../../prompts/core/cot';
+import { 核心_境界体系 } from '../../prompts/core/realm';
+import { 默认提示词 } from '../../prompts/index';
+import { 过滤非场景世界书, 净化2_0酒馆预设 } from '../../engine/storyV2/promptFiltering';
+import { 构建本回合导演简报 } from '../../engine/storyV2/sceneBriefBuilder';
+import { 构建V2演出协议, 构建V2文风与对白兜底提醒, 清洗基线冗余提示词池 } from '../../engine/storyV2/storyTurnRenderer';
+import { 读取伙伴列表 } from '../../utils/openingCompanion';
+import { 环境时间转标准串 } from './timeUtils';
+import type { DirectorWorldBible } from '../../models/directorBible';
 
 export type 运行时提示词状态 = {
     当前启用: boolean;
@@ -56,6 +67,7 @@ type 构建上下文快照参数 = {
     女主剧情规划?: any;
     同人剧情规划?: any;
     同人女主剧情规划?: any;
+    导演圣经?: DirectorWorldBible;
     开局配置?: OpeningConfig;
     规范化环境信息: (envLike?: any) => any;
     规范化剧情状态: (raw?: any) => any;
@@ -89,15 +101,62 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
     const normalizedSnapshotMemoryConfig = 规范化记忆配置(params.memoryConfig);
     const scriptRoundLimit = Math.max(1, Number(normalizedSnapshotMemoryConfig.即时消息上传条数N) || 10);
     const snapshotScriptHistory = params.按回合窗口裁剪历史(params.历史记录, scriptRoundLimit);
+    const baseNormalizedGameConfig = 规范化游戏设置(params.gameConfig);
+    const latestUserInput = [...params.历史记录]
+        .reverse()
+        .find(item => item.role === 'user' && typeof item.content === 'string' && item.content.trim().length > 0)
+        ?.content
+        ?.trim() || '暂无';
+    const isStoryV2Active = Boolean(
+        params.导演圣经
+        && !省次数模式已启用(params.apiConfig)
+        && !构建同人运行时提示词包({ openingConfig: params.开局配置 }).enabled
+        && baseNormalizedGameConfig.启用Agent引擎模式 !== true
+        && baseNormalizedGameConfig.启用2_0剧情引擎 !== false
+    );
+    const effectiveGameConfig = isStoryV2Active ? 净化2_0酒馆预设(baseNormalizedGameConfig) : baseNormalizedGameConfig;
+    const worldPromptContent = (Array.isArray(params.prompts)
+        ? params.prompts.find((p) => p?.id === 'core_world')?.内容
+        : '') || '';
+    const effectivePrompts = isStoryV2Active
+        ? (() => {
+            const cleanMainCot = 默认提示词.find((p) => p.id === 核心_思维链.id)?.内容 || 核心_思维链.内容;
+            const filtered = 清洗基线冗余提示词池(params.prompts, worldPromptContent)
+                .map((p) => (p.id === 'core_cot' ? { ...p, 内容: cleanMainCot } : p));
+            if (effectiveGameConfig.启用修炼体系 !== false && !filtered.some((p) => p.id === 核心_境界体系.id)) {
+                filtered.push({ ...核心_境界体系 });
+            }
+            return filtered;
+        })()
+        : params.prompts;
+    const recentText = snapshotScriptHistory.slice(-2).map((h) => h.content || '').join('\n');
+    const isIntimateScene = /(亲吻|拥抱|脱衣|贴身|情欲|双修|暧昧|调情)/.test(`${latestUserInput}\n${recentText}`);
+    const effectiveWorldbooks = isStoryV2Active
+        ? 过滤非场景世界书(params.世界书列表, isIntimateScene)
+        : params.世界书列表;
+    const normalizedEnv = params.规范化环境信息(params.环境);
+    const v2BriefOutput = isStoryV2Active && params.导演圣经
+        ? 构建本回合导演简报({
+            bible: params.导演圣经,
+            turnIndex: Math.max(1, params.历史记录.filter((h) => h.role === 'user').length + 1),
+            playerName: params.角色?.姓名 || '主角',
+            partnerName: 读取伙伴列表(params.开局配置)[0]?.name,
+            presentNpcNames: (params.社交 || []).filter((n) => n?.是否在场 !== false).map((n) => n?.姓名).filter(Boolean),
+            locationNames: [normalizedEnv?.大地点, normalizedEnv?.中地点, normalizedEnv?.小地点, normalizedEnv?.具体地点]
+                .filter((x): x is string => typeof x === 'string' && x.trim().length > 0),
+            queryText: latestUserInput,
+            gameConfig: effectiveGameConfig
+        })
+        : null;
     const builtContext = await params.构建系统提示词(
-        params.prompts,
+        effectivePrompts,
         normalizedMem,
         params.社交,
         {
             角色: params.角色,
-            环境: params.规范化环境信息(params.环境),
+            环境: normalizedEnv,
             世界: params.世界,
-            战斗: params.战斗,
+            战斗: isStoryV2Active ? undefined : params.战斗,
             玩家门派: params.玩家门派,
             任务列表: params.任务列表,
             约定列表: params.约定列表,
@@ -110,16 +169,21 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
         },
         {
             ...(recallContextMode ? { 禁用中期长期记忆: true, 禁用短期记忆: true } : {}),
-            世界书作用域: 构建主剧情世界书作用域(酒馆预设模式可用(规范化游戏设置(params.gameConfig))),
-            世界书附加文本: [formatHistoryToScript(snapshotScriptHistory)]
+            ...(isStoryV2Active ? { 禁用世界演变分流: true } : {}),
+            世界书作用域: 构建主剧情世界书作用域(酒馆预设模式可用(effectiveGameConfig)),
+            世界书附加文本: v2BriefOutput
+                ? [v2BriefOutput.directorBriefText, v2BriefOutput.knowledgeIsolationText]
+                : [formatHistoryToScript(snapshotScriptHistory)]
         }
     );
-
-    const latestUserInput = [...params.历史记录]
-        .reverse()
-        .find(item => item.role === 'user' && typeof item.content === 'string' && item.content.trim().length > 0)
-        ?.content
-        ?.trim() || '暂无';
+    if (isStoryV2Active && v2BriefOutput) {
+        builtContext.contextPieces.剧情安排 = [
+            builtContext.contextPieces.剧情安排,
+            v2BriefOutput.directorBriefText,
+            v2BriefOutput.knowledgeIsolationText
+        ].filter(Boolean).join('\n\n');
+        builtContext.contextPieces.战斗状态 = '';
+    }
 
     const novelDecompositionPrompt = await 获取激活小说拆分注入文本(
         params.apiConfig,
@@ -130,17 +194,38 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
     );
 
     const { messageEntries } = 构建主剧情请求参数({
-        gameConfig: params.gameConfig,
+        gameConfig: effectiveGameConfig,
         apiConfig: params.apiConfig,
         builtContext,
-        updatedContextHistory: snapshotScriptHistory,
+        updatedContextHistory: isStoryV2Active
+            ? [...snapshotScriptHistory, { role: 'user' as const, content: latestUserInput, gameTime: 环境时间转标准串(normalizedEnv) || '', timestamp: Date.now() }]
+            : snapshotScriptHistory,
         updatedMemSys: normalizedMem,
         sendInput: latestUserInput,
         novelDecompositionPrompt,
         playerRole: params.角色,
         builtinPromptEntries: params.内置提示词列表,
-        worldbooks: params.世界书列表
+        worldbooks: effectiveWorldbooks
     });
+    if (isStoryV2Active && v2BriefOutput) {
+        const requireActionOptions = effectiveGameConfig.启用行动选项 !== false;
+        const v2Contract = 构建V2演出协议(requireActionOptions);
+        const v2StyleReminder = 构建V2文风与对白兜底提醒(effectiveGameConfig, builtContext.contextPieces.文风提示词);
+        messageEntries.push({
+            id: 'v2_director_contract',
+            title: '2.0导演执行与文风指令',
+            category: '用户',
+            role: 'user',
+            content: [
+                '【最高优先级·2.0导演执行与防重复指令】',
+                v2BriefOutput.directorBriefText,
+                v2BriefOutput.knowledgeIsolationText,
+                v2Contract,
+                v2StyleReminder,
+                `目标篇幅：正文严格控制在本轮约 ${effectiveGameConfig.字数要求 || 1600} 字（误差控制在 ±20% 内）。`
+            ].filter(Boolean).join('\n\n')
+        });
+    }
     const mainModel = 获取主剧情接口配置(params.apiConfig)?.model || '';
     const mainBreakdown = countOpenAIChatMessagesTokensWithBreakdown(
         messageEntries.map((entry) => ({ role: entry.role, content: entry.content })),

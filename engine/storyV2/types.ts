@@ -32,6 +32,7 @@ export interface StoryV2Config {
         openingExtraRequirement?: string;
     };
     promptPool?: 提示词结构[];
+    builtinPromptEntries?: import('../../types').内置提示词条目结构[];
     worldbooks?: 世界书结构[];
 }
 

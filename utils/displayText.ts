@@ -14,3 +14,26 @@ export const 去除展示引用括号 = (value: unknown): string => {
     if (typeof value !== 'string' || !value) return typeof value === 'string' ? value : '';
     return value.replace(书名号, '$1').replace(尖括号, '$1');
 };
+
+/**
+ * 将装备槽位中保存的物品 ID（如 Item001、itm_guyucanpei、bg_item_xxx）
+ * 或原始引用字符串解析为面向玩家的干净物品名称。
+ */
+export const 解析装备引用展示名称 = (raw: unknown, items?: any[]): string => {
+    const v = typeof raw === 'string' ? raw.trim() : '';
+    if (!v || v === '无' || v === '暂无') return '无';
+    if (Array.isArray(items)) {
+        const normalizedRef = v.toLowerCase();
+        const found = items.find((it: any) => {
+            if (!it || typeof it !== 'object') return false;
+            const id = String(it.ID ?? it.id ?? '').trim().toLowerCase();
+            const name = String(it.名称 ?? it.name ?? '').trim();
+            return (id && id === normalizedRef) || name === v;
+        });
+        if (found) {
+            const name = String(found.名称 ?? found.name ?? '').trim();
+            if (name) return 去除展示引用括号(name);
+        }
+    }
+    return 去除展示引用括号(v);
+};

@@ -23,6 +23,7 @@ import { 同步跟随主剧情的阶段 } from './workflowModelBinding';
 import { 中转可用, 构建AI中转地址 } from '../services/ai/corsRelay';
 import { 默认ComfyUI工作流JSON, 默认NSFWComfyUI工作流JSON } from '../data/defaultComfyWorkflow';
 import { 默认文章优化提示词, 默认角色对话提示词 } from '../prompts/runtime/defaults';
+import { 计算内容指纹 } from './contentFingerprint';
 import {
     fetchDiscoveredImageBackends,
     isImageBackendRecentlyUnavailable,
@@ -1460,6 +1461,20 @@ const 标准化单配置 = (raw: any, index: number): 单接口配置结构 => {
     };
 };
 
+const 旧版默认文章优化提示词指纹集合 = new Set([
+    '6086:9e0yw3jze9',
+    '6073:24inkifqc0j'
+]);
+
+const 规范化文章优化提示词 = (candidate: string): string => {
+    const trimmed = candidate.trim();
+    if (!trimmed) return 默认文章优化提示词;
+    if (旧版默认文章优化提示词指纹集合.has(计算内容指纹(candidate))) {
+        return 默认文章优化提示词;
+    }
+    return candidate;
+};
+
 const 标准化功能模型占位 = (raw: any): 功能模型占位配置结构 => {
     const polishPromptCandidate = typeof raw?.文章优化提示词 === 'string' ? raw.文章优化提示词 : '';
     const legacyPlanningEnabled = Boolean(raw?.剧情规划独立模型开关) || Boolean(raw?.女主规划独立模型开关);
@@ -1653,7 +1668,7 @@ const 标准化功能模型占位 = (raw: any): 功能模型占位配置结构 =
         文章优化渠道ID: 读取字符串(raw?.文章优化渠道ID),
         文章优化API地址: 读取字符串(raw?.文章优化API地址),
         文章优化API密钥: 读取字符串(raw?.文章优化API密钥),
-        文章优化提示词: polishPromptCandidate.trim().length > 0 ? polishPromptCandidate : 默认文章优化提示词,
+        文章优化提示词: 规范化文章优化提示词(polishPromptCandidate),
         角色对话独立模型开关: Boolean(raw?.角色对话独立模型开关),
         角色对话使用模型: 读取字符串(raw?.角色对话使用模型),
         角色对话渠道ID: 读取字符串(raw?.角色对话渠道ID),
