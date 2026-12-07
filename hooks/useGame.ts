@@ -1125,6 +1125,56 @@ export const useGame = () => {
         }
     };
 
+    // 编辑重跑 / 从历史节点分叉：快照在每次发送前都会推入（上限 20），
+    // 快照.回档前历史.length 就是那回合 user 消息在当前历史里的下标，
+    // 因此可以用 (userIndex, 玩家输入) 精确定位任意最近回合，把比它新的快照连同旧分支一起丢弃后回档重发。
+    const 查找可重跑快照 = (userIndex: number, playerInput: string): 回合快照结构 | null => {
+        const stack = 回合快照栈Ref.current;
+        for (let i = stack.length - 1; i >= 0; i -= 1) {
+            const snapshot = stack[i];
+            const historyLength = Array.isArray(snapshot?.回档前历史) ? snapshot.回档前历史.length : -1;
+            if (historyLength !== userIndex) continue;
+            if ((snapshot.玩家输入 || '').trim() !== (playerInput || '').trim()) continue;
+            return snapshot;
+        }
+        return null;
+    };
+
+    const 可重跑回合索引 = useMemo(() => {
+        const indexes = new Set<number>();
+        const lengthToInput = new Map<number, string>();
+        for (const snapshot of 回合快照栈Ref.current) {
+            const length = Array.isArray(snapshot?.回档前历史) ? snapshot.回档前历史.length : -1;
+            if (length >= 0 && !lengthToInput.has(length)) lengthToInput.set(length, (snapshot.玩家输入 || '').trim());
+        }
+        if (lengthToInput.size === 0) return indexes;
+        (历史记录 || []).forEach((msg, idx) => {
+            if (msg?.role !== 'user') return;
+            const input = String(msg.content || '').trim();
+            if (!input) return;
+            if (lengthToInput.get(idx) === input) indexes.add(idx);
+        });
+        return indexes;
+        // 依赖 可重Roll计数：快照栈是 ref，推入/弹出时同步计数会触发这里重算
+    }, [历史记录, 可重Roll计数]);
+
+    const 准备编辑重跑回合 = (userIndex: number, playerInput: string): { ok: boolean; message?: string; input?: string } => {
+        if (loading) return { ok: false, message: '当前回合仍在处理中，请等待完成后再编辑重跑。' };
+        if (变量生成中) return { ok: false, message: '变量生成进行中，请等待完成后再编辑重跑。' };
+        if (后台队列处理中 || 世界演变更新中) return { ok: false, message: '后台队列仍在执行，请等待完成后再编辑重跑。' };
+        const snapshot = 查找可重跑快照(userIndex, playerInput);
+        if (!snapshot) return { ok: false, message: '该回合缺少可回档快照（仅支持最近回合，或读档后的最新一回合）。' };
+        // 丢弃目标回合及其之后的所有快照：旧分支从活动历史中移除（各回合自动存档仍留在存档谱系树里）
+        const stackIndex = 回合快照栈Ref.current.indexOf(snapshot);
+        if (stackIndex >= 0) 回合快照栈Ref.current = 回合快照栈Ref.current.slice(0, stackIndex);
+        else 回合快照栈Ref.current = [];
+        同步重Roll计数();
+        回档到快照(snapshot);
+        void 清理回合自动存档并重置状态(snapshot);
+        return { ok: true, input: snapshot.玩家输入 || playerInput };
+    };
+
+
     // Frontend联动：当游戏时间命中节日设定时，自动同步“名称/简介/效果”到环境
     useEffect(() => {
         const md = 提取环境月日(环境);
@@ -4802,6 +4852,7 @@ export const useGame = () => {
         meta: {
             canRerollLatest: 可重Roll计数 > 0,
             reRollCount: 可重Roll计数,
+            rerollableUserIndexes: 可重跑回合索引,
             canRetryLatestVariableGeneration: 可重Roll计数 > 0 && 最新AI回合可继续变量生成,
             variableQueueGeneration: 变量队列代次Ref.current,
             canQuickRestart: Boolean(最近开局配置),
@@ -4863,6 +4914,10 @@ export const useGame = () => {
             handleRegenerate: async () => {
                 放弃待继续后续步骤();
                 return handleRegenerate();
+            },
+            handleEditRerollFromTurn: (userIndex: number, playerInput: string) => {
+                放弃待继续后续步骤();
+                return 准备编辑重跑回合(userIndex, playerInput);
             },
             handleRetryLatestVariableGeneration,
             handleRetryLatestStage,
