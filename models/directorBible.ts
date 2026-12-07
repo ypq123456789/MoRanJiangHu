@@ -2,6 +2,8 @@ import type { 女主剧情规划结构 } from './heroinePlan';
 import type { 剧情系统结构 } from './story';
 import type { 剧情规划结构 } from './storyPlan';
 import type { 世界进行中事件结构, 势力关系标签, 势力类型, 势力结构, 地图层级结构 } from './world';
+import { 推导势力公开态势 } from '../utils/worldFactionDisplay';
+import { 规范化势力列表关系网 } from '../utils/worldFactionRelations';
 
 export interface WorldTierStep {
     层级序号: number;
@@ -28,6 +30,7 @@ export interface FactionLedger {
     核心人物: string[];
     内部裂痕: string;
     对外公开立场: string;
+    当前态势?: string;
     真实诉求与暗中图谋: string;
     致命弱点或忌讳: string;
     跨势力账目: FactionCrossLedger[];
@@ -292,6 +295,7 @@ export const 规范化导演圣经 = (raw: unknown): DirectorWorldBible => {
                 核心人物: strArr(x.核心人物),
                 内部裂痕: str(x.内部裂痕),
                 对外公开立场: str(x.对外公开立场),
+                当前态势: str(x.当前态势 || x.当前状态),
                 真实诉求与暗中图谋: str(x.真实诉求与暗中图谋),
                 致命弱点或忌讳: str(x.致命弱点或忌讳),
                 跨势力账目: Array.isArray(x.跨势力账目)
@@ -530,7 +534,10 @@ const 映射势力类型 = (rawType: string): 势力类型 => {
 
 const 映射势力关系标签 = (rawRel: string): 势力关系标签 => {
     if (/联盟|结盟|盟友/.test(rawRel)) return '联盟';
-    if (/从属|附庸|傀儡|下属/.test(rawRel)) return '从属';
+    if (/傀儡控制|掌控|统御|支配/.test(rawRel)) return '附属';
+    if (/宗主/.test(rawRel)) return '宗主';
+    if (/附属/.test(rawRel)) return '附属';
+    if (/从属|附庸|下属/.test(rawRel)) return '从属';
     if (/敌|仇|杀|攻|渗/.test(rawRel)) return '敌对';
     if (/友|善|互惠/.test(rawRel)) return '友好';
     return '中立';
@@ -545,14 +552,17 @@ export const 将势力暗账投影为世界势力 = (
         if (node?.ID && node?.名称) layerNameById.set(node.ID.trim(), node.名称.trim());
     }
     const factionIdByName = new Map<string, string>();
+    const factionNameById = new Map<string, string>();
     for (const ledger of ledgers || []) {
         if (ledger?.名称 && ledger?.id) {
             factionIdByName.set(ledger.名称.trim(), ledger.id);
             factionIdByName.set(ledger.id, ledger.id);
+            factionNameById.set(ledger.id, ledger.名称.trim());
+            factionNameById.set(ledger.名称.trim(), ledger.名称.trim());
         }
     }
 
-    return (ledgers || []).map((ledger) => {
+    const projected = 规范化势力列表关系网((ledgers || []).map((ledger) => {
         const 关系网: Record<string, 势力关系标签> = {};
         for (const rel of ledger.跨势力账目 || []) {
             if (!rel.对方势力) continue;
@@ -571,15 +581,33 @@ export const 将势力暗账投影为世界势力 = (
             地盘归属,
             描述: [
                 ledger.领袖 ? `领袖：${ledger.领袖}` : '',
-                ledger.对外公开立场,
+                ledger.对外公开立场 ? `公开立场：${ledger.对外公开立场}` : '',
                 ledger.内部裂痕 ? `暗藏裂痕：${ledger.内部裂痕}` : ''
-            ].filter(Boolean).join('；'),
+            ].filter(Boolean).join('\n'),
             代表性物品风格: ledger.核心人物?.length
                 ? `核心成员：${ledger.核心人物.join('、')}`
                 : '门庭森严，各有所长',
             关系网,
             库藏物品池: [],
-            当前状态: ledger.内部裂痕 ? '表面平稳，暗流涌动' : '蓄势待发'
+            当前状态: ledger.当前态势 || ''
+        };
+    }), { fillMissingNeutral: false });
+
+    return projected.map((faction, idx) => {
+        const ledger = ledgers[idx];
+        const mappedRelations = Object.entries(faction.关系网 || {}).map(([targetId, relation]) => ({
+            targetName: factionNameById.get(targetId) || targetId,
+            relation: String(relation || '中立')
+        }));
+        return {
+            ...faction,
+            当前状态: 推导势力公开态势({
+                rawStatus: ledger?.当前态势,
+                relations: mappedRelations,
+                territory: faction.地盘归属,
+                leader: ledger?.领袖,
+                powerLevel: faction.实力等级
+            }) || `${faction.名称}驻守${faction.地盘归属}`
         };
     });
 };

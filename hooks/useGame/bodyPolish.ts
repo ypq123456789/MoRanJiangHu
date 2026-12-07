@@ -17,7 +17,7 @@ import { 核心_文章优化思维链 } from '../../prompts/core/cotPolish';
 import { 写作_风格 } from '../../prompts/writing/style';
 import { 环境时间转标准串 } from './timeUtils';
 import { 规范化环境信息, 构建完整地点文本 } from './stateTransforms';
-import { 剥离外层引号, 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
+import { 剥离外层引号, 清理角色对白引号前编号残片, 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
 import { 是否可信正文标签发送者, 是否临场身份称呼, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
 import { 酒馆预设模式可用 } from './promptRuntime';
 import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
@@ -237,7 +237,9 @@ export const 解析正文日志文本 = (bodyText: string, options?: { declaredN
         const match = line.match(/^【\s*([^】]+?)\s*】\s*(.*)$/);
         if (match) {
             const sender = 规范化正文发送者(match[1]);
-            const text = (match[2] || '').trim();
+            const rawBody = (match[2] || '').trim();
+            const isMetaOrNarrator = sender === '旁白' || sender === '奖励' || 是否判定正文发送者(sender);
+            const text = isMetaOrNarrator ? rawBody : 清理角色对白引号前编号残片(rawBody);
             if (!text && current?.sender === '旁白' && /[的之]$/.test(current.text.trim())) {
                 pendingDialogueSender = '';
                 写入旁白行(line);
@@ -255,7 +257,7 @@ export const 解析正文日志文本 = (bodyText: string, options?: { declaredN
             continue;
         }
         if (pendingDialogueSender && current?.sender === pendingDialogueSender && !current.text.trim()) {
-            current.text = line;
+            current.text = 清理角色对白引号前编号残片(line);
             pendingDialogueSender = '';
             continue;
         }

@@ -217,11 +217,10 @@ export const 查找社交NPC索引 = (socialRaw: unknown, sender: string): numbe
             .some(name => normalizeNpcNameKey(name) === key));
     }
     const 取姓名候选 = (npc: any): string[] => [npc?.姓名, ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])].map(标准化人物匹配文本).filter(Boolean);
-    const 取身份候选 = (npc: any): string[] => [npc?.身份, npc?.简介].map(标准化人物匹配文本).filter(Boolean);
-    // 精确姓名/曾用名相等的普通人物必须优先于一切「身份/简介提到发送者」的模糊命中。
-    // 女一等早出场NPC的简介里常提到说话者姓名（如“与李四一同长大”），旧的 findIndex 顺序
-    // 会让这类条目抢走映射，把说话者整回合的变量更新写到别人档案上
-    // （玩家反馈：已建档男NPC每次更新变量都覆盖到女一身上，随后档案被冲掉）。
+    // 禁止用 npc.简介 参与对话说话人匹配：女一等早出场角色简介常提及敌对管事、同行者或其他人物，
+    // 拿简介子串当说话人索引会把全新龙套/配角误绑到社交[0]上导致覆盖档案。
+    const 取身份候选 = (npc: any): string[] => [npc?.身份].map(标准化人物匹配文本).filter(Boolean);
+    // 精确姓名/曾用名相等的普通人物必须优先于一切「身份提到发送者」的模糊命中。
     const exactNonMajor = socialRaw.findIndex((npc: any) => npc && typeof npc === 'object'
         && !是主要角色(npc) && !是否仅闻名NPC(npc) && 取姓名候选(npc).some((item) => item === target));
     if (exactNonMajor >= 0) return exactNonMajor;
@@ -230,17 +229,23 @@ export const 查找社交NPC索引 = (socialRaw: unknown, sender: string): numbe
     const 常规姓名命中 = (candidates: string[]): boolean => candidates.some(item => isMultilingualNpcName(item)
         ? normalizeNpcNameKey(item) === normalizeNpcNameKey(sender)
         : 常规命中([item]));
-    // 主要角色身份/简介匹配：接受"身份包含发送者"（含精确相等，如身份'明月圣女'含'圣女'、或身份恰为'圣女'），
-    // 但严禁"发送者包含身份片段"的反向命中（如发送者'丝绸商号掌柜'含女一简介里的'丝绸商号'），否则会误判成女一。
-    const 主要角色身份命中 = (candidates: string[]): boolean => candidates.some((item) => item.length > 0 && item.includes(target));
+    // 主要角色身份匹配：仅接受简洁身份词的精确相等或末尾头衔后缀命中（如“明月圣女”<-“圣女”），
+    // 严禁任何长句关系描述、简介片段或“发送者包含身份片段”反向命中误判成女一。
+    const 主要角色身份命中 = (candidates: string[]): boolean => candidates.some((item) => {
+        if (!item) return false;
+        if (item === target) return true;
+        if (target.length < 2 || !item.endsWith(target) || Array.from(item).length > 16) return false;
+        const prefix = item.slice(0, item.length - target.length);
+        return !/[，。；：、与和跟同被让给对向为]/.test(prefix);
+    });
     // 仅闻名人物可以按本名或曾用名认出，简介中提到的人不能反向命中这份档案。
     const heardByName = socialRaw.findIndex(npc => 是否仅闻名NPC(npc) && 取姓名候选(npc).includes(target));
     if (heardByName >= 0) return heardByName;
-    // 非主要角色按原名/身份/简介常规双向匹配
+    // 非主要角色按原名或身份常规双向匹配
     const nonMajor = socialRaw.findIndex((npc: any) => npc && typeof npc === 'object' && !是主要角色(npc) && !是否仅闻名NPC(npc)
         && (常规姓名命中(取姓名候选(npc)) || 常规命中(取身份候选(npc))));
     if (nonMajor >= 0) return nonMajor;
-    // 最后按主要角色身份/简介（仅"身份包含发送者"方向，含精确相等）匹配
+    // 最后按主要角色身份（精确相等或简洁结尾头衔）匹配
     return socialRaw.findIndex((npc: any) => npc && typeof npc === 'object' && 是主要角色(npc) && !是否仅闻名NPC(npc) && 主要角色身份命中(取身份候选(npc)));
 };
 
@@ -283,17 +288,21 @@ export const 构建正文对白人物审计提示 = (
             return `- ${sender}：本回合有独立对白框，但当前 \`社交[]\` 未找到对应完整档案；必须通过 \`push 社交 = {...}\` 新建完整 NPC 档案，包含真实姓名（中文通常2-4字；外文保留原语言格式；已有姓名原样保留）、性别、年龄、境界、身份、简介、是否主要角色、是否在场、位置、记忆、天赋列表、出身背景、当前装备、背包、BUFF、DEBUFF、技艺、战斗数值与七部位状态；当前装备未确认的槽位写“无”，背包没有明确随身物就写空数组，禁止只写“剧情对话人物/未知身份/未知境界”。`;
         }
         const npc = Array.isArray(baseState.社交) ? (baseState.社交 as any[])[index] : null;
-        // 姓名对不上的匹配只来自身份/简介线索，必须明确警示：不能把发送者档案写进这条目。
+        // 姓名对不上的匹配只来自身份称谓线索，必须明确警示：不得把另一角色/新角色档案写进本条目。
         const targetKey = 标准化人物匹配文本(sender);
         const nameMatched = Boolean(npc && [npc?.姓名, ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])]
             .map((name: unknown) => 标准化人物匹配文本(name))
             .some((item) => item === targetKey));
-        const 匹配依据警示 = nameMatched ? '' : '（注意：本条目是按身份/简介线索匹配的，姓名与发送者并不一致；若发送者其实是另一位已建档人物，必须改为更新那个人物的原有索引，严禁把发送者的姓名、性别、身份、外貌、身材、衣着或私密档案写进本条目）';
+        const 新人或他角引导 = '若发送者其实是另一位已建档人物或本回合新登场的独立人物，必须改为更新对应人物的原有索引或通过 `push 社交 = {...}` 新建独立档案，严禁把发送者的姓名、性别、身份、外貌、身材、衣着或私密档案写进本条目';
+        if (!nameMatched && npc?.是否主要角色 === true) {
+            return `- ${sender}：与主要角色 \`社交[${index}]\`（${读取文本(npc?.姓名) || `社交[${index}]`}）身份称谓相近（未按姓名精确命中），请先结合正文确认说话者是否就是「${读取文本(npc?.姓名) || `社交[${index}]`}」本人；只有确系本人时才更新 \`社交[${index}]\`，否则一律不得复用该索引（${新人或他角引导}）。`;
+        }
+        const 匹配依据警示 = nameMatched ? '' : `（注意：本条目是按身份线索匹配的，姓名与发送者并不一致；${新人或他角引导}）`;
         const gaps = 对白人物基础缺口(npc, { xianxiaMode: options?.xianxiaMode === true });
-        if (gaps.length <= 0) {
+        if (!nameMatched || gaps.length <= 0) {
             return `- ${sender}：已匹配 \`社交[${index}]\`，仍需复核本回合对白是否带来位置、记忆、关系、指令、伤势、装备或技艺变化。${匹配依据警示}`;
         }
-        return `- ${sender}：已匹配 \`社交[${index}]\`，但档案仍缺 ${gaps.join('、')}；本回合必须用 \`set 社交[${index}].字段 = ...\` 或必要的 \`push 社交[${index}].数组字段 = ...\` 补齐，不能继续保留半残“剧情对话人物”档案。${匹配依据警示}`;
+        return `- ${sender}：已匹配 \`社交[${index}]\`，但档案仍缺 ${gaps.join('、')}；本回合必须用 \`set 社交[${index}].字段 = ...\` 或必要的 \`push 社交[${index}].数组字段 = ...\` 补齐，不能继续保留半残“剧情对话人物”档案。`;
     });
     return [
         '【本回合正文对白人物审计】',

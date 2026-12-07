@@ -1,5 +1,5 @@
 import { GameResponse } from '../../types';
-import { 规范化对白日志, 是否整行引号台词, 是否引文来源引导句 } from '../../utils/dialogueLogNormalizer';
+import { 清理角色对白引号前编号残片, 规范化对白日志, 是否整行引号台词, 是否引文来源引导句 } from '../../utils/dialogueLogNormalizer';
 import { 识别旁白引号归属 } from '../../utils/narratedDialogue';
 import { 是否可推断人物主语, 是否可信正文标签发送者, 规范化正文发送者名, 是否临场身份称呼 } from '../../utils/dialogueSpeakerGuard';
 import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
@@ -1257,7 +1257,9 @@ const 解析正文日志 = (body: string, declaredNames?: Set<string>): Array<{ 
         const match = line.match(/^【\s*([^】]+?)\s*】\s*(.*)$/);
         if (match) {
             const sender = 规范化日志发送者(match[1]);
-            const text = (match[2] || '').trim();
+            const rawBody = (match[2] || '').trim();
+            const isMetaOrNarrator = sender === '旁白' || sender === '奖励' || 是否判定类日志发送者(sender);
+            const text = isMetaOrNarrator ? rawBody : 清理角色对白引号前编号残片(rawBody);
             // 无名角色可以按身份称呼署名（如【店小二】“……”），只在标签后紧跟引号台词时放行。
             const roleTitleSpeech = /^[“"「『]/u.test(text) && 是否临场身份称呼(sender);
             if (!roleTitleSpeech && !是否可信正文标签发送者(sender, { declaredNames })) {
@@ -1415,7 +1417,9 @@ const 检测正文对白格式问题 = (body: string, declaredNames?: Set<string
         const tagMatch = line.match(显式标签行正则);
         if (tagMatch) {
             const sender = 规范化日志发送者(tagMatch[1] || '');
-            const text = (tagMatch[2] || '').trim();
+            const rawBody = (tagMatch[2] || '').trim();
+            const isMetaOrNarrator = sender === '旁白' || sender === '奖励' || 是否判定类日志发送者(sender);
+            const text = isMetaOrNarrator ? rawBody : 清理角色对白引号前编号残片(rawBody);
             if (孤立标点行正则.test(text)) {
                 return `正文第${index + 1}行只有孤立标点「${text}」，必须局部重写相邻正文，不能让标点单独成行`;
             }

@@ -1,5 +1,5 @@
+import type { GameResponse, TavernCommand } from '../types';
 import { normalizeNpcNameKey, 是代称式NPC称呼 } from './npcName';
-import type { TavernCommand } from '../types';
 import { normalizeStateCommandKey } from './stateHelpers';
 
 const 深拷贝 = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -256,3 +256,229 @@ export const 检测社交删除风险命令 = (
 export const 命令存在社交删除风险 = (cmd: TavernCommand | any, currentSocial: any[]): boolean => (
     检测社交删除风险命令([cmd], currentSocial).length > 0
 );
+
+const 明确性别值集合 = new Set(['男', '女', '男娘', '扶她']);
+const 性别变更正文依据正则 = /(?:性转|转性|变性|化作(?:女|男)|化为(?:女身|男身|女子|男子)|变成(?:了)?(?:女人|女子|女孩|男人|男子|男孩|男娘|扶她)|女扮男装|男扮女装|恢复(?:女身|女儿身|男儿身|原貌)|本就是(?:女人|女子|女孩|男人|男子)|原来(?:竟)?是(?:女人|女子|女孩|男人|男子)|实为(?:女人|女子|男人|男子)|性别(?:有误|错记|写错|弄错)|档案(?:有误|错记|写错|弄错))/u;
+const 性别变更否定正则 = /(?:并非|不是|没有|并未|未曾|尚未|不曾|差点|险些|只是开玩笑|并非真)(?:[^。！？；;\n\r]{0,12})(?:性转|转性|变性|变成|女扮男装|男扮女装)/u;
+const 档案占位文本正则 = /^(?:未知|不详|待补充|待后续|待完善|未提供|未填写|暂无|剧情对话人物|普通|正常|略)$/u;
+
+const 标准化字段比较值 = (value: unknown): string => {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'string') return value.trim().replace(/\s+/g, '');
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    if (typeof value === 'object') {
+        try {
+            return JSON.stringify(value);
+        } catch {
+            return '';
+        }
+    }
+    return String(value).trim();
+};
+
+const 是已确立档案字段值 = (value: unknown): boolean => {
+    if (typeof value === 'number') return Number.isFinite(value) && value > 0;
+    const text = 标准化字段比较值(value);
+    return text.length > 0 && !档案占位文本正则.test(text);
+};
+
+const 提取档案保护事实文本 = (response?: GameResponse): string => {
+    if (!response || typeof response !== 'object') return '';
+    const parts: string[] = [];
+    if (typeof (response as any).body === 'string') parts.push((response as any).body);
+    if (typeof (response as any).正文 === 'string') parts.push((response as any).正文);
+    if (Array.isArray(response.logs)) {
+        response.logs.forEach((log: any) => {
+            if (typeof log?.text === 'string') parts.push(log.text);
+            if (typeof log?.content === 'string') parts.push(log.content);
+        });
+    }
+    return parts.join('\n');
+};
+
+const NPC已有明确姓名 = (npc: any): boolean => {
+    const name = 读取NPC显示姓名(npc);
+    return typeof name === 'string'
+        && Boolean(name.trim())
+        && !是否占位名(name)
+        && !是代称式NPC称呼(name);
+};
+
+const NPC存在性别变更依据 = (
+    npc: any,
+    nextGender: string,
+    index: number,
+    response?: GameResponse,
+    options?: { beforeSocial?: any[]; reviewNotes?: string }
+): boolean => {
+    const beforeNpc = options?.beforeSocial?.[index];
+    const beforeGender = typeof beforeNpc?.性别 === 'string' ? beforeNpc.性别.trim() : '';
+    if (beforeGender && beforeGender === nextGender) return true;
+
+    const notes = typeof options?.reviewNotes === 'string' ? options.reviewNotes.trim() : '';
+    const oldGender = typeof npc?.性别 === 'string' ? npc.性别.trim() : '';
+    if (
+        (options?.beforeSocial !== undefined || options?.reviewNotes !== undefined)
+        && typeof npc?.性转记录 === 'string'
+        && oldGender
+        && npc.性转记录.includes(`${nextGender}->${oldGender}`)
+    ) {
+        return true;
+    }
+    const names = [读取NPC显示姓名(npc), ...(Array.isArray(npc?.曾用名) ? npc.曾用名 : [])]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim());
+    if (notes && (/性别|性转|还原|恢复|女一|覆盖/.test(notes) || names.some((n) => notes.includes(n)))) {
+        return true;
+    }
+
+    const factText = 提取档案保护事实文本(response);
+    if (!factText.trim()) return false;
+    return factText
+        .split(/[。！？!?；;\n\r]+/u)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .some((sentence) => (
+            names.some((name) => sentence.includes(name))
+            && 性别变更正文依据正则.test(sentence)
+            && !性别变更否定正则.test(sentence)
+        ));
+};
+
+const 核心体貌档案字段列表 = ['年龄', '外貌描写', '身材描写', '核心性格特征', '出身背景'] as const;
+
+const 扫描NPC档案覆写风险 = (
+    commands: TavernCommand[] | any[],
+    currentSocial: any[],
+    response?: GameResponse,
+    options?: { beforeSocial?: any[]; reviewNotes?: string }
+): { issues: string[]; riskyIndices: Set<number> } => {
+    const social = Array.isArray(currentSocial) ? currentSocial : [];
+    const issues: string[] = [];
+    const riskyIndices = new Set<number>();
+    if (!Array.isArray(commands) || commands.length <= 0 || social.length <= 0) {
+        return { issues, riskyIndices };
+    }
+
+    const 身份写入记录 = new Map<number, number[]>();
+    const 体貌写入记录 = new Map<number, number[]>();
+
+    const 记录跨角色性别变更 = (npc: any, index: number, nextGenderRaw: unknown, cmdIndex: number) => {
+        if (!NPC已有明确姓名(npc)) return;
+        const oldGender = typeof npc?.性别 === 'string' ? npc.性别.trim() : '';
+        const nextGender = typeof nextGenderRaw === 'string' ? nextGenderRaw.trim() : '';
+        if (!明确性别值集合.has(oldGender) || !nextGender || oldGender === nextGender) return;
+        if (NPC存在性别变更依据(npc, nextGender, index, response, options)) return;
+        const label = String(读取NPC显示姓名(npc) || `社交[${index}]`);
+        issues.push(`${label}.性别：${oldGender} -> ${nextGender}（缺少正文性转或性别纠错依据）`);
+        riskyIndices.add(cmdIndex);
+    };
+
+    const 标记批次字段 = (
+        map: Map<number, number[]>,
+        index: number,
+        cmdIndex: number
+    ) => {
+        const list = map.get(index) || [];
+        list.push(cmdIndex);
+        map.set(index, list);
+    };
+
+    commands.forEach((cmd: any, cmdIndex: number) => {
+        const action = 读取命令动作(cmd);
+        if (action !== 'set') return;
+        const key = 读取命令路径(cmd);
+        const match = key.match(/^gameState\.社交\[(\d+)\](?:\.([^.\[]+))?$/u);
+        if (!match) return;
+        const index = Number(match[1]);
+        if (!Number.isInteger(index) || index < 0 || index >= social.length) return;
+        const npc = social[index];
+        if (!npc || typeof npc !== 'object' || !NPC已有明确姓名(npc)) return;
+        const field = match[2] || '';
+
+        if (field === '性别') {
+            记录跨角色性别变更(npc, index, cmd?.value, cmdIndex);
+            return;
+        }
+
+        if (!field && 是普通对象(cmd?.value)) {
+            if ('性别' in cmd.value) {
+                记录跨角色性别变更(npc, index, cmd.value.性别, cmdIndex);
+            }
+            const beforeNpc = options?.beforeSocial?.[index];
+            const 改写身份 = '身份' in cmd.value
+                && 是已确立档案字段值(npc.身份)
+                && 是已确立档案字段值(cmd.value.身份)
+                && 标准化字段比较值(cmd.value.身份) !== 标准化字段比较值(npc.身份)
+                && (!beforeNpc || 标准化字段比较值(cmd.value.身份) !== 标准化字段比较值(beforeNpc.身份));
+            const 改写体貌数 = 核心体貌档案字段列表.filter((k) => (
+                k in cmd.value
+                && 是已确立档案字段值(npc[k])
+                && 是已确立档案字段值(cmd.value[k])
+                && 标准化字段比较值(cmd.value[k]) !== 标准化字段比较值(npc[k])
+                && (!beforeNpc || 标准化字段比较值(cmd.value[k]) !== 标准化字段比较值(beforeNpc[k]))
+            )).length;
+            if (改写身份 && 改写体貌数 >= 1) {
+                const label = String(读取NPC显示姓名(npc) || `社交[${index}]`);
+                issues.push(`${label} 整槽同时改写既有身份与核心体貌档案`);
+                riskyIndices.add(cmdIndex);
+            }
+            return;
+        }
+
+        const beforeNpc = options?.beforeSocial?.[index];
+        if (
+            field === '身份'
+            && 是已确立档案字段值(npc.身份)
+            && 是已确立档案字段值(cmd?.value)
+            && 标准化字段比较值(cmd.value) !== 标准化字段比较值(npc.身份)
+            && (!beforeNpc || 标准化字段比较值(cmd.value) !== 标准化字段比较值(beforeNpc.身份))
+        ) {
+            标记批次字段(身份写入记录, index, cmdIndex);
+            return;
+        }
+
+        if (
+            (核心体貌档案字段列表 as readonly string[]).includes(field)
+            && 是已确立档案字段值(npc[field])
+            && 是已确立档案字段值(cmd?.value)
+            && 标准化字段比较值(cmd.value) !== 标准化字段比较值(npc[field])
+            && (!beforeNpc || 标准化字段比较值(cmd.value) !== 标准化字段比较值(beforeNpc[field]))
+        ) {
+            标记批次字段(体貌写入记录, index, cmdIndex);
+        }
+    });
+
+    身份写入记录.forEach((identityCmdIndices, index) => {
+        const bodyCmdIndices = 体貌写入记录.get(index) || [];
+        if (bodyCmdIndices.length <= 0) return;
+        const npc = social[index];
+        const notes = typeof options?.reviewNotes === 'string' ? options.reviewNotes.trim() : '';
+        if (notes && (notes.includes(String(读取NPC显示姓名(npc) || '')) || /恢复|修正|女一|覆盖/.test(notes))) {
+            return;
+        }
+        const label = String(读取NPC显示姓名(npc) || `社交[${index}]`);
+        issues.push(`${label} 同回合同时改写既有身份与核心体貌档案（疑似将其他人物信息误写进既有角色）`);
+        identityCmdIndices.forEach((i) => riskyIndices.add(i));
+        bodyCmdIndices.forEach((i) => riskyIndices.add(i));
+    });
+
+    return {
+        issues: Array.from(new Set(issues)),
+        riskyIndices
+    };
+};
+
+export const 检测NPC档案覆写风险命令 = (
+    commands: TavernCommand[] | any[],
+    currentSocial: any[],
+    response?: GameResponse,
+    options?: { beforeSocial?: any[]; reviewNotes?: string }
+): string[] => 扫描NPC档案覆写风险(commands, currentSocial, response, options).issues;
+
+export const 提取NPC档案覆写风险命令索引 = (
+    commands: TavernCommand[] | any[],
+    currentSocial: any[],
+    response?: GameResponse,
+    options?: { beforeSocial?: any[]; reviewNotes?: string }
+): Set<number> => 扫描NPC档案覆写风险(commands, currentSocial, response, options).riskyIndices;

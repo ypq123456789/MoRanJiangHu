@@ -3,7 +3,9 @@ import { 世界数据结构 } from '../../../models/world';
 import { FactionReputationChart } from './FactionReputationChart';
 import { normalizeCanonicalGameTime, 结构化时间转标准串 } from '../../../hooks/useGame/timeUtils';
 import { IconBolt, IconEye, IconScroll, IconSwords, IconMapPin } from '../../ui/Icons';
-import { 势力关系图边, 势力关系图节点, 归类势力关系色调, 构建世界显示名解析器, 构建势力关系图数据, 构建势力名称索引, 解析势力关系条目 } from '../../../utils/worldFactionRelations';
+import { 势力关系图边, 势力关系图节点, 归类势力关系色调, 构建世界显示名解析器, 构建势力关系图数据, 构建势力名称索引, 规范化势力列表关系网, 解析势力关系条目 } from '../../../utils/worldFactionRelations';
+import { FactionInfoBars } from './FactionInfoBars';
+import { FactionGraphDirectedArrows } from './FactionGraphDirectedArrows';
 
 import type { 玩家可见世界圣经概览 } from '../../../engine/storyV2/legacySaveBridge';
 import { ActSolution, StructuredWorldBiblePanel, WorldTiers } from './WorldSpoilers';
@@ -92,7 +94,7 @@ const 势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: 势力�
         设置筛选色调((prev) => (prev === tone ? null : tone));
     };
     const 图例项: { tone: 势力关系图边['tone']; 文案: string }[] = [
-        { tone: 'good', 文案: '绿色：友好/联盟' },
+        { tone: 'good', 文案: '绿色：友好/联盟/附属' },
         { tone: 'neutral', 文案: '灰色：中立' },
         { tone: 'bad', 文案: '红色：敌对' }
     ];
@@ -124,6 +126,7 @@ const 势力关系图: React.FC<{ nodes: 势力关系图节点[]; edges: 势力�
                         );
                     })}
                 </svg>
+                <FactionGraphDirectedArrows edges={可见边} aspectRatio={16 / 9} />
                 {nodes.map((node) => (
                     <div
                         key={node.id}
@@ -203,7 +206,10 @@ const WorldModal: React.FC<Props> = ({
     const 活跃NPC列表 = Array.isArray(world?.活跃NPC列表) ? world.活跃NPC列表 : [];
     const 世界镜头规划 = Array.isArray(world?.世界镜头规划) ? world.世界镜头规划 : [];
     const 江湖史册 = Array.isArray(world?.江湖史册) ? world.江湖史册 : [];
-    const 势力列表 = Array.isArray(world?.势力列表) ? world.势力列表 : [];
+    const 势力列表 = useMemo(
+        () => 规范化势力列表关系网(Array.isArray(world?.势力列表) ? world.势力列表 : []),
+        [world?.势力列表]
+    );
     const 势力互动历史 = Array.isArray(world?.势力互动历史) ? world.势力互动历史 : [];
     const 势力名称索引 = useMemo(() => 构建势力名称索引(势力列表), [势力列表]);
     const 势力关系图数据 = useMemo(() => 构建势力关系图数据(势力列表, playerFactionId, playerSect), [势力列表, playerFactionId, playerSect]);
@@ -516,12 +522,7 @@ const WorldModal: React.FC<Props> = ({
                                                         </div>
                                                         <div className="rounded-full border border-orange-900/40 px-3 py-1 text-[10px] text-orange-300">实力 {Number(faction.实力等级) || 0}</div>
                                                     </div>
-                                                    <div className="mt-3 text-sm leading-7 text-gray-300">{取文本(faction.描述) || '暂无势力传闻。'}</div>
-                                                    {取文本(faction.当前状态) && (
-                                                        <div className="mt-3 rounded border border-orange-900/20 bg-black/35 px-3 py-2 text-xs leading-5 text-orange-100/80">
-                                                            {faction.当前状态}
-                                                        </div>
-                                                    )}
+                                                    <FactionInfoBars faction={faction} factionNameIndex={势力名称索引} />
                                                     {faction.关系网 && typeof faction.关系网 === 'object' && Object.keys(faction.关系网).length > 0 && (
                                                         <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-gray-400">
                                                             {解析势力关系条目(faction.关系网, 势力名称索引).slice(0, 6).map((item, i) => {

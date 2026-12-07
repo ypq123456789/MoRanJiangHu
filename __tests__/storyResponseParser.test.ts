@@ -1188,4 +1188,21 @@ describe('storyResponseParser', () => {
         expect(parsed.logs.map(log => log.text).join('\n')).not.toContain('set 角色.内力');
     });
 
+    it('cleans stray token digits emitted between speaker tag and dialogue quote (diag_20261207143207)', () => {
+        const parsed = parseStoryRawText([
+            '<正文>',
+            '【旁白】夜色正深。',
+            '【俞月荷】26“培强哥，里面好涨……”',
+            '【血煞盟帮众】12“外面有人！”',
+            '</正文>',
+            '<短期记忆>测试记录</短期记忆>'
+        ].join('\n'), { validateDialogueFormat: true });
+
+        expect(parsed.logs).toEqual([
+            { sender: '旁白', text: '夜色正深。' },
+            { sender: '俞月荷', text: '“培强哥，里面好涨……”' },
+            { sender: '血煞盟帮众', text: '“外面有人！”' }
+        ]);
+    });
+
 });
