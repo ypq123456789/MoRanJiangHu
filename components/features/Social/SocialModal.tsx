@@ -746,9 +746,15 @@ const SocialModal: React.FC<Props> = ({
             if (!value) return null;
             return (
                 <span className="group/dtl relative inline-flex">
-                    <span className="cursor-help rounded border border-pink-500/30 px-1.5 py-0.5 text-[9px] text-pink-200/80">详情</span>
+                    <button
+                        type="button"
+                        aria-label="查看首次亲密详情"
+                        className="cursor-help rounded border border-pink-500/30 px-1.5 py-0.5 text-[9px] text-pink-200/80 focus:outline-none focus-visible:ring-1 focus-visible:ring-pink-400"
+                    >
+                        详情
+                    </button>
                     <span
-                        className={`pointer-events-none absolute top-full z-[100] mt-1 hidden w-72 max-w-[calc(100vw-2rem)] rounded border border-pink-800/50 bg-black/95 p-2 text-[11px] leading-relaxed text-pink-100 shadow-xl group-hover/dtl:block ${alignRight ? 'right-0' : 'left-0'}`}
+                        className={`pointer-events-none absolute top-full z-[100] mt-1 hidden w-72 max-w-[calc(100vw-2rem)] rounded border border-pink-800/50 bg-black/95 p-2 text-[11px] leading-relaxed text-pink-100 shadow-xl group-hover/dtl:block group-focus-within/dtl:block ${alignRight ? 'right-0' : 'left-0'}`}
                     >
                         {value}
                     </span>
@@ -768,7 +774,7 @@ const SocialModal: React.FC<Props> = ({
                 {当前首次亲密记录.length > 0 && (
                     <div
                         className="grid gap-1"
-                        style={{ gridTemplateColumns: `repeat(${当前首次亲密记录.length}, minmax(0, 1fr))` }}
+                        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))' }}
                     >
                         {当前首次亲密记录.map((record: any, recordIdx: number) => (
                             <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 px-1.5 py-1.5 text-center min-w-0">
@@ -796,10 +802,16 @@ const SocialModal: React.FC<Props> = ({
     const 其他在场角色列表 = currentNPC
         ? (socialList || [])
             .filter((npc) => npc && npc.是否在场 && npc.姓名 && npc.姓名 !== currentNPC.姓名 && (npc.id || (npc as any).ID) !== (currentNPC.id || (currentNPC as any).ID))
-            .map((npc) => ({ name: String(npc.姓名).trim(), isPresent: true }))
+            .map((npc) => ({
+                name: String(npc.姓名).trim(),
+                label: (typeof (npc as any).叙事名称 === 'string' && (npc as any).叙事名称.trim())
+                    ? (npc as any).叙事名称.trim()
+                    : String(npc.姓名).trim(),
+                isPresent: true
+            }))
             .filter((item) => Boolean(item.name))
         : [];
-    const 亲密边界档案框: React.FC = () => (
+    const 当前亲密边界档案卡片元素 = (
         <IntimacyBoundaryArchiveCard
             archive={当前亲密边界档案}
             npcKey={String(currentNPC?.id || (currentNPC as any)?.ID || currentNPC?.姓名 || '')}
@@ -809,6 +821,7 @@ const SocialModal: React.FC<Props> = ({
             placePrivacy={currentPlacePrivacy}
             hasBrokenVirginity={Boolean((currentNPC as any)?.失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false)}
             occurredActs={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录.filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型)) : []}
+            firstIntimacyRecords={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录 : undefined}
         />
     );
     const RelationTag: React.FC<{ label: string; value?: string; accent?: string }> = ({ label, value, accent = "text-cyan-300" }) => (
@@ -1109,7 +1122,7 @@ const SocialModal: React.FC<Props> = ({
                                                 {显示境界 && currentNPC.境界 && (
                                                     <span className="max-w-[14rem] truncate text-[11px] leading-none bg-black/60 border border-wuxia-gold/20 px-2 py-1 rounded text-wuxia-gold/80 shadow-inner">LV.{规范化修真境界文本(currentNPC.境界)}</span>
                                                 )}
-                                                <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300"><SpoilerMaskText text={currentNPC.身份} /></span>
+                                                <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300"><SpoilerMaskText text={currentNPC.身份} scopeKey={String(currentNPC?.id || currentNPC?.姓名 || '')} /></span>
                                                 {(currentNPC as any).姿色等级 && (
                                                     <span
                                                         className="text-[11px] leading-none px-2 py-1 rounded border border-fuchsia-500/30 bg-fuchsia-950/30 text-fuchsia-200"
@@ -1295,7 +1308,7 @@ const SocialModal: React.FC<Props> = ({
                                                 人物生平
                                             </h4>
                                             <p className="text-gray-300 font-serif leading-relaxed text-sm relative z-10">
-                                                <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} />
+                                                <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} scopeKey={String(currentNPC?.id || currentNPC?.姓名 || '')} />
                                             </p>
                                         </div>
 
@@ -1661,7 +1674,7 @@ const SocialModal: React.FC<Props> = ({
                                                         )}
 
                                                         <首次亲密档案框 />
-                                                        <亲密边界档案框 />
+                                                        {当前亲密边界档案卡片元素}
 
                                                         <div className="grid grid-cols-3 gap-2 mb-5">
                                                             {香闺部位列表.map((item) => {
@@ -1778,7 +1791,7 @@ const SocialModal: React.FC<Props> = ({
                                                         <PrivateTag label="男娘设定" value={读取男娘设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                         <PrivateTag label="扶她设定" value={读取扶她设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                         <首次亲密档案框 />
-                                                        <亲密边界档案框 />
+                                                        {当前亲密边界档案卡片元素}
                                                         <div className="grid grid-cols-2 gap-3">
                                                             {香闺部位列表.map((item) => {
                                                                 const result = 读取香闺秘档图片结果(currentNPC, item.key);

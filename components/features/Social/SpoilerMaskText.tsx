@@ -5,19 +5,20 @@ interface Props {
     text?: string | null;
     className?: string;
     interactive?: boolean;
+    scopeKey?: string;
 }
 
 /**
  * 剧透文本打码显示：默认使用与真名一致的马赛克模糊样式隐藏涉嫌剧透片段，点击/回车可揭示或重新打码。
  * 在 pointer-events-none 的悬浮提示中传入 interactive={false}，仅保留马赛克遮挡而不泄露信息。
  */
-export default function SpoilerMaskText({ text, className = '', interactive = true }: Props) {
+export default function SpoilerMaskText({ text, className = '', interactive = true, scopeKey = '' }: Props) {
     const [revealed, setRevealed] = useState(false);
     const source = typeof text === 'string' ? text : '';
 
     useEffect(() => {
         setRevealed(false);
-    }, [source]);
+    }, [source, scopeKey]);
 
     if (!source) return null;
     const segments = 拆分剧透文本片段(source);
@@ -33,12 +34,15 @@ export default function SpoilerMaskText({ text, className = '', interactive = tr
                 }
                 if (!interactive) {
                     return (
-                        <span
-                            key={index}
-                            className="npc-real-name-mosaic inline-block align-baseline"
-                            data-spoiler-masked="true"
-                        >
-                            {segment.text}
+                        <span key={index} className="inline-block align-baseline">
+                            <span
+                                aria-hidden="true"
+                                className="npc-real-name-mosaic inline-block align-baseline"
+                                data-spoiler-masked="true"
+                            >
+                                {segment.text}
+                            </span>
+                            <span className="sr-only">（剧透已遮罩）</span>
                         </span>
                     );
                 }

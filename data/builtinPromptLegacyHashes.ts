@@ -1,5 +1,5 @@
 // 由 scripts/gen-builtin-prompt-legacy-hashes.mjs 从 git 历史生成，请勿手改。
-// 生成自提交 1ec2336；改动内置提示词后重新生成即可收录更新前的旧版本。
+// 生成自提交 511e0d5；改动内置提示词后重新生成即可收录更新前的旧版本。
 export const 内置提示词历史指纹: Record<string, string[]> = 
 {
  "core_action_options": [
@@ -9,6 +9,7 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "1783:1y8n7kw9vbf"
  ],
  "core_cot": [
+  "9385:24jlxpw4pqk",
   "9503:1f0f9l4i1ed",
   "9694:1l9jc8ykkgg",
   "9758:192fa37d8ye"
@@ -32,7 +33,8 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "13048:1h5jz4c3xwa",
   "13385:j4o9tb5gj9",
   "13857:67ubg5yoro",
-  "14668:28u8fgxj5qy"
+  "14668:28u8fgxj5qy",
+  "14825:d9ffdiy6xg"
  ],
  "core_format": [
   "6428:wpw5850mz6",
@@ -144,6 +146,7 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "3505:158kgocuink"
  ],
  "stat_npc": [
+  "13129:8vqx53s9hc",
   "13384:6fkmko6slw",
   "13508:1t1d5t21zlk",
   "13562:cdtoes73v1",

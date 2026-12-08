@@ -54,9 +54,9 @@
 - Before the final public deploy/upload step for a release, refresh `releasePublishedAt` to the actual current local time, then run `npm run release:sync` again before building, uploading, deploying, or verifying. The displayed release time must represent the real final publish time, not the earlier version-bump or preparation time.
 - External release commands such as OneDrive APK upload, APK download verification, and HTTPS endpoint checks must always be run with explicit timeouts. If a wrapper command can hang after partial success, split it into smaller upload/deploy/verify steps and confirm each public artifact independently instead of waiting indefinitely.
 - Required checks include the website URL in `release.config.json`, the APK download URL, the update manifest URL, and any documented backup domains or guide URLs that are part of the release surface.
-- Current domain memory: the primary website domain is `https://msjh.loc.cc/` (`msjh.bacon159.pp.ua` is temporarily suspended); the backup website domain is `https://msjh.bacon.de5.net/`.
-- For the current project, always confirm whether both the primary domain `https://msjh.loc.cc/` and the backup domain `https://msjh.bacon.de5.net/` have been deployed with the same release version as the APK/update manifest.
-- **CRITICAL**: After deployment, always verify `https://msjh.loc.cc/` and `https://msjh.bacon.de5.net/` both show:
+- Current domain memory: the primary website domain is `https://msjh.loc.cc/`; backup 1 is `https://msjh.bacon.de5.net/`; backup 2 is `https://msjh.bacon159.pp.ua/`.
+- For the current project, always confirm whether the primary domain `https://msjh.loc.cc/`, backup 1 `https://msjh.bacon.de5.net/`, and backup 2 `https://msjh.bacon159.pp.ua/` have all been deployed with the same release version as the APK/update manifest.
+- **CRITICAL**: After deployment, always verify `https://msjh.loc.cc/`, `https://msjh.bacon.de5.net/`, and `https://msjh.bacon159.pp.ua/` all show:
   - Correct version number matching the release
   - Accurate release timestamp (`releasePublishedAt`)
   - If version or timestamp is incorrect, the deployment is incomplete
@@ -69,7 +69,7 @@
 - **Do not report a website deploy as successful based only on `/api/apk/latest.json`.** That manifest is served from Cloudflare KV and is updated by the separate release-manifest publish flow, NOT by `wrangler deploy`. It can show the new version while the website front-end is still on the old version, producing a false "everything updated" conclusion.
 - The website version number is compiled into the front-end JS bundle and served through the **static assets** path (`dist/`, including `release-info.json` and the hashed `index-*.js`). This is a completely different channel from the KV manifest.
 - **Root cause of the past incident**: `wrangler deploy` was treated as done after checking only `/api/apk/latest.json` (KV, which did update), but the static assets (`dist/`) had not actually taken effect. The site kept serving the old bundle/version, so the displayed version never changed even though the report claimed success.
-- **Mandatory static-assets verification after every website deploy** (all over HTTPS, on BOTH the primary domain `https://msjh.loc.cc/` and the backup `https://msjh.bacon.de5.net/`):
+- **Mandatory static-assets verification after every website deploy** (all over HTTPS, on primary `https://msjh.loc.cc/`, backup 1 `https://msjh.bacon.de5.net/`, and backup 2 `https://msjh.bacon159.pp.ua/`):
   1. Fetch `/release-info.json` (the static asset, not `/api/apk/latest.json`) and confirm `versionName`, `versionCode`, and `releasePublishedAt` match the release just built.
   2. Fetch the deployed `index.html` and confirm the referenced hashed bundle name (e.g. `assets/index-XXXX.js`) exactly matches the hash produced by the local `npm run build` in `dist/`. A matching hash is the proof that the new static assets are actually live; a stale hash means the deploy did not take effect regardless of what the `wrangler deploy` log said.
   3. Confirm the `wrangler deploy` output actually reports uploading the asset files (e.g. `Uploaded N files`) and did not silently skip the assets step.

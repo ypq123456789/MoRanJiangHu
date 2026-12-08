@@ -50,7 +50,8 @@ describe('GitHub 云同步代理地址', () => {
         const list = 构建GitHub代理地址列表('/api/github/release-download');
         expect(list).toEqual([
             'https://msjh.loc.cc/api/github/release-download',
-            'https://msjh.bacon.de5.net/api/github/release-download'
+            'https://msjh.bacon.de5.net/api/github/release-download',
+            'https://msjh.bacon159.pp.ua/api/github/release-download'
         ]);
     });
 });

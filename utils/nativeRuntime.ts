@@ -1,4 +1,9 @@
 import { Capacitor, SystemBars, SystemBarType } from '@capacitor/core';
+import {
+    getDynamicWebsiteBaseUrl,
+    getResolvedRuntimeWebsiteOrigin,
+    isHostedWebsiteHostname
+} from '../services/runtimeReleaseInfo';
 
 const readEnvString = (value: unknown): string => (
     typeof value === 'string' ? value.trim() : ''
@@ -7,8 +12,23 @@ const readEnvString = (value: unknown): string => (
 export const getSyncApiBaseUrl = (): string => {
     // Vite only statically replaces direct `import.meta.env.VITE_*` access.
     // Dynamic `(import.meta as any).env?.VITE_*` collapses to an empty object in production bundles.
-    const raw = readEnvString(import.meta.env.VITE_SYNC_API_BASE_URL);
-    return raw.replace(/\/+$/, '');
+    const envBase = readEnvString(import.meta.env.VITE_SYNC_API_BASE_URL).replace(/\/+$/, '');
+    const dynamicOrigin = getResolvedRuntimeWebsiteOrigin();
+
+    if (isNativeCapacitorEnvironment()) {
+        return dynamicOrigin || envBase || getDynamicWebsiteBaseUrl();
+    }
+
+    if (typeof window !== 'undefined') {
+        const protocol = readEnvString(window.location?.protocol);
+        const hostname = readEnvString(window.location?.hostname).toLowerCase();
+        // 网页端通过主站/备用站直接打开时保持同源相对路径，避免主站异常时被硬编码的 envBase 拖垮备用站请求。
+        if (/^https?:$/i.test(protocol) && isHostedWebsiteHostname(hostname)) {
+            return '';
+        }
+    }
+
+    return dynamicOrigin || envBase;
 };
 
 export const buildSyncApiUrl = (path: string): string => {

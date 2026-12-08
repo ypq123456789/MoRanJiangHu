@@ -85,15 +85,17 @@ const 明显称呼型非真名正则 = /^(?:[\u4e00-\u9fff]{1,2}(?:帮主|门主
 const 提取新建称呼型非真名 = (commands: TavernCommand[]): string[] => {
     const hits = new Set<string>();
     for (const cmd of commands) {
-        const key = String(cmd?.key || '').trim();
+        const normalizedKey = normalizeStateCommandKey(typeof cmd?.key === 'string' ? cmd.key : '').replace(/^gameState\./u, '');
         const action = String(cmd?.action || '').trim().toLowerCase();
-        if (action === 'push' && key === '社交') {
+        if (action === 'push' && normalizedKey === '社交') {
             const list = Array.isArray(cmd.value) ? cmd.value : [cmd.value];
             for (const item of list) {
+                // 仅在场的正式登场人物严格禁用称呼型非真名；纯闻其名/不在场的局外人物依规则 21 暂留公开称呼
+                if (item && typeof item === 'object' && item.是否在场 === false) continue;
                 const name = typeof item?.姓名 === 'string' ? item.姓名.trim() : '';
                 if (name && 明显称呼型非真名正则.test(name)) hits.add(name);
             }
-        } else if (action === 'set' && /^社交\[\d+\]\.姓名$/.test(key)) {
+        } else if (action === 'set' && /^社交\[\d+\]\.姓名$/u.test(normalizedKey)) {
             const name = typeof cmd.value === 'string' ? cmd.value.trim() : '';
             if (name && 明显称呼型非真名正则.test(name)) hits.add(name);
         }

@@ -771,10 +771,16 @@ const MobileSocial: React.FC<Props> = ({
     const 其他在场角色列表 = currentNPC
         ? (socialList || [])
             .filter((npc) => npc && npc.是否在场 && npc.姓名 && npc.姓名 !== currentNPC.姓名 && (npc.id || (npc as any).ID) !== (currentNPC.id || (currentNPC as any).ID))
-            .map((npc) => ({ name: String(npc.姓名).trim(), isPresent: true }))
+            .map((npc) => ({
+                name: String(npc.姓名).trim(),
+                label: (typeof (npc as any).叙事名称 === 'string' && (npc as any).叙事名称.trim())
+                    ? (npc as any).叙事名称.trim()
+                    : String(npc.姓名).trim(),
+                isPresent: true
+            }))
             .filter((item) => Boolean(item.name))
         : [];
-    const 亲密边界档案框: React.FC = () => (
+    const 当前亲密边界档案卡片元素 = (
         <IntimacyBoundaryArchiveCard
             archive={当前亲密边界档案}
             npcKey={String(currentNPC?.id || (currentNPC as any)?.ID || currentNPC?.姓名 || '')}
@@ -784,6 +790,7 @@ const MobileSocial: React.FC<Props> = ({
             placePrivacy={currentPlacePrivacy}
             hasBrokenVirginity={Boolean((currentNPC as any)?.失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false)}
             occurredActs={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录.filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型)) : []}
+            firstIntimacyRecords={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录 : undefined}
             compact
         />
     );
@@ -1082,7 +1089,7 @@ const MobileSocial: React.FC<Props> = ({
                                                         {格式化关系状态(npc.关系状态)}
                                                     </div>
                                                     <div className="min-w-0 shrink text-gray-400 truncate">
-                                                        <SpoilerMaskText text={npc.身份 || '江湖散人'} />
+                                                        <SpoilerMaskText text={npc.身份 || '江湖散人'} scopeKey={String(npc?.id || npc?.姓名 || '')} />
                                                     </div>
                                                 </div>
                                             </div>
@@ -1457,7 +1464,7 @@ const MobileSocial: React.FC<Props> = ({
                                                 正文改 text-[1.35rem] 和 leading-tight */}
                                             <div className="rounded-[0.5rem] border border-white/10 p-1" style={右侧信息卡样式}>
                                                 <div className="mb-0.5 text-[8px] tracking-[0.18em] text-gray-500">身份</div>
-                                                <div className="text-[1rem] font-serif leading-tight text-gray-100"><SpoilerMaskText text={currentNPC.身份 || '暂无记录'} /></div>
+                                                <div className="text-[1rem] font-serif leading-tight text-gray-100"><SpoilerMaskText text={currentNPC.身份 || '暂无记录'} scopeKey={String(currentNPC?.id || currentNPC?.姓名 || '')} /></div>
                                             </div>
                                             <div className="rounded-[0.5rem] border border-white/10 p-1" style={右侧信息卡样式}>
                                                 <div className="mb-0.5 text-[8px] tracking-[0.18em] text-gray-500">状态</div>
@@ -1483,7 +1490,7 @@ const MobileSocial: React.FC<Props> = ({
                                         人设档案
                                     </h4>
                                     <p className="text-gray-300 font-serif leading-relaxed text-xs relative z-10">
-                                        <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} />
+                                        <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} scopeKey={String(currentNPC?.id || currentNPC?.姓名 || '')} />
                                     </p>
                                 </div>
 
@@ -1796,7 +1803,7 @@ const MobileSocial: React.FC<Props> = ({
 
                                              <首次亲密档案框 />
 
-                                             <亲密边界档案框 />
+                                             {当前亲密边界档案卡片元素}
 
                                              <div className="flex flex-col gap-2 mb-4">
                                                 {香闺部位列表.map((item) => {
@@ -1910,7 +1917,7 @@ const MobileSocial: React.FC<Props> = ({
                                                 <PrivateTag label="男娘设定" value={读取男娘设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                 <PrivateTag label="扶她设定" value={读取扶她设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                 <首次亲密档案框 />
-                                                <亲密边界档案框 />
+                                                {当前亲密边界档案卡片元素}
                                                 <div className="flex flex-col gap-2">
                                                     {香闺部位列表.map((item) => {
                                                         const result = 读取香闺秘档图片结果(currentNPC, item.key);

@@ -1,6 +1,7 @@
 import type { 当前可用接口结构 } from '../../utils/apiConfig';
 import { RELEASE_INFO } from '../../data/releaseInfo';
 import { isNativeCapacitorEnvironment, requiresRemoteSyncApi } from '../../utils/nativeRuntime';
+import { getDynamicWebsiteBaseUrl, isHostedWebsiteHostname } from '../runtimeReleaseInfo';
 
 type ComfyUI远程探测结果 = {
     ok?: boolean;
@@ -17,7 +18,7 @@ const 构建诊断API地址 = (path: string): string => {
     if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol) && !isNativeCapacitorEnvironment()) {
         return `${window.location.origin}${normalizedPath}`;
     }
-    const base = RELEASE_INFO.websiteUrl || 'https://msjh.bacon.de5.net';
+    const base = getDynamicWebsiteBaseUrl();
     return `${base.replace(/\/+$/, '')}${normalizedPath}`;
 };
 
@@ -189,7 +190,7 @@ const 获取运行时代理基础地址 = (自定义代理地址?: string): stri
     if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol) && !isNativeCapacitorEnvironment()) {
         return window.location.origin.replace(/\/+$/, '');
     }
-    return (RELEASE_INFO.websiteUrl || 'https://msjh.bacon.de5.net').replace(/\/+$/, '');
+    return getDynamicWebsiteBaseUrl();
 };
 
 const 判断可走ComfyUI运行时代理 = (baseUrlRaw: string): boolean => {
@@ -304,8 +305,7 @@ const 预定义供应商目标映射: Record<string, string> = {
 
 const 当前是在线环境 = (): boolean => {
     if (typeof window === 'undefined') return false;
-    const origin = window.location.origin;
-    return origin === 'https://msjh.loc.cc' || origin === 'https://msjh.bacon.de5.net';
+    return isHostedWebsiteHostname(window.location.hostname);
 };
 
 const 构建直连端点 = (baseUrlRaw: string, customPathRaw?: string): string => {

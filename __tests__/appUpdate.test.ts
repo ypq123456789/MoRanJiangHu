@@ -245,4 +245,35 @@ describe('appUpdate native APK download', () => {
         expect(link.href).toBe('https://moranjianghu.bacon159.pp.ua/api/apk/latest.apk');
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it('fails over to backup1/backup2 update manifest endpoints when primary manifest endpoint fails', async () => {
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.startsWith('https://msjh.loc.cc/')) {
+                throw new TypeError('Primary unreachable');
+            }
+            if (url.startsWith('https://msjh.bacon.de5.net/')) {
+                return new Response(JSON.stringify({
+                    latest: {
+                        versionCode: 291,
+                        versionName: '1.0.290',
+                        apkSha256: 'backup-sha',
+                        apkSize: 123456,
+                        apkUrl: 'https://msjh.bacon.de5.net/api/apk/latest.apk',
+                        changes: ['备用1清单恢复']
+                    }
+                }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+            }
+            throw new Error(`Unexpected manifest url: ${url}`);
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        const { fetchLatestUpdateManifest } = await import('../services/appUpdate');
+        const manifest = await fetchLatestUpdateManifest();
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/msjh\.loc\.cc\/api\/apk\/latest\.json\?/);
+        expect(String(fetchMock.mock.calls[1][0])).toMatch(/^https:\/\/msjh\.bacon\.de5\.net\/api\/apk\/latest\.json\?/);
+        expect(manifest?.versionName).toBe('1.0.290');
+    });
 });

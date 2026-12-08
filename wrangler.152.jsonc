@@ -20,6 +20,10 @@
     {
       "pattern": "msjh.bacon.de5.net/*",
       "zone_name": "bacon.de5.net"
+    },
+    {
+      "pattern": "msjh.bacon159.pp.ua/*",
+      "zone_name": "bacon159.pp.ua"
     }
   ],
   "vars": {

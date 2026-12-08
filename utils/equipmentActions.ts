@@ -305,7 +305,7 @@ export const 自动装备最佳装备 = (
     const next = 同步装备字段(character) as any;
     const candidatesBySlot = new Map<装备槽位, any[]>();
     next.物品列表.forEach((item: any) => {
-        if (取文本(item?.类型) === '法宝' && !取文本(item?.当前装备部位)) return;
+        if (取文本(item?.类型) === '法宝' && !物品本体是储物容器(item) && !类型是储物(item) && !取文本(item?.当前装备部位)) return;
         获取物品可装备槽位(item).forEach((slot) => {
             if (!candidatesBySlot.has(slot)) candidatesBySlot.set(slot, []);
             candidatesBySlot.get(slot)!.push(item);

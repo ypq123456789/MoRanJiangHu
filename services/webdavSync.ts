@@ -5,6 +5,7 @@ import { 构建同步API地址 } from '../utils/nativeRuntime';
 import { extractSettingsSyncData, restoreSettingsSyncData, type 云同步恢复结果 } from './githubSync';
 import { 导出ZIP存档文件, 解析ZIP存档文件 } from './saveArchiveService';
 import * as dbService from './dbService';
+import { getCandidateWebsiteOrigins, getDynamicWebsiteBaseUrl, isHostedWebsiteHostname } from './runtimeReleaseInfo';
 
 const WEBDAV_ROOT_DIR = 'MoRanJiangHu';
 const WEBDAV_SAVES_DIR = 'saves';
@@ -269,10 +270,20 @@ const 构建WebDAV代理地址 = (): string => {
 
     const hostname = window.location.hostname.toLowerCase();
     const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-    if (hostname && hostname !== 'msjh.loc.cc' && !isLocalhost) {
-        return `${PRIMARY_SYNC_API_BASE}${WEBDAV_PROXY_PATH}`;
+    if (hostname && !isHostedWebsiteHostname(hostname) && !isLocalhost) {
+        return `${getDynamicWebsiteBaseUrl()}${WEBDAV_PROXY_PATH}`;
     }
     return configured;
+};
+
+const 构建WebDAV代理地址列表 = (): string[] => {
+    const configured = 构建WebDAV代理地址();
+    const candidates = [
+        configured,
+        ...getCandidateWebsiteOrigins().map((origin) => `${origin}${WEBDAV_PROXY_PATH}`),
+        `${PRIMARY_SYNC_API_BASE}${WEBDAV_PROXY_PATH}`
+    ];
+    return Array.from(new Set(candidates.filter(Boolean)));
 };
 
 const 等待 = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -297,25 +308,32 @@ const webdavFetch = async (
     segments: string[] = [],
     init?: { headers?: Record<string, string>; body?: BodyInit | null }
 ): Promise<Response> => {
+    const proxyUrls = 构建WebDAV代理地址列表();
     let lastTransientFailure: Response | null = null;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-        const response = await fetch(构建WebDAV代理地址(), {
-            method: 'POST',
-            headers: {
-                'X-WebDAV-Method': method,
-                'X-WebDAV-Target-Url': 构建WebDAV地址(config, segments),
-                Authorization: 基础认证头(config),
-                ...init?.headers
-            },
-            body: init?.body ?? null
-        });
-        if (response.status !== 502) return response;
+    for (const proxyUrl of proxyUrls) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+                const response = await fetch(proxyUrl, {
+                    method: 'POST',
+                    headers: {
+                        'X-WebDAV-Method': method,
+                        'X-WebDAV-Target-Url': 构建WebDAV地址(config, segments),
+                        Authorization: 基础认证头(config),
+                        ...init?.headers
+                    },
+                    body: init?.body ?? null
+                });
+                if (response.status !== 502) return response;
 
-        const cloned = await 克隆响应(response);
-        const detail = await cloned.clone().text().catch(() => '');
-        if (!是否可重试代理错误(response.status, detail)) return cloned;
-        lastTransientFailure = cloned;
-        await 等待(450 * (attempt + 1));
+                const cloned = await 克隆响应(response);
+                const detail = await cloned.clone().text().catch(() => '');
+                if (!是否可重试代理错误(response.status, detail)) return cloned;
+                lastTransientFailure = cloned;
+            } catch {
+                // Current proxy endpoint unreachable, try retry or failover to next candidate domain.
+            }
+            await 等待(450 * (attempt + 1));
+        }
     }
     return lastTransientFailure || new Response('WebDAV proxy request failed', { status: 502 });
 };

@@ -69,7 +69,7 @@ const buildNormalizedHistory = (releaseInfo: RuntimeReleaseInfo): ReleaseEntry[]
         versionName: item.versionName ?? raw.versionName,
         publishedAt: item.publishedAt || raw.releasePublishedAt,
         changes: Array.isArray(item.changes) && item.changes.length > 0
-            ? item.changes
+            ? [...item.changes]
             : normalizeReleaseChanges(raw.releaseNotes)
     };
     return [...list, normalized];
@@ -119,7 +119,7 @@ const ReleaseNotesModal: React.FC<Props> = ({
     if (!open) return null;
 
     const normalizedHistory = buildNormalizedHistory(releaseInfo);
-    const CNB_GUIDE_URL = releaseInfo.cnbGuideUrl || 'https://msjh.bacon.de5.net/cnb-comfyui-guide.html';
+    const CNB_GUIDE_URL = releaseInfo.cnbGuideUrl || 'https://msjh.loc.cc/tutorials.html#comfy';
     const latest = normalizedHistory[0];
     const history = normalizedHistory.slice(1);
 

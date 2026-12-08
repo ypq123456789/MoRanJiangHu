@@ -5,6 +5,7 @@
 // APK 原生环境不受浏览器 CORS 限制，不启用中转。
 
 import { isNativeCapacitorEnvironment } from '../../utils/nativeRuntime';
+import { getDynamicWebsiteBaseUrl } from '../runtimeReleaseInfo';
 
 export type 跨域中转模式 = 'auto' | 'off';
 
@@ -28,7 +29,7 @@ export const 写入跨域中转模式 = (mode: 跨域中转模式): void => {
 export const 构建AI中转地址 = (endpoint: string): string => {
     const base = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)
         ? window.location.origin.replace(/\/+$/, '')
-        : 'https://msjh.loc.cc';
+        : getDynamicWebsiteBaseUrl();
     return `${base}/api/ai-relay?target=${encodeURIComponent(endpoint)}`;
 };
 

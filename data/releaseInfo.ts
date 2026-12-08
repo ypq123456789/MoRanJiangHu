@@ -2069,6 +2069,10 @@ export const RELEASE_INFO = {
     "r2Bucket": "quark-downloads-bacon",
     "r2Prefix": "moranjianghu",
     "backupWebsiteUrl": "https://msjh.bacon.de5.net",
+    "backupWebsiteUrls": [
+        "https://msjh.bacon.de5.net",
+        "https://msjh.bacon159.pp.ua"
+    ],
     "multiDeviceSyncGuideUrl": "https://msjh.loc.cc/tutorials.html#sync",
     "tutorialsUrl": "https://msjh.loc.cc/tutorials.html",
     "changes": [

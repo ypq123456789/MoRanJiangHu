@@ -811,15 +811,34 @@ export const 计算角色战斗面板属性 = (unit: any): 角色战斗面板结
     };
 
     const eq = 提取装备攻防(unit);
+    let buff攻击 = 0;
+    let buff防御 = 0;
+    let buff身法 = 0;
+    if (Array.isArray(unit?.玩家BUFF)) {
+        for (const buff of unit.玩家BUFF) {
+            const effectText = typeof buff?.效果 === 'string' ? buff.效果 : '';
+            if (!effectText) continue;
+            const matches = effectText.matchAll(/(攻击力?|防御力?|身法)\s*([+-]\s*\d+)/g);
+            for (const m of matches) {
+                const attr = m[1];
+                const val = Number(m[2].replace(/\s+/g, ''));
+                if (!Number.isFinite(val)) continue;
+                if (attr.startsWith('攻击')) buff攻击 += val;
+                else if (attr.startsWith('防御')) buff防御 += val;
+                else if (attr === '身法') buff身法 += val;
+            }
+        }
+    }
+
     const 基础攻击 = Math.round(有效六维.力量 * 2 + 有效六维.敏捷 * 0.8);
     const 境界攻击 = realmLevel * 6;
     const 基础防御 = Math.round(有效六维.体质 * 1.4 + 有效六维.根骨 * 1.2);
     const 境界防御 = realmLevel * 4;
 
     return {
-        攻击力: Math.max(1, 基础攻击 + 境界攻击 + 功法攻击 + eq.攻击),
-        防御力: Math.max(1, 基础防御 + 境界防御 + 功法防御 + eq.防御),
-        身法: Math.max(1, Math.round(有效六维.敏捷 * 1.5 + realmLevel * 3 + 功法身法 + eq.身法)),
+        攻击力: Math.max(1, 基础攻击 + 境界攻击 + 功法攻击 + eq.攻击 + buff攻击),
+        防御力: Math.max(1, 基础防御 + 境界防御 + 功法防御 + eq.防御 + buff防御),
+        身法: Math.max(1, Math.round(有效六维.敏捷 * 1.5 + realmLevel * 3 + 功法身法 + eq.身法 + buff身法)),
         气血加成,
         灵力加成,
         暴击率: Number(暴击率.toFixed(1)),

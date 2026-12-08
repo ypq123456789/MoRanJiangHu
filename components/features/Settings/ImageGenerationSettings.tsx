@@ -243,7 +243,7 @@ const ComfyUI工作流占位提示 = '__PROMPT__ / {{prompt}}，__NEGATIVE_PROMP
 const 页面容器样式 = 'rounded-2xl border border-fuchsia-500/20 bg-black/25 p-5 space-y-5';
 const 卡片样式 = 'rounded-xl border border-white/10 bg-black/20 p-4 space-y-4';
 const 标签样式 = 'text-sm font-bold text-fuchsia-200';
-const CNB_GUIDE_URL = RELEASE_INFO.cnbGuideUrl || 'https://msjh.bacon.de5.net/cnb-comfyui-guide.html';
+const CNB_GUIDE_URL = RELEASE_INFO.cnbGuideUrl || 'https://msjh.loc.cc/tutorials.html#comfy';
 const 生成预设ID = (prefix: string) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const 创建空画师串预设 = (scope: 画师串适用页签): 画师串预设结构 => {
     const now = Date.now();

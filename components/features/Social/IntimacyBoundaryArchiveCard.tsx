@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { 评估亲密边界判定 } from '../../../utils/intimacyBoundary';
+import { 按原型校准亲密边界档案, 评估亲密边界判定 } from '../../../utils/intimacyBoundary';
 
 export interface 亲密边界目标选项 {
     name: string;
+    label?: string;
     isPresent?: boolean;
 }
 
@@ -16,6 +17,7 @@ interface IntimacyBoundaryArchiveCardProps {
     isConsensual?: boolean;
     hasBrokenVirginity?: boolean;
     occurredActs?: string[];
+    firstIntimacyRecords?: any[];
     compact?: boolean;
 }
 
@@ -120,6 +122,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
     isConsensual = true,
     hasBrokenVirginity,
     occurredActs,
+    firstIntimacyRecords,
     compact = false
 }) => {
     const [selectedTarget, setSelectedTarget] = useState<string>('__player__');
@@ -132,7 +135,8 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
         const map = new Map<string, 亲密边界目标选项>();
         presentOtherTargets.forEach((t) => {
             const name = typeof t?.name === 'string' ? t.name.trim() : '';
-            if (name) map.set(name, { name, isPresent: t.isPresent !== false });
+            const label = typeof t?.label === 'string' && t.label.trim() ? t.label.trim() : name;
+            if (name) map.set(name, { name, label, isPresent: t.isPresent !== false });
         });
         const othersMap = archive?.对他人边界 && typeof archive.对他人边界 === 'object' && !Array.isArray(archive.对他人边界)
             ? archive.对他人边界 as Record<string, any>
@@ -140,7 +144,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
         Object.keys(othersMap).forEach((rawName) => {
             const name = rawName.trim();
             if (name && !map.has(name)) {
-                map.set(name, { name, isPresent: false });
+                map.set(name, { name, label: name, isPresent: false });
             }
         });
         return Array.from(map.values());
@@ -148,19 +152,46 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
 
     if (!archive || typeof archive !== 'object') return null;
 
-    const 是否查看他人 = selectedTarget !== '__player__' && 可选他人列表.some((t) => t.name === selectedTarget);
+    const selectedTargetOption = 可选他人列表.find((t) => t.name === selectedTarget);
+    const 是否查看他人 = selectedTarget !== '__player__' && Boolean(selectedTargetOption);
+    const selectedTargetLabel = selectedTargetOption?.label || selectedTarget;
     const 他人独立档案 = 是否查看他人 && archive.对他人边界 && typeof archive.对他人边界 === 'object'
         ? (archive.对他人边界 as Record<string, any>)[selectedTarget]
         : null;
     const 有他人独立档案 = Boolean(他人独立档案 && typeof 他人独立档案 === 'object');
 
+    const 他人已发生行为 = useMemo(() => {
+        if (!是否查看他人 || !Array.isArray(firstIntimacyRecords)) return [] as string[];
+        const targetKeys = new Set([selectedTarget, selectedTargetLabel].map((s) => s.trim()).filter(Boolean));
+        return firstIntimacyRecords
+            .filter((r: any) => {
+                if (!r?.是否已发生 || !r?.类型) return false;
+                const objName = typeof r?.第一次对象 === 'string' ? r.第一次对象.trim() : '';
+                return objName ? targetKeys.has(objName) : false;
+            })
+            .map((r: any) => String(r.类型).trim());
+    }, [是否查看他人, firstIntimacyRecords, selectedTarget, selectedTargetLabel]);
+
+    const 他人已失贞 = 他人已发生行为.includes('阴道交');
+
     const 生效档案 = 是否查看他人
         ? (有他人独立档案
-            ? {
-                ...archive,
-                ...他人独立档案,
-                ASD部位阈值: 他人独立档案.ASD部位阈值 || archive.ASD部位阈值
-            }
+            ? (() => {
+                const sameProto = !他人独立档案.边界原型 || 他人独立档案.边界原型 === archive.边界原型;
+                const baseThresholds = 他人独立档案.ASD部位阈值
+                    || (sameProto ? archive.ASD部位阈值 : undefined);
+                return 按原型校准亲密边界档案(
+                    {
+                        ...archive,
+                        ...他人独立档案,
+                        ASD部位阈值: baseThresholds
+                    },
+                    {
+                        是否已失贞: 他人已失贞,
+                        已发生行为: new Set(他人已发生行为)
+                    }
+                );
+            })()
             : {
                 ...archive,
                 当前欲望值: 10
@@ -176,8 +207,8 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
         好感度: 生效好感,
         场所私密度: placePrivacy,
         是否自愿: isConsensual,
-        是否已失贞: 是否查看他人 ? false : hasBrokenVirginity,
-        已发生行为: 是否查看他人 ? [] : occurredActs
+        是否已失贞: 是否查看他人 ? 他人已失贞 : hasBrokenVirginity,
+        已发生行为: 是否查看他人 ? 他人已发生行为 : occurredActs
     });
 
     const 越界反应 = typeof 生效档案.越界反应 === 'string' ? 生效档案.越界反应.trim() : '';
@@ -217,7 +248,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                             <option value="__player__">对象：{主角展示名}</option>
                             {可选他人列表.map((t) => (
                                 <option key={t.name} value={t.name}>
-                                    对象：{t.name}{t.isPresent ? '（在场）' : '（已建档）'}
+                                    对象：{t.label || t.name}{t.isPresent ? '（在场）' : '（已建档）'}
                                 </option>
                             ))}
                         </select>
@@ -237,7 +268,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
 
             {是否查看他人 && !有他人独立档案 && (
                 <div className={`rounded border border-amber-600/35 bg-amber-950/20 text-amber-200/90 ${compact ? 'px-2 py-1 text-[9px]' : 'px-2.5 py-1.5 text-[10px]'}`}>
-                    当前尚未单独记录对「{selectedTarget}」的专属边界，暂按初始好感 0 与基线门槛推演（NTR 剧情触发后将自动写入独立数值）。
+                    当前尚未单独记录对「{selectedTargetLabel}」的专属边界，暂按初始好感 0 与基线门槛推演（NTR 剧情触发后将自动写入独立数值）。
                 </div>
             )}
 

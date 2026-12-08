@@ -5,6 +5,7 @@ import { 构建同步API地址, 是否原生Capacitor环境 } from '../utils/nat
 import { 设置键 } from '../utils/settingsSchema';
 import { 解析图片资源引用ID } from '../utils/imageAssets';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
+import { getCandidateWebsiteOrigins, getDynamicWebsiteBaseUrl } from './runtimeReleaseInfo';
 
 export const GITHUB_TOKEN_KEY = 'github_sync_token';
 export const GITHUB_REPO_KEY = 'github_sync_repo';
@@ -770,14 +771,15 @@ export const 构建GitHub代理地址 = (path: string): string => {
     const configured = 构建同步API地址(path);
     if (/^https?:\/\//i.test(configured)) return configured;
     if (是否原生Capacitor环境()) {
-        return `${PRIMARY_SYNC_API_BASE}${path}`;
+        return `${getDynamicWebsiteBaseUrl()}${path}`;
     }
     return configured;
 };
 
 export const 构建GitHub代理地址列表 = (path: string): string[] => {
     const primary = 构建GitHub代理地址(path);
-    const candidates = [primary, `${PRIMARY_SYNC_API_BASE}${path}`, `${BACKUP_SYNC_API_BASE}${path}`];
+    const dynamicOrigins = getCandidateWebsiteOrigins().map((origin) => `${origin}${path}`);
+    const candidates = [primary, ...dynamicOrigins, `${PRIMARY_SYNC_API_BASE}${path}`, `${BACKUP_SYNC_API_BASE}${path}`];
     return Array.from(new Set(candidates.filter(Boolean)));
 };
 

@@ -2,6 +2,7 @@ import type { 游戏物品, 物品生图结果 } from '../models/item';
 import type { 题材模式类型 } from '../models/system';
 import { 获取图片展示地址, 是否远程图片地址 } from './imageAssets';
 import { 获取预置物品图片URL, 精确匹配预置图片, 匹配结构化预置图片 } from '../data/presetItemImages';
+import { getCandidateWebsiteOrigins, isHostedWebsiteHostname } from '../services/runtimeReleaseInfo';
 
 const 读取物品生图历史 = (item?: 游戏物品 | null): 物品生图结果[] => {
     if (!Array.isArray(item?.图片档案?.生图历史)) return [];
@@ -140,9 +141,6 @@ export const 获取物品已选图标地址 = (item?: 游戏物品 | null): stri
 
 export const 物品已有可用图标 = (item?: 游戏物品 | null): boolean => Boolean(获取物品已选图标地址(item));
 
-const 预置图线上主站 = 'https://msjh.loc.cc';
-const 预置图线上备站 = 'https://msjh.bacon.de5.net';
-
 const 获取匹配的预置物品名称 = (item?: 游戏物品 | null): string => {
     if (!item || typeof item !== 'object') return '';
     const candidateNames = [
@@ -168,18 +166,22 @@ const 构建预置物品镜像地址列表 = (presetName: string, preferThumb = 
     const paths = preferThumb ? [thumbPath, fullPath] : [fullPath, thumbPath];
 
     const host = typeof window !== 'undefined' ? String(window.location?.hostname || '').toLowerCase() : '';
-    const isPrimaryHost = host === 'msjh.loc.cc';
-    const isBackupHost = host === 'msjh.bacon.de5.net';
+    const isHostedOrigin = isHostedWebsiteHostname(host);
+    const candidateOrigins = getCandidateWebsiteOrigins();
 
     const urls: string[] = [];
-    if (isPrimaryHost || isBackupHost) {
+    if (isHostedOrigin) {
         for (const p of paths) urls.push(p);
-        const otherOrigin = isPrimaryHost ? 预置图线上备站 : 预置图线上主站;
-        for (const p of paths) urls.push(`${otherOrigin}${p}`);
+        const currentOrigin = typeof window !== 'undefined' ? String(window.location?.origin || '').replace(/\/+$/, '') : '';
+        for (const origin of candidateOrigins) {
+            if (origin === currentOrigin) continue;
+            for (const p of paths) urls.push(`${origin}${p}`);
+        }
     } else {
         for (const p of paths) {
-            urls.push(`${预置图线上主站}${p}`);
-            urls.push(`${预置图线上备站}${p}`);
+            for (const origin of candidateOrigins) {
+                urls.push(`${origin}${p}`);
+            }
         }
     }
     return urls;

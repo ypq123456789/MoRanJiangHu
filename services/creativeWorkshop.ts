@@ -6,6 +6,7 @@ import { 规范化模式运行时配置 } from '../utils/modeRuntimeProfile';
 import { 规范化ComfyUI工作流JSON } from './ai/comfyWorkflowTools';
 import { 规范化酒馆预设 } from '../utils/tavernPreset';
 import { 读取云端游玩会话 } from './cloudPlayService';
+import { getCandidateWebsiteOrigins, getDynamicWebsiteBaseUrl } from './runtimeReleaseInfo';
 
 export const 已启用创意工坊模块存储键 = 'creative_workshop_enabled_modules';
 export const 本地创意工坊模块存储键 = 'creative_workshop_local_modules';
@@ -56,8 +57,7 @@ export const 获取创意工坊API基础地址 = (): string => {
     if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol) && !isNativeCapacitorEnvironment()) {
         return window.location.origin.replace(/\/+$/, '');
     }
-    const configured = typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl.trim() : '';
-    return (configured || 'https://msjh.loc.cc').replace(/\/+$/, '');
+    return getDynamicWebsiteBaseUrl();
 };
 
 const 构建创意工坊API地址 = (search = ''): string => {
@@ -72,9 +72,9 @@ const 规范化基础地址 = (value: unknown): string => (
 
 const 构建创意工坊列表API候选地址 = (): string[] => {
     const currentBase = 规范化基础地址(获取创意工坊API基础地址());
-    const releaseBase = 规范化基础地址(RELEASE_INFO.websiteUrl) || 'https://msjh.loc.cc';
+    const candidates = [currentBase, ...getCandidateWebsiteOrigins()];
     const seen = new Set<string>();
-    return [currentBase, releaseBase]
+    return candidates
         .filter(Boolean)
         .map((base) => `${base}${API_PATH}`)
         .filter((url) => {

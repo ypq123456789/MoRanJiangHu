@@ -7,6 +7,7 @@ import { extractSettingsSyncData, restoreSettingsSyncData, type 云同步恢复�
 import { 导出ZIP存档文件, 解析ZIP存档文件 } from './saveArchiveService';
 import * as dbService from './dbService';
 import { recordDiagnosticLog } from './diagnosticLog';
+import { getCandidateWebsiteOrigins, getDynamicWebsiteBaseUrl, isHostedWebsiteHostname } from './runtimeReleaseInfo';
 
 const OBJECT_STORAGE_ROOT_DIR = 'MoRanJiangHu';
 const OBJECT_STORAGE_SAVES_DIR = 'saves';
@@ -651,8 +652,8 @@ const 构建对象存储代理地址 = (): string => {
 
     const hostname = window.location.hostname.toLowerCase();
     const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-    if (hostname && hostname !== 'msjh.loc.cc' && !isLocalhost) {
-        return `${PRIMARY_SYNC_API_BASE}${OBJECT_STORAGE_PROXY_PATH}`;
+    if (hostname && !isHostedWebsiteHostname(hostname) && !isLocalhost) {
+        return `${getDynamicWebsiteBaseUrl()}${OBJECT_STORAGE_PROXY_PATH}`;
     }
     return configured;
 };
@@ -661,6 +662,7 @@ const 构建对象存储代理地址列表 = (): string[] => {
     const configured = 构建对象存储代理地址();
     const candidates = [
         configured,
+        ...getCandidateWebsiteOrigins().map((origin) => `${origin}${OBJECT_STORAGE_PROXY_PATH}`),
         `${PRIMARY_SYNC_API_BASE}${OBJECT_STORAGE_PROXY_PATH}`,
         `${BACKUP_SYNC_API_BASE}${OBJECT_STORAGE_PROXY_PATH}`
     ];

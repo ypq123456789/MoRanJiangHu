@@ -1,5 +1,6 @@
 import { RELEASE_INFO } from '../data/releaseInfo';
 import { isNativeCapacitorEnvironment } from '../utils/nativeRuntime';
+import { getDynamicWebsiteBaseUrl } from './runtimeReleaseInfo';
 import { 获取本地图片图床迁移状态 } from './dbService';
 import { 读取云端游玩会话 } from './cloudPlayService';
 
@@ -14,8 +15,7 @@ const SESSION_RENEW_GRACE_MS = 15 * 1000;
 
 const getOnlineApiBaseUrl = (): string => {
     if (!isNativeCapacitorEnvironment()) return '';
-    const configuredUrl = typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl.trim() : '';
-    return (configuredUrl || 'https://msjh.loc.cc').replace(/\/+$/, '');
+    return getDynamicWebsiteBaseUrl();
 };
 
 const buildOnlineHttpUrl = (): string => `${getOnlineApiBaseUrl()}${HEARTBEAT_PATH}`;

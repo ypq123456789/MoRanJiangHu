@@ -76,7 +76,9 @@ const recalculateWeight = (items: any[]) => items.reduce((sum, item) => (
 
 const BODY_PARTS = ['头部', '胸部', '腹部', '左手', '右手', '左腿', '右腿'];
 
-const applyCharacterEffect = (nextCharacter: any, target: string, value: number) => {
+const COMBAT_BUFF_ATTRS = new Set(['防御', '防御力', '身法', '攻击', '攻击力']);
+
+const applyCharacterEffect = (nextCharacter: any, target: string, value: number, sourceItem?: any) => {
     if (!target || !Number.isFinite(value)) return false;
     if (target === '全身血量') {
         let touched = false;
@@ -90,6 +92,26 @@ const applyCharacterEffect = (nextCharacter: any, target: string, value: number)
             touched = true;
         });
         return touched;
+    }
+    if (COMBAT_BUFF_ATTRS.has(target)) {
+        const buffName = getSafeText(sourceItem?.名称, `${target}增益`);
+        const normAttr = target === '攻击' ? '攻击力' : target === '防御' ? '防御力' : target;
+        const signed = value >= 0 ? `+${value}` : `${value}`;
+        const list = Array.isArray(nextCharacter.玩家BUFF) ? [...nextCharacter.玩家BUFF] : [];
+        const existingIndex = list.findIndex((b: any) => getSafeText(b?.名称) === buffName);
+        const entry = {
+            名称: buffName,
+            描述: getSafeText(sourceItem?.描述) || `使用「${buffName}」获得的临时增益`,
+            效果: `${normAttr}${signed}`,
+            结束时间: ''
+        };
+        if (existingIndex >= 0) {
+            list[existingIndex] = entry;
+        } else {
+            list.push(entry);
+        }
+        nextCharacter.玩家BUFF = list;
+        return true;
     }
     const current = getSafeNumber(nextCharacter[target], Number.NaN);
     if (!Number.isFinite(current)) return false;
@@ -113,11 +135,23 @@ const applyConsumableEffect = (character: any, selectedItem: any) => {
     }
 
     const effects = 规范化消耗品使用效果(item);
+    let appliedCount = 0;
     effects.forEach((effect: any) => {
         const target = getSafeText(effect?.目标属性);
         const value = getSafeNumber(effect?.数值);
-        applyCharacterEffect(nextCharacter, target, value);
+        if (applyCharacterEffect(nextCharacter, target, value, item)) {
+            appliedCount += 1;
+        }
     });
+
+    if (appliedCount === 0) {
+        const itemName = getSafeText(item?.名称, '该道具');
+        return {
+            nextCharacter: character,
+            message: `${itemName}属于战斗/对敌类道具或暂无可直接对自身生效的属性，请在对应剧情中使用`,
+            consumed: false
+        };
+    }
 
     const count = getSafeNumber(item?.堆叠数量, 1);
     if (count > 1) {

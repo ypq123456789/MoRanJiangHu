@@ -4034,11 +4034,68 @@ const 标准化子宫档案 = (raw: any): any | undefined => {
     return 标准化子宫档案值(raw);
 };
 
+const 提取对象已发生亲密行为 = (records: unknown, targetName?: string): { 已发生行为: Set<string>; 是否已失贞: boolean } => {
+    const acts = new Set<string>();
+    if (!Array.isArray(records)) return { 已发生行为: acts, 是否已失贞: false };
+    const normalizedTarget = typeof targetName === 'string' ? targetName.trim() : '';
+    for (const r of records) {
+        if (!r?.是否已发生 || typeof r?.类型 !== 'string') continue;
+        if (normalizedTarget) {
+            const objName = typeof r?.第一次对象 === 'string' ? r.第一次对象.trim() : '';
+            if (!objName || objName !== normalizedTarget) continue;
+        }
+        const act = r.类型.trim();
+        if (act) acts.add(act);
+    }
+    return { 已发生行为: acts, 是否已失贞: acts.has('阴道交') };
+};
+
+const 合并亲密边界档案对象 = (leftRaw: any, rightRaw: any): any => {
+    const left = leftRaw && typeof leftRaw === 'object' && !Array.isArray(leftRaw) ? leftRaw : null;
+    const right = rightRaw && typeof rightRaw === 'object' && !Array.isArray(rightRaw) ? rightRaw : null;
+    if (!left && !right) return leftRaw ?? rightRaw;
+    if (!left) return { ...right };
+    if (!right) return { ...left };
+
+    const mergedThresholds = (left.ASD部位阈值 || right.ASD部位阈值)
+        ? {
+            ...(left.ASD部位阈值 && typeof left.ASD部位阈值 === 'object' ? left.ASD部位阈值 : {}),
+            ...(right.ASD部位阈值 && typeof right.ASD部位阈值 === 'object' ? right.ASD部位阈值 : {})
+        }
+        : undefined;
+    const mergedOthers = (left.对他人边界 || right.对他人边界)
+        ? (() => {
+            const out: Record<string, any> = {};
+            const leftMap = left.对他人边界 && typeof left.对他人边界 === 'object' && !Array.isArray(left.对他人边界) ? left.对他人边界 : {};
+            const rightMap = right.对他人边界 && typeof right.对他人边界 === 'object' && !Array.isArray(right.对他人边界) ? right.对他人边界 : {};
+            for (const key of new Set([...Object.keys(leftMap), ...Object.keys(rightMap)])) {
+                const l = leftMap[key];
+                const r = rightMap[key];
+                out[key] = (l && typeof l === 'object' && r && typeof r === 'object')
+                    ? 合并亲密边界档案对象(l, r)
+                    : (r ?? l);
+            }
+            return out;
+        })()
+        : undefined;
+
+    return {
+        ...left,
+        ...right,
+        ...(right.ASD权重 || left.ASD权重 ? { ASD权重: right.ASD权重 || left.ASD权重 } : {}),
+        ...(mergedThresholds ? { ASD部位阈值: mergedThresholds } : {}),
+        ...(mergedOthers ? { 对他人边界: mergedOthers } : {})
+    };
+};
+
 /** 亲密边界档案一致性收口：部位边界[].ASD值 必须等于 ASD部位阈值 中同名行为的阈值。
  *  AI 常把两份结构各写一套数值（玩家实测：阈值 亲吻30/抚摸40/手交55/口交65/阴道交80/肛交90，
  *  边界却只有 5 条且 ASD值 40/30/50/80/90），以阈值表为准同步边界条目；数组/对象两种形态都支持。
  *  仅覆盖同名行为，阈值表没有的行为条目原样保留。 */
-export const 同步亲密边界ASD阈值 = (档案: any): any | undefined => {
+export const 同步亲密边界ASD阈值 = (
+    档案: any,
+    options?: { 首次亲密记录?: any[]; 跳过对他人校准?: boolean }
+): any | undefined => {
     if (!档案 || typeof 档案 !== 'object') return 档案;
     const 阈值表 = 档案.ASD部位阈值;
     const 边界原始 = 档案.部位边界;
@@ -4063,7 +4120,15 @@ export const 同步亲密边界ASD阈值 = (档案: any): any | undefined => {
             if (sub.ASD权重 && typeof sub.ASD权重 === 'object') {
                 sub.ASD权重 = 归一化ASD权重(sub.ASD权重);
             }
-            cleanedOthers[name] = 按原型校准亲密边界档案(sub);
+            if (options?.跳过对他人校准) {
+                cleanedOthers[name] = sub;
+            } else {
+                const targetActs = 提取对象已发生亲密行为(options?.首次亲密记录, name);
+                cleanedOthers[name] = 按原型校准亲密边界档案(sub, {
+                    是否已失贞: Boolean(sub.已失贞) || targetActs.是否已失贞,
+                    已发生行为: targetActs.已发生行为
+                });
+            }
         }
         nextArchive.对他人边界 = cleanedOthers;
     }
@@ -4610,7 +4675,26 @@ const 规范化NPC叙事名称 = (npc: any, realName: string): string | undefine
     return raw;
 };
 
-const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
+const 校准NPC亲密边界 = (npc: any): any => {
+    if (!npc || typeof npc !== 'object' || !npc.亲密边界档案 || typeof npc.亲密边界档案 !== 'object') {
+        return npc;
+    }
+    const { 已发生行为 } = 提取对象已发生亲密行为(npc.首次亲密记录);
+    const 是否已失贞 = Boolean(npc?.失贞档案?.是否失贞 || npc?.是否处女 === false);
+    return {
+        ...npc,
+        亲密边界档案: 按原型校准亲密边界档案(
+            同步亲密边界ASD阈值(npc.亲密边界档案, { 首次亲密记录: npc.首次亲密记录 }),
+            { 是否已失贞, 已发生行为 }
+        )
+    };
+};
+
+const 标准化单个NPC = (
+    rawNpc: any,
+    fallbackIndex: number,
+    options?: { skipBoundaryPrototypeCalibration?: boolean }
+): any => {
     let npc = rawNpc && typeof rawNpc === 'object' ? rawNpc : {};
     if (是否仅闻名NPC(npc)) return { ...npc, 记忆: 标准化NPC记忆(npc.记忆) };
     if (npc.来源 === '正文提及' && npc.关系状态 === '已闻其名' && npc.是否在场) {
@@ -4761,15 +4845,17 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
         : 推断性别 === '男娘'
             ? 合并失贞档案(原始失贞档案, 男娘肛交失贞档案)
             : undefined;
-    const 已发生行为集合 = new Set<string>(
-        Array.isArray(首次亲密记录)
-            ? 首次亲密记录.filter((r: any) => r?.是否已发生 && typeof r?.类型 === 'string').map((r: any) => r.类型.trim())
-            : []
-    );
-    const 亲密边界档案 = 按原型校准亲密边界档案(
-        同步亲密边界ASD阈值(npc?.亲密边界档案),
-        { 是否已失贞: Boolean(失贞档案?.是否失贞), 已发生行为: 已发生行为集合 }
-    );
+    const { 已发生行为: 已发生行为集合 } = 提取对象已发生亲密行为(首次亲密记录);
+    const syncedBoundary = 同步亲密边界ASD阈值(npc?.亲密边界档案, {
+        首次亲密记录,
+        跳过对他人校准: options?.skipBoundaryPrototypeCalibration === true
+    });
+    const 亲密边界档案 = options?.skipBoundaryPrototypeCalibration
+        ? syncedBoundary
+        : 按原型校准亲密边界档案(syncedBoundary, {
+            是否已失贞: Boolean(失贞档案?.是否失贞),
+            已发生行为: 已发生行为集合
+        });
 
     return {
         ...npc其他字段,
@@ -4866,9 +4952,14 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
     };
 };
 
-const 合并NPC对象 = (leftRaw: any, rightRaw: any, fallbackIndex: number): any => {
-    const left = 标准化单个NPC(leftRaw, fallbackIndex);
-    const right = 标准化单个NPC(rightRaw, fallbackIndex);
+const 合并NPC对象 = (
+    leftRaw: any,
+    rightRaw: any,
+    fallbackIndex: number,
+    options?: { skipBoundaryPrototypeCalibration?: boolean }
+): any => {
+    const left = 标准化单个NPC(leftRaw, fallbackIndex, { skipBoundaryPrototypeCalibration: true });
+    const right = 标准化单个NPC(rightRaw, fallbackIndex, { skipBoundaryPrototypeCalibration: true });
     const leftNameKey = 归一化键(left?.姓名);
     const rightNameKey = 归一化键(right?.姓名);
     const shouldPreserveLeftId = NPC占位身份疑似同一人(left, right) || (!!leftNameKey && leftNameKey === rightNameKey);
@@ -4981,9 +5072,23 @@ const 合并NPC对象 = (leftRaw: any, rightRaw: any, fallbackIndex: number): an
         { forceFemaleMajor: mergedGender === '女' && mergedIsMajor }
     );
 
+    const rawMergedBoundary = 合并亲密边界档案对象(leftRaw?.亲密边界档案, rightRaw?.亲密边界档案);
+    const syncedMergedBoundary = 同步亲密边界ASD阈值(rawMergedBoundary, {
+        首次亲密记录: mergedFirstIntimacyRecords,
+        跳过对他人校准: options?.skipBoundaryPrototypeCalibration === true
+    });
+    const { 已发生行为: mergedOccurredActs } = 提取对象已发生亲密行为(mergedFirstIntimacyRecords);
+    const mergedIntimacyBoundary = options?.skipBoundaryPrototypeCalibration
+        ? syncedMergedBoundary
+        : 按原型校准亲密边界档案(syncedMergedBoundary, {
+            是否已失贞: Boolean(mergedSexLossArchive?.是否失贞),
+            已发生行为: mergedOccurredActs
+        });
+
     return {
         ...left,
         ...right,
+        ...(mergedIntimacyBoundary !== undefined ? { 亲密边界档案: mergedIntimacyBoundary } : {}),
         id: shouldPreserveLeftId
             ? (取首个非空文本(left.id, right.id, `npc_${fallbackIndex}`) || `npc_${fallbackIndex}`)
             : (取首个非空文本(right.id, left.id, `npc_${fallbackIndex}`) || `npc_${fallbackIndex}`),
@@ -5081,13 +5186,16 @@ const 合并NPC对象 = (leftRaw: any, rightRaw: any, fallbackIndex: number): an
     };
 };
 
-const 合并同名NPC列表 = (list: any[]): any[] => {
+const 合并同名NPC列表 = (
+    list: any[],
+    options?: { skipBoundaryPrototypeCalibration?: boolean }
+): any[] => {
     if (!Array.isArray(list)) return [];
     const merged: any[] = [];
     const nameIndexMap = new Map<string, number>();
 
     list.filter((rawNpc) => !是否应丢弃NPC条目(rawNpc)).forEach((rawNpc, index) => {
-        const normalized = 标准化单个NPC(rawNpc, index);
+        const normalized = 标准化单个NPC(rawNpc, index, { skipBoundaryPrototypeCalibration: true });
         const nameKey = 归一化键(normalized?.姓名);
         const nameMatchedIndex = nameKey ? nameIndexMap.get(nameKey) : undefined;
         const targetIndex = typeof nameMatchedIndex === 'number' ? nameMatchedIndex : -1;
@@ -5100,7 +5208,7 @@ const 合并同名NPC列表 = (list: any[]): any[] => {
             return;
         }
 
-        merged[targetIndex] = 合并NPC对象(merged[targetIndex], normalized, targetIndex);
+        merged[targetIndex] = 合并NPC对象(merged[targetIndex], normalized, targetIndex, options);
         const mergedNameKey = 归一化键(merged[targetIndex]?.姓名);
         if (mergedNameKey) nameIndexMap.set(mergedNameKey, targetIndex);
     });
@@ -5108,13 +5216,16 @@ const 合并同名NPC列表 = (list: any[]): any[] => {
     return merged;
 };
 
-const 合并占位NPC列表 = (list: any[], options?: { 合并精确同名?: boolean }): any[] => {
+const 合并占位NPC列表 = (
+    list: any[],
+    options?: { 合并精确同名?: boolean; skipBoundaryPrototypeCalibration?: boolean }
+): any[] => {
     if (!Array.isArray(list)) return [];
     const merged: any[] = [];
     const nameIndexMap = new Map<string, number>();
 
     list.filter((rawNpc) => !是否应丢弃NPC条目(rawNpc)).forEach((rawNpc, index) => {
-        const normalized = 标准化单个NPC(rawNpc, index);
+        const normalized = 标准化单个NPC(rawNpc, index, { skipBoundaryPrototypeCalibration: true });
         const nameKey = 归一化键(normalized?.姓名);
         const exactMatchedIndex = nameKey && options?.合并精确同名 !== false ? nameIndexMap.get(nameKey) : undefined;
         const placeholderMatchedIndex = typeof exactMatchedIndex === 'number'
@@ -5146,7 +5257,7 @@ const 合并占位NPC列表 = (list: any[], options?: { 合并精确同名?: boo
                 关系: normalized?.关系
             }
         });
-        merged[targetIndex] = 合并NPC对象(merged[targetIndex], normalized, targetIndex);
+        merged[targetIndex] = 合并NPC对象(merged[targetIndex], normalized, targetIndex, options);
         if (previousNameKey && nameIndexMap.get(previousNameKey) === targetIndex) {
             nameIndexMap.delete(previousNameKey);
         }
@@ -5161,10 +5272,11 @@ const 规范化社交列表 = (raw?: any[], options?: { 合并同名?: boolean; 
     if (!Array.isArray(raw)) return [];
     const list = raw;
     const filtered = list.filter((npc) => !是否应丢弃NPC条目(npc));
-    const normalized = filtered.map((npc, index) => 标准化单个NPC(npc, index));
-    const merged = options?.合并同名 === false
-        ? 合并占位NPC列表(normalized, { 合并精确同名: true })
-        : 合并占位NPC列表(合并同名NPC列表(normalized));
+    const normalized = filtered.map((npc, index) => 标准化单个NPC(npc, index, { skipBoundaryPrototypeCalibration: true }));
+    const merged = (options?.合并同名 === false
+        ? 合并占位NPC列表(normalized, { 合并精确同名: true, skipBoundaryPrototypeCalibration: true })
+        : 合并占位NPC列表(合并同名NPC列表(normalized, { skipBoundaryPrototypeCalibration: true }), { skipBoundaryPrototypeCalibration: true })
+    ).map((npc) => 校准NPC亲密边界(npc));
     输出社交规范化调试('规范化社交列表', {
         inputCount: list.length,
         filteredCount: filtered.length,

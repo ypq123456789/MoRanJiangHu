@@ -1,4 +1,5 @@
 import { recordDiagnosticLog } from './diagnosticLog';
+import { getDynamicWebsiteBaseUrl, getResolvedRuntimeWebsiteOrigin } from './runtimeReleaseInfo';
 
 const IMAGE_HOST_UPLOAD_PROXY_PATH = '/api/image-host/upload';
 const DEFAULT_IMAGE_HOST_BASE = 'https://image1.bacon159.pp.ua';
@@ -41,11 +42,13 @@ const readEnvText = (value: unknown): string => (
 
 export const buildImageHostProxyUrl = (path: string): string => {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    const dynamicOrigin = getResolvedRuntimeWebsiteOrigin();
     const configuredBase = readEnvText(import.meta.env.VITE_SYNC_API_BASE_URL);
-    if (configuredBase) return `${configuredBase}${normalizedPath}`;
-    if (typeof window === 'undefined') return normalizedPath;
-    if (/^https?:$/i.test(window.location.protocol)) return normalizedPath;
-    return `${DEFAULT_SYNC_API_BASE}${normalizedPath}`;
+    if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+        return configuredBase ? `${configuredBase}${normalizedPath}` : normalizedPath;
+    }
+    const base = dynamicOrigin || configuredBase || getDynamicWebsiteBaseUrl() || DEFAULT_SYNC_API_BASE;
+    return `${base}${normalizedPath}`;
 };
 
 const 读取文本 = (value: unknown): string => (

@@ -4,6 +4,7 @@ import { getDiagnosticLogs, type DiagnosticLogEntry } from './diagnosticLog';
 import { recordDiagnosticLog } from './diagnosticLog';
 import { getCurrentAppRelease } from './appUpdate';
 import { buildDiagnosticDebugContext } from './diagnosticContext';
+import { getCandidateWebsiteOrigins, getDynamicWebsiteBaseUrl } from './runtimeReleaseInfo';
 
 const DAILY_LIMIT = 10;
 const RATE_LIMIT_STORAGE_KEY = 'moranjianghu.diagnosticReportRateLimit';
@@ -60,17 +61,18 @@ export const getDiagnosticReportQuota = (): { used: number; remaining: number; l
 };
 
 const buildApiBaseUrl = (): string => {
-    if (typeof window === 'undefined') return RELEASE_INFO.websiteUrl || 'https://msjh.loc.cc';
+    if (typeof window === 'undefined') return getDynamicWebsiteBaseUrl();
     const protocol = window.location.protocol;
     if ((protocol === 'http:' || protocol === 'https:') && !isNativeCapacitorEnvironment()) {
         return window.location.origin;
     }
-    return RELEASE_INFO.websiteUrl || 'https://msjh.loc.cc';
+    return getDynamicWebsiteBaseUrl();
 };
 
 const buildDiagnosticReportEndpoints = (): string[] => {
     const bases = [
         buildApiBaseUrl(),
+        ...getCandidateWebsiteOrigins(),
         RELEASE_INFO.websiteUrl,
         RELEASE_INFO.backupWebsiteUrl
     ]

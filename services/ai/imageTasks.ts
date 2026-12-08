@@ -1,4 +1,5 @@
 import { decompressSync, inflateSync, unzlibSync, unzipSync } from 'fflate';
+import { getDynamicWebsiteBaseUrl, isHostedWebsiteHostname } from '../runtimeReleaseInfo';
 import {
     获取已发现ComfyUI后端候选,
     标记ComfyUI后端近期不可用,
@@ -368,7 +369,7 @@ const 获取NovelAI代理基础地址 = (baseUrlRaw: string): string => {
     if (typeof window === 'undefined') return '';
 
     const location = window.location;
-    const websiteUrl = 清理末尾斜杠(String(RELEASE_INFO.websiteUrl || '')) || 'https://msjh.loc.cc';
+    const websiteUrl = getDynamicWebsiteBaseUrl();
     if (requiresRemoteSyncApi()) {
         const configured = 清理末尾斜杠(buildSyncApiUrl('/api/novelai'));
         return /^https?:\/\//i.test(configured)
@@ -378,7 +379,7 @@ const 获取NovelAI代理基础地址 = (baseUrlRaw: string): string => {
 
     const isHttpLike = location.protocol === 'http:' || location.protocol === 'https:';
     const isLocalHttpDev = isHttpLike && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-    if (isLocalHttpDev || location.hostname === 'msjh.bacon.de5.net' || /\.workers\.dev$/i.test(location.hostname)) {
+    if (isLocalHttpDev || isHostedWebsiteHostname(location.hostname) || /\.workers\.dev$/i.test(location.hostname)) {
         return '';
     }
 

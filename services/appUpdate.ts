@@ -2,6 +2,15 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { RELEASE_INFO } from '../data/releaseInfo';
 import { isCapacitorPluginAvailable, isNativeCapacitorEnvironment } from '../utils/nativeRuntime';
 import { NativeApkUpdater, type NativeApkUpdateProgress } from './nativeApkUpdater';
+import {
+    getCachedRuntimeReleaseInfo,
+    getCandidateWebsiteOrigins,
+    getDynamicSiteUrl,
+    getDynamicUpdateManifestUrls,
+    getDynamicWebsiteBaseUrl,
+    isHostedWebsiteHostname,
+    markWorkingWebsiteOrigin
+} from './runtimeReleaseInfo';
 
 const UPDATE_PROMPT_STORAGE_KEY = 'moranjianghu.lastPromptedUpdateRelease';
 
@@ -131,7 +140,7 @@ const setPromptedReleaseKey = (value: string) => {
 export const openExternalUrl = async (url: string): Promise<void> => {
     if (!url) return;
 
-    const resolvedUrl = url.startsWith('/') ? `${(typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl : 'https://msjh.loc.cc').replace(/\/+$/, '')}${url}` : url;
+    const resolvedUrl = url.startsWith('/') ? `${getDynamicWebsiteBaseUrl()}${url}` : url;
     window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
 };
 
@@ -168,10 +177,10 @@ const downloadBrowserFile = (url: string, filename: string): void => {
 };
 
 const resolveBrowserApkDownloadUrl = (rawUrl: string): string => {
-    const base = typeof window !== 'undefined' ? window.location.href : 'https://msjh.loc.cc';
+    const base = typeof window !== 'undefined' ? window.location.href : getDynamicWebsiteBaseUrl();
     const current = new URL(base);
-    const target = new URL(rawUrl, current.href);
-    if (/^(msjh\.bacon159\.pp\.ua|msjh\.bacon\.de5\.net|moranjianghu\.bacon159\.pp\.ua)$/i.test(current.hostname)) {
+    const target = new URL(getDynamicSiteUrl(rawUrl, '/api/apk/latest.apk'), current.href);
+    if (isHostedWebsiteHostname(current.hostname)) {
         target.protocol = current.protocol;
         target.host = current.host;
         const versionMatch = target.pathname.match(/\/MoRanJiangHu-v([^/?#]+\.apk)$/i);
@@ -221,34 +230,41 @@ const getCurrentInstalledApkFingerprint = async (): Promise<{ sha256?: string; f
 };
 
 export const fetchLatestUpdateManifest = async (): Promise<UpdateManifest | null> => {
-    if (!RELEASE_INFO.updateManifestUrl) return null;
+    const manifestUrls = getDynamicUpdateManifestUrls();
+    if (manifestUrls.length === 0) return null;
 
-    try {
-        const requestUrl = new URL(
-            RELEASE_INFO.updateManifestUrl,
-            typeof window !== 'undefined' ? window.location.href : 'https://msjh.bacon.de5.net'
-        );
-        requestUrl.searchParams.set('t', String(Date.now()));
-        const response = await fetch(requestUrl.toString(), {
-            cache: 'no-store',
-            headers: {
-                'Cache-Control': 'no-cache'
+    let lastError: unknown = null;
+    for (const candidateUrl of manifestUrls) {
+        try {
+            const requestUrl = new URL(
+                candidateUrl,
+                typeof window !== 'undefined' ? window.location.href : getDynamicWebsiteBaseUrl()
+            );
+            requestUrl.searchParams.set('t', String(Date.now()));
+            const response = await fetch(requestUrl.toString(), {
+                cache: 'no-store',
+                headers: {
+                    'Cache-Control': 'no-cache'
+                }
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
             }
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
 
-        const payload = await response.json() as UpdateManifestDocument | UpdateManifest;
-        if (payload && typeof payload === 'object' && 'latest' in payload && payload.latest) {
-            return payload.latest;
-        }
+            const payload = await response.json() as UpdateManifestDocument | UpdateManifest;
+            const manifest = payload && typeof payload === 'object' && 'latest' in payload && payload.latest
+                ? payload.latest
+                : (payload as UpdateManifest);
 
-        return payload as UpdateManifest;
-    } catch (error) {
-        console.warn('Failed to fetch update manifest:', error);
-        return null;
+            markWorkingWebsiteOrigin(manifest?.websiteUrl || requestUrl.origin);
+            return manifest;
+        } catch (error) {
+            lastError = error;
+        }
     }
+
+    console.warn('Failed to fetch update manifest from all endpoints:', lastError);
+    return null;
 };
 
 export const hasNewerRelease = (
@@ -288,7 +304,7 @@ const normalizeApkDownloadUrl = (rawUrl?: string): string => {
     if (!value) return '';
 
     try {
-        const baseUrl = typeof window !== 'undefined' ? window.location.href : 'https://msjh.bacon.de5.net';
+        const baseUrl = typeof window !== 'undefined' ? window.location.href : getDynamicWebsiteBaseUrl();
         return new URL(value, baseUrl).toString();
     } catch {
         return '';
@@ -296,6 +312,7 @@ const normalizeApkDownloadUrl = (rawUrl?: string): string => {
 };
 
 const resolveNativeApkDownloadUrls = (manifest: UpdateManifest): string[] => {
+    const runtimeRelease = getCachedRuntimeReleaseInfo();
     const rawCandidates = [
         ...(Array.isArray(manifest.apkUrls) ? manifest.apkUrls : []),
         // manifest.fullstackApkUrl 已于 2026-09-19 下线（<3MB 写入上限，无可用产物）：
@@ -304,7 +321,8 @@ const resolveNativeApkDownloadUrls = (manifest: UpdateManifest): string[] => {
         manifest.oneDriveDirectApkUrl,
         manifest.apkUrl,
         manifest.latestApkUrl,
-        RELEASE_INFO.apkDownloadUrl
+        getDynamicSiteUrl(runtimeRelease.apkDownloadUrl || RELEASE_INFO.apkDownloadUrl, '/api/apk/latest.apk'),
+        ...getCandidateWebsiteOrigins().map((origin) => `${origin}/api/apk/latest.apk`)
     ];
     const seen = new Set<string>();
 
@@ -411,23 +429,28 @@ const installUpdateInNativeApp = async (manifest: UpdateManifest) => {
 };
 
 export const downloadLatestApkPackage = async (): Promise<void> => {
+    const runtimeRelease = getCachedRuntimeReleaseInfo();
+    const fallbackApkUrl = getDynamicSiteUrl(
+        runtimeRelease.apkDownloadUrl || RELEASE_INFO.apkDownloadUrl,
+        '/api/apk/latest.apk'
+    );
     if (!isNativeCapacitorEnvironment()) {
-        const rawUrl = RELEASE_INFO.apkDownloadUrl;
+        const rawUrl = runtimeRelease.apkDownloadUrl || RELEASE_INFO.apkDownloadUrl || fallbackApkUrl;
         if (!rawUrl) throw new Error('缺少 APK 下载地址。');
         downloadBrowserFile(
             resolveBrowserApkDownloadUrl(rawUrl),
-            `MoRanJiangHu-v${RELEASE_INFO.versionName}.apk`
+            `MoRanJiangHu-v${runtimeRelease.versionName || RELEASE_INFO.versionName}.apk`
         );
         return;
     }
 
     const manifest = await fetchLatestUpdateManifest();
     const targetManifest: UpdateManifest = manifest || {
-        versionCode: RELEASE_INFO.versionCode,
-        versionName: RELEASE_INFO.versionName,
-        apkUrl: RELEASE_INFO.apkDownloadUrl,
-        apkSha256: RELEASE_INFO.apkSha256,
-        apkSize: RELEASE_INFO.apkSize
+        versionCode: runtimeRelease.versionCode || RELEASE_INFO.versionCode,
+        versionName: runtimeRelease.versionName || RELEASE_INFO.versionName,
+        apkUrl: fallbackApkUrl,
+        apkSha256: runtimeRelease.apkSha256 || RELEASE_INFO.apkSha256,
+        apkSize: runtimeRelease.apkSize || RELEASE_INFO.apkSize
     };
 
     await installUpdateInNativeApp(targetManifest);
@@ -470,7 +493,7 @@ export const checkForAppUpdate = async (options?: { silentNoUpdate?: boolean; au
         if (isNativeCapacitorEnvironment()) {
             await installUpdateInNativeApp(manifest);
         } else {
-            const rawUrl = manifest.apkUrl || RELEASE_INFO.apkDownloadUrl;
+            const rawUrl = manifest.apkUrl || getDynamicSiteUrl(getCachedRuntimeReleaseInfo().apkDownloadUrl || RELEASE_INFO.apkDownloadUrl, '/api/apk/latest.apk');
             if (rawUrl) {
                 await downloadBrowserFile(
                     resolveBrowserApkDownloadUrl(rawUrl),
