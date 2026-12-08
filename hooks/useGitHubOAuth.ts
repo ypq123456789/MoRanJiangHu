@@ -7,21 +7,22 @@ import {
     isMissingNativeSyncApiBaseUrl,
     isNativeCapacitorEnvironment
 } from '../utils/nativeRuntime';
+import { getDynamicWebsiteBaseUrl } from '../services/runtimeReleaseInfo';
 
 const TOKEN_KEY = 'github_sync_token';
 const OAUTH_STATE_KEY = 'github_oauth_pending_state';
 const GITHUB_OAUTH_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 const GITHUB_OAUTH_SCOPE = 'repo';
 const WEB_CALLBACK_PATH = '/oauth/github/callback';
-// APK 默认走网页桥接回调。GitHub OAuth App 只能登记一个 callback URL，
-// 当前主站/APK 桥接统一使用主域名；备用域名仅给 web_backup client 使用。
+// APK 默认走网页桥接回调；备用域名 1/2 各自拥有独立的 OAuth App，避免回调域名冲突。
 const DEFAULT_NATIVE_APP_LINK = 'https://msjh.loc.cc/oauth/github/callback';
 const DEFAULT_NATIVE_DEEP_LINK = 'com.moranjianghu.game://oauth/github/callback';
 const DEFAULT_PRIMARY_ORIGIN = 'https://msjh.loc.cc';
 const DEFAULT_BACKUP_ORIGIN = 'https://msjh.bacon.de5.net';
+const DEFAULT_BACKUP2_ORIGIN = 'https://msjh.bacon159.pp.ua';
 
 type GitHubOAuthSessionStatus = 'idle' | 'waiting' | 'exchanging' | 'success' | 'error';
-type GitHubOAuthClientType = 'web' | 'web_backup' | 'native';
+type GitHubOAuthClientType = 'web' | 'web_backup' | 'web_backup2' | 'native';
 
 export type GitHubOAuthSessionState = {
     status: GitHubOAuthSessionStatus;
@@ -46,11 +47,13 @@ type TokenExchangeResponse = {
 type GitHubOAuthRuntimeConfig = {
     githubClientId?: string;
     githubBackupClientId?: string;
+    githubBackup2ClientId?: string;
 };
 
 type ResolvedGitHubOAuthClientIds = {
     webGitHubClientId: string;
     backupGitHubClientId: string;
+    backup2GitHubClientId: string;
 };
 
 const createIdleOAuthSession = (): GitHubOAuthSessionState => ({
@@ -163,7 +166,7 @@ const normalizeCallbackUris = (value: unknown) => (
 );
 
 const normalizeOAuthClientType = (value: unknown): GitHubOAuthClientType => (
-    value === 'native' || value === 'web_backup' ? value : 'web'
+    value === 'native' || value === 'web_backup' || value === 'web_backup2' ? value : 'web'
 );
 
 const readPendingOAuthState = (): PendingOAuthState | null => {
@@ -308,11 +311,23 @@ const buildNativeBridgeDeepLink = (callbackUrl: string): string | null => {
     const state = readEnvString(url.searchParams.get('state'));
     if (!state.startsWith('native:')) return null;
 
+    const currentOrigin = `${url.protocol}//${url.host}`.replace(/\/+$/, '');
+    const backupOrigin = readEnvString(import.meta.env.VITE_GITHUB_BACKUP_ORIGIN).replace(/\/+$/, '') || DEFAULT_BACKUP_ORIGIN;
+    const backup2Origin = readEnvString(import.meta.env.VITE_GITHUB_BACKUP2_ORIGIN).replace(/\/+$/, '') || DEFAULT_BACKUP2_ORIGIN;
+    const matchedClientType: GitHubOAuthClientType = currentOrigin === backupOrigin
+        ? 'web_backup'
+        : currentOrigin === backup2Origin
+            ? 'web_backup2'
+            : 'web';
+    const bridgeRedirectUri = matchedClientType === 'web'
+        ? getNativeBridgeRedirectUri()
+        : new URL(WEB_CALLBACK_PATH, `${currentOrigin}/`).toString();
+
     const pendingState: PendingOAuthState = {
         state,
-        redirectUri: getNativeBridgeRedirectUri(),
-        clientType: 'web',
-        expectedCallbackUris: [getNativeBridgeRedirectUri(), getNativeDirectRedirectUri()],
+        redirectUri: bridgeRedirectUri,
+        clientType: matchedClientType,
+        expectedCallbackUris: [bridgeRedirectUri, getNativeDirectRedirectUri()],
         createdAt: Date.now()
     };
     const deepLinkUrl = new URL(getNativeDirectRedirectUri());
@@ -329,7 +344,9 @@ const getNativeDirectRedirectUri = () => {
 
 const getNativeBridgeRedirectUri = () => {
     const configured = readEnvString(import.meta.env.VITE_GITHUB_OAUTH_BRIDGE_REDIRECT_URI);
-    return configured || DEFAULT_NATIVE_APP_LINK;
+    if (configured) return configured;
+    const dynamicBase = getDynamicWebsiteBaseUrl();
+    return dynamicBase ? `${dynamicBase}${WEB_CALLBACK_PATH}` : DEFAULT_NATIVE_APP_LINK;
 };
 
 const shouldUseNativeDirectRedirect = () => (
@@ -340,27 +357,47 @@ const resolveWebOAuthClient = ({
     currentOrigin,
     primaryClientId,
     backupClientId,
+    backup2ClientId,
     primaryOrigin,
-    backupOrigin
+    backupOrigin,
+    backup2Origin
 }: {
     currentOrigin: string;
     primaryClientId: string;
     backupClientId?: string;
+    backup2ClientId?: string;
     primaryOrigin?: string;
     backupOrigin?: string;
+    backup2Origin?: string;
 }) => {
     const normalizedCurrentOrigin = currentOrigin.replace(/\/+$/, '');
     const normalizedPrimaryOrigin = readEnvString(primaryOrigin).replace(/\/+$/, '') || DEFAULT_PRIMARY_ORIGIN;
     const normalizedBackupOrigin = readEnvString(backupOrigin).replace(/\/+$/, '') || DEFAULT_BACKUP_ORIGIN;
+    const normalizedBackup2Origin = readEnvString(backup2Origin).replace(/\/+$/, '') || DEFAULT_BACKUP2_ORIGIN;
     const useBackupClient = normalizedCurrentOrigin === normalizedBackupOrigin && readEnvString(backupClientId).length > 0;
+    const useBackup2Client = !useBackupClient && normalizedCurrentOrigin === normalizedBackup2Origin && readEnvString(backup2ClientId).length > 0;
     // Always pin redirect_uri to the OAuth App's registered origin.
     // Localhost / preview / capacitor origins must not be sent to GitHub.
-    const redirectOrigin = useBackupClient ? normalizedBackupOrigin : normalizedPrimaryOrigin;
+    const redirectOrigin = useBackupClient
+        ? normalizedBackupOrigin
+        : useBackup2Client
+            ? normalizedBackup2Origin
+            : normalizedPrimaryOrigin;
+    const clientType: GitHubOAuthClientType = useBackupClient
+        ? 'web_backup'
+        : useBackup2Client
+            ? 'web_backup2'
+            : 'web';
+    const clientId = useBackupClient
+        ? readEnvString(backupClientId)
+        : useBackup2Client
+            ? readEnvString(backup2ClientId)
+            : primaryClientId;
     const redirectUri = new URL(WEB_CALLBACK_PATH, `${redirectOrigin}/`).toString();
     const currentCallbackUri = new URL(WEB_CALLBACK_PATH, currentOrigin).toString();
     return {
-        clientId: useBackupClient ? readEnvString(backupClientId) : primaryClientId,
-        clientType: useBackupClient ? 'web_backup' : 'web',
+        clientId,
+        clientType,
         redirectUri,
         // Accept either the registered callback or same-path callbacks that land on the current origin
         // after a proxy/host rewrite, then normalize back to redirectUri during exchange.
@@ -373,34 +410,41 @@ const resolveWebOAuthClient = ({
 const resolveGitHubOAuthClientIds = ({
     buildWebClientId,
     buildBackupClientId,
+    buildBackup2ClientId,
     runtimeWebClientId,
-    runtimeBackupClientId
+    runtimeBackupClientId,
+    runtimeBackup2ClientId
 }: {
     buildWebClientId: string;
     buildBackupClientId?: string;
+    buildBackup2ClientId?: string;
     runtimeWebClientId?: string;
     runtimeBackupClientId?: string;
+    runtimeBackup2ClientId?: string;
 }): ResolvedGitHubOAuthClientIds => ({
     webGitHubClientId: readEnvString(buildWebClientId) || readEnvString(runtimeWebClientId),
-    backupGitHubClientId: readEnvString(buildBackupClientId) || readEnvString(runtimeBackupClientId)
+    backupGitHubClientId: readEnvString(buildBackupClientId) || readEnvString(runtimeBackupClientId),
+    backup2GitHubClientId: readEnvString(buildBackup2ClientId) || readEnvString(runtimeBackup2ClientId)
 });
 
-const getWebOAuthClient = (primaryClientId: string, backupClientId?: string) => {
+const getWebOAuthClient = (primaryClientId: string, backupClientId?: string, backup2ClientId?: string) => {
     const currentOrigin = typeof window === 'undefined' ? DEFAULT_PRIMARY_ORIGIN : window.location.origin;
     return resolveWebOAuthClient({
         currentOrigin,
         primaryClientId,
         backupClientId,
+        backup2ClientId,
         primaryOrigin: import.meta.env.VITE_GITHUB_PRIMARY_ORIGIN,
-        backupOrigin: import.meta.env.VITE_GITHUB_BACKUP_ORIGIN
+        backupOrigin: import.meta.env.VITE_GITHUB_BACKUP_ORIGIN,
+        backup2Origin: import.meta.env.VITE_GITHUB_BACKUP2_ORIGIN
     });
 };
 
-const getWebRedirectUri = (primaryClientId = '', backupClientId = '') => {
+const getWebRedirectUri = (primaryClientId = '', backupClientId = '', backup2ClientId = '') => {
     if (typeof window === 'undefined') {
         return new URL(WEB_CALLBACK_PATH, `${DEFAULT_PRIMARY_ORIGIN}/`).toString();
     }
-    return getWebOAuthClient(primaryClientId, backupClientId).redirectUri;
+    return getWebOAuthClient(primaryClientId, backupClientId, backup2ClientId).redirectUri;
 };
 
 export function useGitHubOAuth() {
@@ -414,28 +458,46 @@ export function useGitHubOAuth() {
     const isNativeApp = isNativeCapacitorEnvironment();
     const buildWebGitHubClientId = readEnvString(import.meta.env.VITE_GITHUB_CLIENT_ID);
     const buildBackupGitHubClientId = readEnvString(import.meta.env.VITE_GITHUB_BACKUP_CLIENT_ID);
+    const buildBackup2GitHubClientId = readEnvString(import.meta.env.VITE_GITHUB_BACKUP2_CLIENT_ID);
     const runtimeConfigLoaded = isNativeApp || buildWebGitHubClientId.length > 0 || runtimeConfig !== null;
-    const { webGitHubClientId, backupGitHubClientId } = resolveGitHubOAuthClientIds({
+    const { webGitHubClientId, backupGitHubClientId, backup2GitHubClientId } = resolveGitHubOAuthClientIds({
         buildWebClientId: buildWebGitHubClientId,
         buildBackupClientId: buildBackupGitHubClientId,
+        buildBackup2ClientId: buildBackup2GitHubClientId,
         runtimeWebClientId: runtimeConfig?.githubClientId,
-        runtimeBackupClientId: runtimeConfig?.githubBackupClientId
+        runtimeBackupClientId: runtimeConfig?.githubBackupClientId,
+        runtimeBackup2ClientId: runtimeConfig?.githubBackup2ClientId
     });
-    const webOAuthClient = !isNativeApp ? getWebOAuthClient(webGitHubClientId, backupGitHubClientId) : null;
+    const webOAuthClient = !isNativeApp ? getWebOAuthClient(webGitHubClientId, backupGitHubClientId, backup2GitHubClientId) : null;
+    const nativeBridgeClient = isNativeApp
+        ? resolveWebOAuthClient({
+            currentOrigin: getDynamicWebsiteBaseUrl() || DEFAULT_PRIMARY_ORIGIN,
+            primaryClientId: readEnvString(runtimeConfig?.githubClientId) || webGitHubClientId,
+            backupClientId: readEnvString(runtimeConfig?.githubBackupClientId) || backupGitHubClientId,
+            backup2ClientId: readEnvString(runtimeConfig?.githubBackup2ClientId) || backup2GitHubClientId,
+            primaryOrigin: import.meta.env.VITE_GITHUB_PRIMARY_ORIGIN,
+            backupOrigin: import.meta.env.VITE_GITHUB_BACKUP_ORIGIN,
+            backup2Origin: import.meta.env.VITE_GITHUB_BACKUP2_ORIGIN
+        })
+        : null;
     const nativeGitHubClientId = readEnvString(import.meta.env.VITE_GITHUB_NATIVE_CLIENT_ID);
     const hasNativeGitHubClientId = nativeGitHubClientId.length > 0;
     const nativeDirectRedirectEnabled = isNativeApp && hasNativeGitHubClientId && shouldUseNativeDirectRedirect();
-    const oauthClientType: GitHubOAuthClientType = nativeDirectRedirectEnabled ? 'native' : 'web';
-    const githubClientId = oauthClientType === 'native' ? nativeGitHubClientId : (webOAuthClient?.clientId || webGitHubClientId);
+    const oauthClientType: GitHubOAuthClientType = nativeDirectRedirectEnabled
+        ? 'native'
+        : (nativeBridgeClient?.clientType || 'web');
+    const githubClientId = nativeDirectRedirectEnabled
+        ? nativeGitHubClientId
+        : (isNativeApp ? (nativeBridgeClient?.clientId || webGitHubClientId) : (webOAuthClient?.clientId || webGitHubClientId));
     const hasGitHubOAuthClientId = githubClientId.length > 0;
     const syncApiBaseUrl = useMemo(() => getSyncApiBaseUrl(), []);
     const missingNativeSyncApiBaseUrl = isNativeApp && isMissingNativeSyncApiBaseUrl();
     const oauthRedirectUri = useMemo(() => {
-        if (!isNativeApp) return getWebRedirectUri(webGitHubClientId, backupGitHubClientId);
-        return oauthClientType === 'native'
+        if (!isNativeApp) return getWebRedirectUri(webGitHubClientId, backupGitHubClientId, backup2GitHubClientId);
+        return nativeDirectRedirectEnabled
             ? getNativeDirectRedirectUri()
-            : getNativeBridgeRedirectUri();
-    }, [backupGitHubClientId, isNativeApp, oauthClientType, webGitHubClientId]);
+            : (nativeBridgeClient?.redirectUri || getNativeBridgeRedirectUri());
+    }, [backup2GitHubClientId, backupGitHubClientId, isNativeApp, nativeBridgeClient?.redirectUri, nativeDirectRedirectEnabled, webGitHubClientId]);
     const nativeDeepLinkUri = useMemo(() => getNativeDirectRedirectUri(), []);
 
     const resetOAuthSession = useCallback(() => {
@@ -646,7 +708,8 @@ export function useGitHubOAuth() {
                 if (!released) {
                     setRuntimeConfig({
                         githubClientId: readEnvString(data.githubClientId),
-                        githubBackupClientId: readEnvString(data.githubBackupClientId)
+                        githubBackupClientId: readEnvString(data.githubBackupClientId),
+                        githubBackup2ClientId: readEnvString(data.githubBackup2ClientId)
                     });
                 }
             } catch {
@@ -715,12 +778,12 @@ export function useGitHubOAuth() {
         }
 
         const useNativeDirectCallback = isNativeApp && oauthClientType === 'native' && shouldUseNativeDirectRedirect();
-        const webOAuthClient = !isNativeApp ? getWebOAuthClient(webGitHubClientId, backupGitHubClientId) : null;
+        const webOAuthClient = !isNativeApp ? getWebOAuthClient(webGitHubClientId, backupGitHubClientId, backup2GitHubClientId) : null;
         const redirectUri = !isNativeApp
-            ? webOAuthClient?.redirectUri || getWebRedirectUri(webGitHubClientId, backupGitHubClientId)
+            ? webOAuthClient?.redirectUri || getWebRedirectUri(webGitHubClientId, backupGitHubClientId, backup2GitHubClientId)
             : useNativeDirectCallback
                 ? getNativeDirectRedirectUri()
-                : getNativeBridgeRedirectUri();
+                : (nativeBridgeClient?.redirectUri || getNativeBridgeRedirectUri());
         const expectedCallbackUris = !isNativeApp
             ? webOAuthClient?.expectedCallbackUris || [redirectUri]
             : useNativeDirectCallback
@@ -779,7 +842,7 @@ export function useGitHubOAuth() {
         } finally {
             setIsLoggingIn(false);
         }
-    }, [backupGitHubClientId, githubClientId, isNativeApp, missingNativeSyncApiBaseUrl, oauthClientType, runtimeConfigLoaded, webGitHubClientId]);
+    }, [backup2GitHubClientId, backupGitHubClientId, githubClientId, isNativeApp, missingNativeSyncApiBaseUrl, nativeBridgeClient?.redirectUri, oauthClientType, runtimeConfigLoaded, webGitHubClientId]);
 
     return {
         token,

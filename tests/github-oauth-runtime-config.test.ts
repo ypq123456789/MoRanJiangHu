@@ -7,6 +7,7 @@ describe('GitHub OAuth 运行时公开配置', () => {
             env: {
                 GITHUB_CLIENT_ID: 'primary-client',
                 GITHUB_BACKUP_CLIENT_ID: 'backup-client',
+                GITHUB_BACKUP2_CLIENT_ID: 'backup2-client',
                 GITHUB_CLIENT_SECRET: 'secret-value'
             }
         });
@@ -15,7 +16,8 @@ describe('GitHub OAuth 运行时公开配置', () => {
         const payload = await response.json();
         expect(payload).toEqual({
             githubClientId: 'primary-client',
-            githubBackupClientId: 'backup-client'
+            githubBackupClientId: 'backup-client',
+            githubBackup2ClientId: 'backup2-client'
         });
         expect(JSON.stringify(payload)).not.toContain('secret-value');
     });
@@ -26,7 +28,8 @@ describe('GitHub OAuth 运行时公开配置', () => {
         expect(response.status).toBe(200);
         await expect(response.json()).resolves.toEqual({
             githubClientId: '',
-            githubBackupClientId: ''
+            githubBackupClientId: '',
+            githubBackup2ClientId: ''
         });
     });
 });

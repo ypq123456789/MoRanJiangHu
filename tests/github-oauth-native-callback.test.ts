@@ -89,23 +89,43 @@ describe('GitHub OAuth APK 回调兜底', () => {
         const result = __githubOAuthTestUtils.resolveGitHubOAuthClientIdsForTest({
             buildWebClientId: '',
             buildBackupClientId: '',
+            buildBackup2ClientId: '',
             runtimeWebClientId: 'runtime-primary-client',
-            runtimeBackupClientId: 'runtime-backup-client'
+            runtimeBackupClientId: 'runtime-backup-client',
+            runtimeBackup2ClientId: 'runtime-backup2-client'
         });
 
         expect(result.webGitHubClientId).toBe('runtime-primary-client');
         expect(result.backupGitHubClientId).toBe('runtime-backup-client');
+        expect(result.backup2GitHubClientId).toBe('runtime-backup2-client');
+    });
+
+    it('备用2域名网页端使用备用2 GitHub OAuth App 和备用2回调地址', () => {
+        const result = __githubOAuthTestUtils.resolveWebOAuthClientForTest({
+            currentOrigin: 'https://msjh.bacon159.pp.ua',
+            primaryClientId: 'primary-client',
+            backupClientId: 'backup-client',
+            backup2ClientId: 'backup2-client'
+        });
+
+        expect(result.clientId).toBe('backup2-client');
+        expect(result.clientType).toBe('web_backup2');
+        expect(result.redirectUri).toBe('https://msjh.bacon159.pp.ua/oauth/github/callback');
+        expect(result.expectedCallbackUris).toEqual(['https://msjh.bacon159.pp.ua/oauth/github/callback']);
     });
 
     it('构建时 Client ID 已注入时优先使用构建配置', () => {
         const result = __githubOAuthTestUtils.resolveGitHubOAuthClientIdsForTest({
             buildWebClientId: 'build-primary-client',
             buildBackupClientId: 'build-backup-client',
+            buildBackup2ClientId: 'build-backup2-client',
             runtimeWebClientId: 'runtime-primary-client',
-            runtimeBackupClientId: 'runtime-backup-client'
+            runtimeBackupClientId: 'runtime-backup-client',
+            runtimeBackup2ClientId: 'runtime-backup2-client'
         });
 
         expect(result.webGitHubClientId).toBe('build-primary-client');
         expect(result.backupGitHubClientId).toBe('build-backup-client');
+        expect(result.backup2GitHubClientId).toBe('build-backup2-client');
     });
 });
