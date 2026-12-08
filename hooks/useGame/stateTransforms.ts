@@ -34,7 +34,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import type { 境界配置 } from '../../utils/realmConfig';
 import { NPC调试日志已启用 } from '../../utils/debugFlags';
 import { 整理NPC简介文本 } from '../../utils/npcBioText';
-import { 夹紧百分比数值 } from '../../utils/intimacyBoundary';
+import { 夹紧百分比数值, 归一化ASD权重 } from '../../utils/intimacyBoundary';
 
 const 深拷贝 = <T,>(data: T): T => JSON.parse(JSON.stringify(data)) as T;
 
@@ -4044,6 +4044,9 @@ export const 同步亲密边界ASD阈值 = (档案: any): any | undefined => {
         const clamped = 夹紧百分比数值(nextArchive[field]);
         if (clamped !== undefined) nextArchive[field] = clamped;
     });
+    if (nextArchive.ASD权重 && typeof nextArchive.ASD权重 === 'object') {
+        nextArchive.ASD权重 = 归一化ASD权重(nextArchive.ASD权重);
+    }
     if (!阈值表 || typeof 阈值表 !== 'object' || Array.isArray(阈值表) || !边界原始) return nextArchive;
     const 取阈值 = (名称: string): number | null => {
         const 候选 = Object.keys(阈值表 as Record<string, unknown>).find((k) => k.trim() === 名称.trim());

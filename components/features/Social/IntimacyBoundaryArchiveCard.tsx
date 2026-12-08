@@ -128,10 +128,16 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                         亲密边界档案
                     </span>
                     <span
-                        title="由好感度(40%) + 场所私密度(25%) + 当前欲望值(35%)加权计算 ASD 当前值，对照各部位阈值循序渐进解锁。"
+                        title={`由好感度(${evalResult.权重.好感}%) + 场所私密度(${evalResult.权重.私密度}%) + 当前欲望值(${evalResult.权重.欲望}%)加权计算 ASD 当前值，对照各部位阈值循序渐进解锁。`}
                         className={`cursor-help rounded border border-fuchsia-700/40 bg-fuchsia-950/20 text-fuchsia-300 ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
                     >
                         ASD 反荡妇机制
+                    </span>
+                    <span
+                        title={evalResult.原型简介}
+                        className={`cursor-help rounded border border-pink-700/40 bg-pink-950/20 text-pink-200 ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
+                    >
+                        {evalResult.边界原型}
                     </span>
                 </div>
                 <span
@@ -188,7 +194,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                             4. ASD 反荡妇机制（循序渐进部位阶梯）
                         </div>
                         <div className={`text-gray-400 ${compact ? 'text-[8px]' : 'text-[10px]'}`}>
-                            好感度(40%) + 场所私密度(25%) + 当前欲望值(35%) 加权得出当前值，刻度线已直连下方对应部位。
+                            好感度({evalResult.权重.好感}%) + 场所私密度({evalResult.权重.私密度}%) + 当前欲望值({evalResult.权重.欲望}%) 加权得出当前值，刻度线已直连下方对应部位。
                         </div>
                     </div>
                     <div className="rounded border border-fuchsia-800/40 bg-black/40 px-2.5 py-1 text-right">
@@ -231,9 +237,9 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                     })}
                 </div>
 
-                {/* SVG 刻度连线层：桌面端 6 列时把进度条上的每个阈值点精确连到下方卡片中心 */}
+                {/* SVG 刻度连线层：桌面端把进度条上的每个阈值点精确连到下方单行各卡片中心 */}
                 {stepCount > 0 && (
-                    <div className={compact ? 'hidden' : 'hidden md:block w-full h-6 overflow-visible'}>
+                    <div className={compact ? 'hidden' : 'w-full h-6 overflow-visible'}>
                         <svg
                             viewBox="0 0 600 24"
                             preserveAspectRatio="none"
@@ -267,8 +273,11 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                     </div>
                 )}
 
-                {/* 部位阶梯网格 */}
-                <div className={`grid gap-1.5 ${compact ? 'mt-2 grid-cols-3' : 'mt-2 md:mt-0 grid-cols-3 md:grid-cols-6'}`}>
+                {/* 部位阶梯网格：桌面端强制单行 repeat(stepCount, 1fr) 避开全局 md:grid-cols-6 覆盖，确保与上方 SVG 连线严格对齐 */}
+                <div
+                    className={`grid ${compact ? 'mt-2 grid-cols-3 gap-1.5' : 'mt-0 gap-1'}`}
+                    style={!compact && stepCount > 0 ? { gridTemplateColumns: `repeat(${stepCount}, minmax(0, 1fr))` } : undefined}
+                >
                     {evalResult.部位阶梯.map((item) => (
                         <div
                             key={item.部位}
@@ -281,7 +290,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                                             ? 'ASD 分数已够，但好感 / 私密度 / 欲望前置尚未全部达标'
                                             : `还差 ${item.差值} 点 ASD 才可解锁`
                             }`}
-                            className={`cursor-help rounded border p-1.5 text-center ${
+                            className={`cursor-help rounded border text-center min-w-0 ${compact ? 'p-1.5' : 'px-1 py-1.5'} ${
                                 item.通过
                                     ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-200'
                                     : item.数值够但前置卡住
@@ -289,15 +298,15 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                                         : 'border-fuchsia-900/25 bg-black/30 text-gray-300'
                             }`}
                         >
-                            <div className={compact ? 'text-[10px] font-bold' : 'text-[11px] font-bold'}>{item.部位}</div>
+                            <div className={compact ? 'text-[10px] font-bold truncate' : 'text-[11px] font-bold truncate'}>{item.部位}</div>
                             <div className={`font-mono text-gray-400 ${compact ? 'text-[9px]' : 'text-[10px]'}`}>阈值 {item.阈值}</div>
-                            <div className={`mt-0.5 font-medium ${compact ? 'text-[9px]' : 'text-[10px]'}`}>
+                            <div className={`mt-0.5 font-medium truncate ${compact ? 'text-[9px]' : 'text-[10px]'}`}>
                                 {!evalResult.是否自愿
                                     ? '绕过ASD'
                                     : item.通过
                                         ? '✓ 可发生'
                                         : item.数值够但前置卡住
-                                            ? '待前置达标'
+                                            ? '待前置'
                                             : `差 ${item.差值}`}
                             </div>
                         </div>

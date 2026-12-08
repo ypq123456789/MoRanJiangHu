@@ -133,3 +133,44 @@ describe('场所私密度推断与 ASD 门控判定', () => {
         expect(ready.下一部位?.差值).toBe(7);
     });
 });
+
+describe('边界原型与自定义权重动态排序', () => {
+    it('不同原型使用不同的默认权重与部位顺序', () => {
+        const conservative = 评估亲密边界判定({
+            archive: { 边界原型: '传统保守型', 当前欲望值: 60 },
+            好感度: 80,
+            场所私密度: 95
+        });
+        expect(conservative.权重).toEqual({ 好感: 50, 私密度: 30, 欲望: 20 });
+        expect(conservative.部位阶梯.map((i) => i.部位)).toEqual(['亲吻', '抚摸', '阴道交', '手交', '乳交', '口交', '肛交']);
+
+        const separated = 评估亲密边界判定({
+            archive: { 边界原型: '身心分离型', 当前欲望值: 80 },
+            好感度: 30,
+            场所私密度: 60
+        });
+        expect(separated.权重).toEqual({ 好感: 15, 私密度: 15, 欲望: 70 });
+        expect(separated.部位阶梯.map((i) => i.部位)).toEqual(['抚摸', '手交', '乳交', '阴道交', '口交', '肛交', '亲吻']);
+        expect(separated.状态).toBe('ready');
+        expect(separated.已解锁部位.map((i) => i.部位)).toEqual(['抚摸', '手交', '乳交', '阴道交', '口交', '肛交']);
+        expect(separated.下一部位?.部位).toBe('亲吻');
+    });
+
+    it('支持自定义 ASD权重 并自动归一化到 100%', () => {
+        const custom = 评估亲密边界判定({
+            archive: {
+                边界原型: '自定义',
+                ASD权重: { 好感: 2, 私密度: 1, 欲望: 1 },
+                好感阈值: 40,
+                私密度阈值: 60,
+                欲望阈值: 40,
+                当前欲望值: 60
+            },
+            好感度: 80,
+            场所私密度: 80
+        });
+        expect(custom.权重).toEqual({ 好感: 50, 私密度: 25, 欲望: 25 });
+        // 80*0.5 + 80*0.25 + 60*0.25 = 40 + 20 + 15 = 75
+        expect(custom.ASD当前值).toBe(75);
+    });
+});

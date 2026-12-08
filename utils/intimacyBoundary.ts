@@ -9,6 +9,88 @@ export interface 部位ASD阶梯项 {
     差值: number;
 }
 
+export interface ASD权重配置 {
+    好感: number;
+    私密度: number;
+    欲望: number;
+}
+
+export interface 亲密边界原型定义 {
+    名称: string;
+    简介: string;
+    默认权重: ASD权重配置;
+    默认好感阈值: number;
+    默认私密度阈值: number;
+    默认欲望阈值: number;
+    默认部位阈值: Record<string, number>;
+}
+
+export const 亲密边界原型预设表: Record<string, 亲密边界原型定义> = {
+    标准渐进型: {
+        名称: '标准渐进型',
+        简介: '常规恋爱节奏：轻度亲密 → 边缘侍奉 → 实质插入，好感与氛围到位后循序渐进。',
+        默认权重: { 好感: 40, 私密度: 25, 欲望: 35 },
+        默认好感阈值: 50,
+        默认私密度阈值: 80,
+        默认欲望阈值: 50,
+        默认部位阈值: { 亲吻: 30, 抚摸: 40, 手交: 55, 乳交: 60, 口交: 65, 阴道交: 80, 肛交: 85 }
+    },
+    唯情纯爱型: {
+        名称: '唯情纯爱型',
+        简介: '最看重感情与承诺（好感权重最高），不太受一时情欲左右。',
+        默认权重: { 好感: 55, 私密度: 25, 欲望: 20 },
+        默认好感阈值: 65,
+        默认私密度阈值: 85,
+        默认欲望阈值: 45,
+        默认部位阈值: { 亲吻: 35, 抚摸: 48, 手交: 62, 乳交: 68, 口交: 72, 阴道交: 82, 肛交: 90 }
+    },
+    传统保守型: {
+        名称: '传统保守型',
+        简介: '未突破前视口/手/乳等边缘侍奉比正常房事更羞耻，突破后门槛会逐步回落。',
+        默认权重: { 好感: 50, 私密度: 30, 欲望: 20 },
+        默认好感阈值: 70,
+        默认私密度阈值: 90,
+        默认欲望阈值: 55,
+        默认部位阈值: { 亲吻: 40, 抚摸: 55, 阴道交: 75, 手交: 82, 乳交: 84, 口交: 86, 肛交: 92 }
+    },
+    名声礼法型: {
+        名称: '名声礼法型',
+        简介: '极度忌惮旁人与名声风险（私密度权重最高），私密绝对安全时才肯松动。',
+        默认权重: { 好感: 35, 私密度: 45, 欲望: 20 },
+        默认好感阈值: 60,
+        默认私密度阈值: 92,
+        默认欲望阈值: 50,
+        默认部位阈值: { 亲吻: 35, 抚摸: 45, 手交: 60, 乳交: 65, 口交: 70, 阴道交: 80, 肛交: 88 }
+    },
+    欲望驱动型: {
+        名称: '欲望驱动型',
+        简介: '体质敏感或容易被氛围点燃（欲望权重最高），情欲上来后防线迅速松动。',
+        默认权重: { 好感: 25, 私密度: 20, 欲望: 55 },
+        默认好感阈值: 40,
+        默认私密度阈值: 70,
+        默认欲望阈值: 40,
+        默认部位阈值: { 亲吻: 20, 抚摸: 30, 手交: 45, 乳交: 50, 口交: 55, 阴道交: 70, 肛交: 80 }
+    },
+    身心分离型: {
+        名称: '身心分离型',
+        简介: '风尘/放浪型：肉体接触与房事阈值很低，唯独把「亲吻」留给真心人（最高门槛）。',
+        默认权重: { 好感: 15, 私密度: 15, 欲望: 70 },
+        默认好感阈值: 20,
+        默认私密度阈值: 50,
+        默认欲望阈值: 30,
+        默认部位阈值: { 抚摸: 20, 手交: 25, 乳交: 30, 阴道交: 35, 口交: 45, 肛交: 65, 亲吻: 85 }
+    },
+    擦边守贞型: {
+        名称: '擦边守贞型',
+        简介: '极力守住初夜与后庭底线，愿意用边缘方式缓解，但实质插入门槛极高。',
+        默认权重: { 好感: 40, 私密度: 25, 欲望: 35 },
+        默认好感阈值: 45,
+        默认私密度阈值: 80,
+        默认欲望阈值: 45,
+        默认部位阈值: { 亲吻: 25, 抚摸: 32, 手交: 42, 足交: 50, 口交: 60, 肛交: 88, 阴道交: 92 }
+    }
+};
+
 export type 亲密判定状态 =
     | 'non_consensual'
     | 'low_favor'
@@ -18,6 +100,9 @@ export type 亲密判定状态 =
     | 'ready';
 
 export interface 亲密边界评估结果 {
+    边界原型: string;
+    原型简介: string;
+    权重: ASD权重配置;
     是否自愿: boolean;
     好感度: number;
     好感阈值: number;
@@ -38,20 +123,30 @@ export interface 亲密边界评估结果 {
     描述: string;
 }
 
-const 默认部位阈值表: Record<string, number> = {
-    亲吻: 30,
-    抚摸: 40,
-    手交: 55,
-    口交: 65,
-    阴道交: 80,
-    肛交: 85
-};
-
 export const 夹紧百分比数值 = (value: unknown, fallback?: number): number | undefined => {
     if (value === null || value === undefined || value === '') return fallback;
     const num = Number(value);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(0, Math.min(100, Math.round(num)));
+};
+
+export const 归一化ASD权重 = (
+    rawWeight?: { 好感?: unknown; 私密度?: unknown; 欲望?: unknown } | null,
+    fallbackWeight: ASD权重配置 = { 好感: 40, 私密度: 25, 欲望: 35 }
+): ASD权重配置 => {
+    if (!rawWeight || typeof rawWeight !== 'object') return fallbackWeight;
+    const f = Number(rawWeight.好感);
+    const p = Number(rawWeight.私密度);
+    const d = Number(rawWeight.欲望);
+    const validF = Number.isFinite(f) && f >= 0 ? f : 0;
+    const validP = Number.isFinite(p) && p >= 0 ? p : 0;
+    const validD = Number.isFinite(d) && d >= 0 ? d : 0;
+    const sum = validF + validP + validD;
+    if (sum <= 0) return fallbackWeight;
+    const 好感 = Math.round((validF / sum) * 100);
+    const 私密度 = Math.round((validP / sum) * 100);
+    const 欲望 = Math.max(0, 100 - 好感 - 私密度);
+    return { 好感, 私密度, 欲望 };
 };
 
 /**
@@ -100,7 +195,6 @@ export const 推断场所私密度 = (
         }
     }
 
-    // 除主角与当前对象外若还有其他在场角色（>1 名 NPC 在场），每多 1 人扣减 15 点实时私密度
     const extraOthers = Number.isFinite(Number(presentOtherCount))
         ? Math.max(0, Math.trunc(Number(presentOtherCount)) - 1)
         : 0;
@@ -116,12 +210,18 @@ export const 计算ASD当前值 = (params: {
     场所私密度: number;
     当前欲望值: number;
     是否自愿?: boolean;
+    权重?: ASD权重配置;
 }): number | null => {
     if (params.是否自愿 === false) return null;
     const favor = 夹紧百分比数值(params.好感度, 0) ?? 0;
     const privacy = 夹紧百分比数值(params.场所私密度, 50) ?? 50;
     const desire = 夹紧百分比数值(params.当前欲望值, 0) ?? 0;
-    return Math.max(0, Math.min(100, Math.round(favor * 0.4 + privacy * 0.25 + desire * 0.35)));
+    const w = params.权重 || { 好感: 40, 私密度: 25, 欲望: 35 };
+    const total = w.好感 + w.私密度 + w.欲望 || 100;
+    return Math.max(
+        0,
+        Math.min(100, Math.round((favor * w.好感 + privacy * w.私密度 + desire * w.欲望) / total))
+    );
 };
 
 export const 评估亲密边界判定 = (params: {
@@ -135,6 +235,13 @@ export const 评估亲密边界判定 = (params: {
     const 好感度 = 夹紧百分比数值(params.好感度, 0) ?? 0;
     const 场所私密度 = 夹紧百分比数值(params.场所私密度, 55) ?? 55;
 
+    const rawProto = typeof archive.边界原型 === 'string' ? archive.边界原型.trim() : '';
+    const 匹配预设 = 亲密边界原型预设表[rawProto] || 亲密边界原型预设表.标准渐进型;
+    const 边界原型 = rawProto || 匹配预设.名称;
+    const 原型简介 = 亲密边界原型预设表[rawProto]?.简介
+        || (rawProto === '自定义' ? '根据角色专属经历与癖好定制的特殊边界顺序与权重。' : 匹配预设.简介);
+    const 权重 = 归一化ASD权重(archive.ASD权重, 匹配预设.默认权重);
+
     const 基准矜持度 = 夹紧百分比数值(archive.基准矜持度);
 
     // 兼容旧版 关系门槛 最小值或 基准矜持度 兜底推导 好感阈值
@@ -144,18 +251,18 @@ export const 评估亲密边界判定 = (params: {
     const 推导旧好感阈值 = 旧门槛列表.length > 0
         ? Math.min(...旧门槛列表)
         : (基准矜持度 !== undefined ? Math.max(20, Math.min(90, Math.round(基准矜持度 * 0.8))) : undefined);
-    const 好感阈值 = 夹紧百分比数值(archive.好感阈值, 推导旧好感阈值 ?? 50) ?? 50;
+    const 好感阈值 = 夹紧百分比数值(archive.好感阈值, 推导旧好感阈值 ?? 匹配预设.默认好感阈值) ?? 匹配预设.默认好感阈值;
 
     // 兼容旧版 场合敏感度 或 基准矜持度 兜底推导 私密度阈值
     const 推导私密度阈值 = 夹紧百分比数值(archive.场合敏感度) ?? (基准矜持度 !== undefined ? Math.max(40, Math.min(95, Math.round(基准矜持度 * 0.95))) : undefined);
     const 私密度阈值 = 夹紧百分比数值(
         archive.私密度阈值,
-        推导私密度阈值 !== undefined ? Math.max(40, Math.min(95, 推导私密度阈值)) : 80
-    ) ?? 80;
+        推导私密度阈值 !== undefined ? Math.max(40, Math.min(95, 推导私密度阈值)) : 匹配预设.默认私密度阈值
+    ) ?? 匹配预设.默认私密度阈值;
 
     // 兼容旧版 欲望基准 与 基准矜持度 兜底当前欲望与欲望阈值
-    const 推导欲望阈值 = 基准矜持度 !== undefined ? Math.max(25, Math.min(80, Math.round(基准矜持度 * 0.75))) : 50;
-    const 欲望阈值 = 夹紧百分比数值(archive.欲望阈值, 推导欲望阈值) ?? 50;
+    const 推导欲望阈值 = 基准矜持度 !== undefined ? Math.max(25, Math.min(80, Math.round(基准矜持度 * 0.75))) : 匹配预设.默认欲望阈值;
+    const 欲望阈值 = 夹紧百分比数值(archive.欲望阈值, 推导欲望阈值) ?? 匹配预设.默认欲望阈值;
     const 当前欲望值 = 夹紧百分比数值(archive.当前欲望值 ?? archive.欲望基准, 40) ?? 40;
 
     const 好感达标 = 好感度 >= 好感阈值;
@@ -163,7 +270,7 @@ export const 评估亲密边界判定 = (params: {
     const 欲望达标 = 当前欲望值 >= 欲望阈值;
     const 前置全部通过 = 是否自愿 && 好感达标 && 私密达标 && 欲望达标;
 
-    const ASD当前值 = 计算ASD当前值({ 好感度, 场所私密度, 当前欲望值, 是否自愿 });
+    const ASD当前值 = 计算ASD当前值({ 好感度, 场所私密度, 当前欲望值, 是否自愿, 权重 });
 
     const 原始阈值表 = archive.ASD部位阈值 && typeof archive.ASD部位阈值 === 'object' && !Array.isArray(archive.ASD部位阈值)
         ? archive.ASD部位阈值 as Record<string, unknown>
@@ -172,7 +279,7 @@ export const 评估亲密边界判定 = (params: {
         ? Object.entries(原始阈值表)
             .map(([部位, 值]) => ({ 部位: 部位.trim(), 阈值: 夹紧百分比数值(值) }))
             .filter((item): item is { 部位: string; 阈值: number } => Boolean(item.部位) && item.阈值 !== undefined)
-        : Object.entries(默认部位阈值表).map(([部位, 阈值]) => ({ 部位, 阈值 }));
+        : Object.entries(匹配预设.默认部位阈值).map(([部位, 阈值]) => ({ 部位, 阈值 }));
 
     部位条目.sort((a, b) => a.阈值 - b.阈值);
 
@@ -224,6 +331,9 @@ export const 评估亲密边界判定 = (params: {
     }
 
     return {
+        边界原型,
+        原型简介,
+        权重,
         是否自愿,
         好感度,
         好感阈值,
