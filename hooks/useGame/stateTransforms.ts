@@ -2896,6 +2896,26 @@ const 读取敏感点 = (obj: any): string | undefined => {
     return text;
 };
 
+/** 姿色等级枚举：女性 名器录查表用；男性为对应参照档。 */
+const 女性姿色等级列表 = ['凡姿', '秀美', '佳人', '绝色', '天仙'] as const;
+const 男性姿色等级列表 = ['凡貌', '清朗', '俊美', '绝世', '谪仙'] as const;
+
+/** 姿色等级兜底：AI 未写或写错枚举时，按角色定位稳定分配（主要角色偏高档、路人偏中低档），同名同角色结果恒定。 */
+const 推断姿色等级 = (npc: any, 性别文本: string): string => {
+    const 是女性系 = 性别文本 === '女' || 性别文本 === '扶她';
+    const 档位列表 = 是女性系 ? 女性姿色等级列表 : 男性姿色等级列表;
+    const 现值 = 取字段文本(npc, '姿色等级');
+    if (现值 && (档位列表 as readonly string[]).includes(现值)) return 现值;
+    const seed = [npc?.id, npc?.姓名, npc?.身份, 'beauty-tier'].map((value) => 规范化文本(value)).join('|');
+    const roll = 稳定区间整数(seed, 0, 99);
+    const 主要 = npc?.是否主要角色 === true;
+    if (roll < (主要 ? 5 : 28)) return 档位列表[0];
+    if (roll < (主要 ? 30 : 70)) return 档位列表[1];
+    if (roll < (主要 ? 60 : 90)) return 档位列表[2];
+    if (roll < (主要 ? 88 : 98)) return 档位列表[3];
+    return 档位列表[4];
+};
+
 const 亲密行为类型列表 = ['口交', '肛交', '阴道交', '乳交', '手交', '足交', '股交'] as const;
 type 亲密行为类型 = typeof 亲密行为类型列表[number];
 
@@ -4623,6 +4643,7 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
         );
     })();
     const 推断性别 = 推断NPC性别(npc);
+    const 姿色等级 = 推断姿色等级(npc, 推断性别);
     const 推断年龄 = 推断NPC年龄(npc, fallbackIndex);
     const 推断身份 = 规范化NPC身份(npc);
     const 推断关系状态 = 规范化NPC关系状态(npc);
@@ -4755,6 +4776,7 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
         ...(扶她设定 ? { 扶她设定 } : {}),
         ...(性癖 ? { 性癖 } : {}),
         ...(敏感点 ? { 敏感点 } : {}),
+        ...(姿色等级 ? { 姿色等级 } : {}),
         ...(名器档案 ? { 名器档案 } : {}),
         ...(子宫 ? { 子宫 } : {}),
         失贞档案,

@@ -779,6 +779,100 @@ const SocialModal: React.FC<Props> = ({
             </div>
         );
     };
+    const 当前亲密边界档案 = currentNPC && (currentNPC as any).亲密边界档案 && typeof (currentNPC as any).亲密边界档案 === 'object'
+        ? (currentNPC as any).亲密边界档案 as Record<string, any>
+        : null;
+    // 亲密边界档案数值展示：把提示词层维护的 矜持度/ASD/欲望/场合 数值、门槛与部位边界在前端可视化
+    const 亲密边界档案框: React.FC = () => {
+        if (!当前亲密边界档案) return null;
+        const 数值项: Array<{ 标签: string; 值: number }> = ([
+            ['基准矜持度', 当前亲密边界档案.基准矜持度],
+            ['ASD基准值', 当前亲密边界档案.ASD基准值],
+            ['欲望基准', 当前亲密边界档案.欲望基准],
+            ['场合敏感度', 当前亲密边界档案.场合敏感度]
+        ] as Array<[string, unknown]>)
+            .map(([标签, 原值]) => ({ 标签, 值: Number(原值) }))
+            .filter((项) => Number.isFinite(项.值));
+        const 关系门槛条目 = 当前亲密边界档案.关系门槛 && typeof 当前亲密边界档案.关系门槛 === 'object'
+            ? Object.entries(当前亲密边界档案.关系门槛 as Record<string, unknown>).filter(([, v]) => Number.isFinite(Number(v)))
+            : [];
+        const 部位阈值条目 = 当前亲密边界档案.ASD部位阈值 && typeof 当前亲密边界档案.ASD部位阈值 === 'object'
+            ? Object.entries(当前亲密边界档案.ASD部位阈值 as Record<string, unknown>).filter(([, v]) => Number.isFinite(Number(v)))
+            : [];
+        const 部位边界条目 = 当前亲密边界档案.部位边界 && typeof 当前亲密边界档案.部位边界 === 'object'
+            ? Object.entries(当前亲密边界档案.部位边界 as Record<string, any>)
+            : [];
+        const 越界反应 = typeof 当前亲密边界档案.越界反应 === 'string' ? 当前亲密边界档案.越界反应.trim() : '';
+        const 公开克制 = 当前亲密边界档案.公开场合克制;
+        if (数值项.length === 0 && 关系门槛条目.length === 0 && 部位阈值条目.length === 0 && 部位边界条目.length === 0 && !越界反应 && 公开克制 === undefined) return null;
+        return (
+            <div className="social-intimacy-archive mb-5 rounded-lg border border-fuchsia-900/35 bg-black/45 p-3">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-bold tracking-[0.22em] text-fuchsia-300">亲密边界档案</span>
+                    <span className="rounded border border-fuchsia-700/40 px-2 py-0.5 text-[10px] text-fuchsia-300 bg-fuchsia-950/20">ASD 反轻浮机制</span>
+                    {typeof 公开克制 === 'boolean' && (
+                        <span className={`rounded border px-2 py-0.5 text-[10px] ${公开克制 ? 'border-amber-500/40 text-amber-300 bg-amber-950/20' : 'border-gray-700/50 text-gray-400 bg-black/30'}`}>
+                            公开场合{公开克制 ? '克制' : '不设限'}
+                        </span>
+                    )}
+                </div>
+                {数值项.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2 mb-3 md:grid-cols-4">
+                        {数值项.map((项) => (
+                            <div key={项.标签} className="rounded border border-fuchsia-900/25 bg-black/35 p-2">
+                                <div className="mb-1 flex items-baseline justify-between gap-1">
+                                    <span className="text-[10px] text-gray-400">{项.标签}</span>
+                                    <span className="font-mono text-sm font-bold text-fuchsia-200">{Math.round(项.值)}</span>
+                                </div>
+                                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                                    <div
+                                        className="h-full rounded-full bg-gradient-to-r from-fuchsia-600/70 to-fuchsia-400/70"
+                                        style={{ width: `${Math.max(0, Math.min(100, 项.值))}%` }}
+                                    ></div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                {(关系门槛条目.length > 0 || 部位阈值条目.length > 0) && (
+                    <div className="mb-3 flex flex-wrap gap-1.5">
+                        {关系门槛条目.map(([行为, 门槛]) => (
+                            <span key={`gate_${行为}`} className="rounded border border-pink-900/40 bg-black/35 px-2 py-0.5 text-[10px] text-pink-200/85">
+                                {行为} · 好感≥{Number(门槛)}
+                            </span>
+                        ))}
+                        {部位阈值条目.map(([部位, 阈值]) => (
+                            <span key={`asd_${部位}`} className="rounded border border-fuchsia-900/40 bg-black/35 px-2 py-0.5 text-[10px] text-fuchsia-200/85">
+                                ASD阈值 · {部位} {Number(阈值)}
+                            </span>
+                        ))}
+                    </div>
+                )}
+                {部位边界条目.length > 0 && (
+                    <div className="mb-2 space-y-1.5">
+                        {部位边界条目.map(([部位, 边界]) => (
+                            <div key={`edge_${部位}`} className="rounded border border-fuchsia-900/25 bg-black/35 p-2 text-[11px] leading-relaxed text-pink-100/85">
+                                <span className="font-bold text-fuchsia-300">{部位}</span>
+                                {Number.isFinite(Number(边界?.阻止力度)) && <span className="text-gray-400"> · 阻止力度 {Number(边界.阻止力度)}</span>}
+                                {Number.isFinite(Number(边界?.ASD值)) && <span className="text-gray-400"> · ASD值 {Number(边界.ASD值)}</span>}
+                                {Array.isArray(边界?.替代建议) && 边界.替代建议.length > 0 && (
+                                    <div className="mt-1 text-[10px] text-emerald-200/80">替代：{边界.替代建议.join(' / ')}</div>
+                                )}
+                                {typeof 边界?.说明 === 'string' && 边界.说明.trim() && (
+                                    <div className="mt-1 text-[10px] text-gray-400">{边界.说明.trim()}</div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
+                {越界反应 && (
+                    <div className="rounded border border-red-900/35 bg-red-950/15 p-2 text-[11px] leading-relaxed text-red-100/85">
+                        <span className="font-bold text-red-300">越界反应：</span>{越界反应}
+                    </div>
+                )}
+            </div>
+        );
+    };
     const RelationTag: React.FC<{ label: string; value?: string; accent?: string }> = ({ label, value, accent = "text-cyan-300" }) => (
         <div className="social-relation-tag bg-black/30 border border-gray-800 rounded p-3 h-full">
             <div className="social-private-label text-[10px] text-gray-500 uppercase tracking-widest mb-2">{label}</div>
@@ -1078,6 +1172,12 @@ const SocialModal: React.FC<Props> = ({
                                                     <span className="max-w-[14rem] truncate text-[11px] leading-none bg-black/60 border border-wuxia-gold/20 px-2 py-1 rounded text-wuxia-gold/80 shadow-inner">LV.{规范化修真境界文本(currentNPC.境界)}</span>
                                                 )}
                                                 <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300">{currentNPC.身份}</span>
+                                                {(currentNPC as any).姿色等级 && (
+                                                    <span
+                                                        className="text-[11px] leading-none px-2 py-1 rounded border border-fuchsia-500/30 bg-fuchsia-950/30 text-fuchsia-200"
+                                                        title="姿色等级：女性按 凡姿/秀美/佳人/绝色/天仙 定级，男性按 凡貌/清朗/俊美/绝世/谪仙 定级，用于名器录查表"
+                                                    >姿色 · {(currentNPC as any).姿色等级}</span>
+                                                )}
                                                 <span className={`text-[11px] leading-none px-2 py-1 flex items-center gap-1 rounded border border-white/10 bg-black/60 ${当前角色已死亡 ? 'text-gray-300' : currentNPC.是否在场 ? 'text-emerald-400' : 'text-gray-500'}`}>
                                                     <span className={`w-1.5 h-1.5 rounded-full ${当前角色已死亡 ? 'bg-gray-400' : currentNPC.是否在场 ? 'bg-emerald-400 animate-pulse' : 'bg-gray-600'}`}></span>
                                                     {当前角色已死亡 ? '已故' : currentNPC.是否在场 ? '在场中' : '离场'}
@@ -1623,6 +1723,7 @@ const SocialModal: React.FC<Props> = ({
                                                         )}
 
                                                         <首次亲密档案框 />
+                                                        <亲密边界档案框 />
 
                                                         <div className="grid grid-cols-3 gap-2 mb-5">
                                                             {香闺部位列表.map((item) => {
@@ -1739,6 +1840,7 @@ const SocialModal: React.FC<Props> = ({
                                                         <PrivateTag label="男娘设定" value={读取男娘设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                         <PrivateTag label="扶她设定" value={读取扶她设定(currentNPC) || '暂无记录'} color="text-sky-300" />
                                                         <首次亲密档案框 />
+                                                        <亲密边界档案框 />
                                                         <div className="grid grid-cols-2 gap-3">
                                                             {香闺部位列表.map((item) => {
                                                                 const result = 读取香闺秘档图片结果(currentNPC, item.key);
