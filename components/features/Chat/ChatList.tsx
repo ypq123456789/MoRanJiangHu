@@ -32,6 +32,10 @@ interface Props {
     variableGenerationRunning?: boolean;
     /** 酒馆沙箱桥接回调：注入文本到输入框 / 发送消息 */
     onTavernAction?: (action: 酒馆沙箱动作) => void;
+    /** 可“编辑重跑/分叉”的 user 消息下标集合（有对应回档快照的最近回合） */
+    rerollableUserIndexes?: Set<number>;
+    /** 从该回合回档并把玩家输入放回输入框编辑重发；旧分支从活动历史移除，各回合自动存档仍留在存档谱系树 */
+    onEditRerollFromTurn?: (userIndex: number) => void;
 }
 
 type 流式草稿显示结构 = {
@@ -105,7 +109,7 @@ const 解析流式草稿显示 = (content: string): 流式草稿显示结构 => 
     };
 };
 
-const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, openingConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction }) => {
+const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistory, onPolishTurn, visualConfig, openingConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, renderCount = 10, suppressAutoScrollToken, forceScrollToken, variableGenerationRunning = false, onTavernAction, rerollableUserIndexes, onEditRerollFromTurn }) => {
     const normalizedRenderCount = Number.isFinite(renderCount) ? Math.max(1, Math.floor(renderCount)) : 10;
     const chatStyle = 构建区域文字样式(visualConfig, '聊天');
     const 紧凑字号 = 'var(--ui-compact-font-size, 14px)';
@@ -509,12 +513,25 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                     
                     // 2. User Input (Right aligned)
                     if (msg.role === 'user') {
+                        const canEditReroll = Boolean(onEditRerollFromTurn) && (!rerollableUserIndexes || rerollableUserIndexes.has(absoluteIdx));
                         return (
                              <div key={absoluteIdx} ref={(node) => { 消息容器Refs.current[absoluteIdx] = node; }} className="flex w-full justify-end animate-slide-in mb-8">
                                 <div className="relative max-w-[88%] sm:max-w-[80%] bg-ink-gray text-wuxia-gold px-3 py-3 sm:p-4 clip-message-right shadow-lg border-r-2 border-wuxia-gold" style={chatStyle}>
                                     <p className="whitespace-pre-wrap leading-relaxed text-base sm:text-lg">
                                         {msg.content}
                                     </p>
+                                    {canEditReroll && (
+                                        <div className="mt-2 flex justify-end">
+                                            <button
+                                                onClick={() => onEditRerollFromTurn?.(absoluteIdx)}
+                                                className="rounded-lg border border-wuxia-gold/40 px-2.5 py-1 text-wuxia-gold/85 transition-all hover:border-wuxia-gold hover:bg-wuxia-gold/10 hover:text-wuxia-gold"
+                                                style={{ fontSize: 微字号 }}
+                                                title="回档到此回合之前，把这条输入放回输入框编辑后重发（该回合之后的旧分支会被替换）"
+                                            >
+                                                ✎ 编辑重跑
+                                            </button>
+                                        </div>
+                                    )}
                                     <div className="text-gray-500 mt-2 text-right font-mono" style={{ fontSize: 微字号 }}>
                                         PLAYER ACTION
                                     </div>

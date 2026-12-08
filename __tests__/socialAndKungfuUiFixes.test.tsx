@@ -65,11 +65,13 @@ describe('SocialModal tabbed layout & mingqi consistency', () => {
         fireEvent.click(screen.getByRole('tab', { name: '绝世容颜' }));
         expect(screen.getByText(/眉眼清亮沉静/)).toBeTruthy();
 
-        // 切换到香闺密档选项卡，胸部名器显示为「无对应名器 / 无」而非截取描述正文
+        // 切换到香闺密档选项卡：女主三部位都显示真实名器（新策略不再保留「无对应名器」），
+        // 且名器名称是稳定生成的标签，不是截取的描述正文
         fireEvent.click(screen.getByRole('tab', { name: '香闺密档' }));
-        expect(screen.getByText('无对应名器')).toBeTruthy();
+        expect(screen.queryByText('无对应名器')).toBeNull();
         expect(screen.getByText('玉涡·含羞草')).toBeTruthy();
         expect(screen.getByText('金钱眼')).toBeTruthy();
+        expect(screen.getByText(/^(?:玉骨凝香|玲珑柔韵|雪肌蕴灵)$/u)).toBeTruthy();
 
         // 切换到私密图调试选项卡
         fireEvent.click(screen.getByRole('tab', { name: /私密图调试/ }));

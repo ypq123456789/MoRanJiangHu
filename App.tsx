@@ -1998,6 +1998,23 @@ const App: React.FC = () => {
         actions.pushNotification({ title: '已写入输入框', message: '行动文本已放入对话框，可直接发送或继续编辑。', tone: 'success' });
     }, [actions]);
 
+    // 从历史 user 消息发起“编辑重跑/分叉”：回档到该回合之前，把原输入放回输入框供修改后重发
+    const handleEditRerollFromTurn = React.useCallback((userIndex: number) => {
+        const msg = Array.isArray(state.历史记录) ? state.历史记录[userIndex] : null;
+        if (!msg || msg.role !== 'user') return;
+        const result = actions.handleEditRerollFromTurn?.(userIndex, String(msg.content || ''));
+        if (!result || !result.ok) {
+            actions.pushNotification?.({
+                title: '无法编辑重跑',
+                message: result?.message || '该回合缺少可回档快照。',
+                tone: 'error'
+            });
+            return;
+        }
+        chatDraftTokenRef.current += 1;
+        setChatDraftRequest({ text: result.input || String(msg.content || ''), token: chatDraftTokenRef.current });
+    }, [actions, state.历史记录]);
+
     // ─── 酒馆沙箱桥接回调 ───
     const handleTavernAction = React.useCallback((action: { type: string; action: string; value?: string; height?: number }) => {
         if (action.type !== 'tavern_sandbox') return;
@@ -3276,6 +3293,8 @@ const App: React.FC = () => {
                                     forceScrollToken={meta.chatForceScrollToken}
                                     variableGenerationRunning={meta.variableGenerationRunning}
                                     onTavernAction={handleTavernAction}
+                                    rerollableUserIndexes={meta.rerollableUserIndexes}
+                                    onEditRerollFromTurn={handleEditRerollFromTurn}
                                 />
                                 <InputArea 
                                     onSend={actions.handleSend} 

@@ -370,7 +370,7 @@ describe('NPC old save compatibility', () => {
         expect(byPart.get('屁穴')?.名称).toBe('幽韵天成');
     });
 
-    it('keeps explicit 无对应名器 for chest instead of slicing body description text and auto-heals corrupted saves', () => {
+    it('female majors get a real chest artifact instead of 无对应名器, and corrupted sliced names auto-heal', () => {
         const chestDesc = '无对应名器：双峰饱满坚挺且弹性十足，虽常被劲装束缚却曲线分明，乳晕浅粉、乳头敏感微翘。';
         const [freshNpc, legacyCorruptedNpc] = 规范化社交列表([
             {
@@ -397,13 +397,18 @@ describe('NPC old save compatibility', () => {
             }
         ], { 合并同名: false });
 
+        // 新策略（2026-12-08）：女主三个部位都必须有真实名器——AI 写的「无对应名器」被替换为稳定生成的名器条目
         const freshChest = freshNpc.名器档案.find((item: any) => item.部位 === '胸部');
-        expect(freshChest?.名称).toBe('无对应名器');
-        expect(freshChest?.品质).toBe('无');
+        expect(freshChest?.品质).not.toBe('无');
+        expect(freshChest?.名称).toMatch(/^(?:玉骨凝香|玲珑柔韵|雪肌蕴灵)$/u);
+        // 防误切：绝不把胸部描述正文当作名器名称
+        expect(freshChest?.名称).not.toContain('双峰');
 
+        // 旧档把描述正文误切为名器名称的情况：先自愈为“无对应名器”，再按新策略补成真实名器
         const healedChest = legacyCorruptedNpc.名器档案.find((item: any) => item.部位 === '胸部');
-        expect(healedChest?.名称).toBe('无对应名器');
-        expect(healedChest?.品质).toBe('无');
+        expect(healedChest?.品质).not.toBe('无');
+        expect(healedChest?.名称).toMatch(/^(?:玉骨凝香|玲珑柔韵|雪肌蕴灵)$/u);
+        expect(healedChest?.名称).not.toBe('双峰饱满坚挺且弹性十足');
     });
 
     it('filters impossible femboy vaginal records but keeps anal sex loss', () => {

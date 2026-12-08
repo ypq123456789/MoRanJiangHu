@@ -575,7 +575,7 @@ const 生成自动存档节点ID = (save: Omit<存档结构, 'id'>): string => {
 
 let 自动存档串行队列: Promise<void> = Promise.resolve();
 
-const 构建读档后重Roll快照 = (
+export const 构建读档后重Roll快照 = (
     save: 存档结构,
     loaded: {
         role: 角色数据结构;
@@ -606,7 +606,11 @@ const 构建读档后重Roll快照 = (
             break;
         }
     }
-    if (userIndex < 0 || !history.slice(userIndex + 1).some((item) => item?.role === 'assistant')) return null;
+    // 旧条件要求最后一条 user 之后必须还有 assistant，导致“发送后请求直接失败、只留下 user + 系统报错”的存档
+    // （或 user 之后什么都没写进历史）重建不出快照：重 Roll、重试变量、单阶段重试、编辑原文全部失效，
+    // 玩家反馈“失败时保存回首页，再进来既无法回档也无法清除报错重跑”。这类尾部的正确恢复动作就是
+    // 回档到 user 之前并重发输入（报错消息随之被清掉），所以只要定位到最后一条非空 user 输入即可重建。
+    if (userIndex < 0) return null;
     const 玩家输入 = String(history[userIndex]?.content || '').trim();
     if (!玩家输入) return null;
     return {

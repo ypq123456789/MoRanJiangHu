@@ -951,6 +951,22 @@ const 物品价值基准: Record<string, number> = {
     史诗: 500, 极品: 800, 传说: 2000, 神话: 5000
 };
 
+/** 货币碎块按真实残值计价（下品灵石等效）：碎灵石“三块不足半块”却按整块灵石计价是玩家明确反馈的不合理点。 */
+const 货币碎块价值规则: Array<{ 正则: RegExp; 价值: number }> = [
+    { 正则: /(碎灵石|灵石碎块|灵石碎片|灵石碎)/u, 价值: 0.2 },
+    { 正则: /(碎银|碎金|碎铜|银角碎|铜钱碎)/u, 价值: 0.1 }
+];
+
+/** 明确损坏语义（残破/半截等；不含可独立成卷的“残卷/残页/残篇”）→ 品质底价折算系数。 */
+const 损坏物品底价系数规则: Array<{ 正则: RegExp; 系数: number }> = [
+    { 正则: /(碎末|残渣|药渣|碎屑)/u, 系数: 0.1 },
+    { 正则: /(残破|残缺|破损|碎裂|断裂|半截|报废)/u, 系数: 0.3 }
+];
+
+/** 损坏比价收口用的损坏词与秘籍/任务道具豁免：残卷凑齐可研读，价值可能高于同型完好物，不参与折价。 */
+const 损坏比价正则 = /(残破|残缺|破损|碎裂|断裂|半截|报废)/u;
+const 损坏比价豁免类型 = new Set(['秘籍', '任务道具']);
+
 /** 背景物化的占位条目：耐久 1/1、价值 0、原类型只是「杂物」，等 AI 具体化条目来承接真实数值。 */
 const 是背景占位候选 = (item: any, rawType?: string): boolean => (
     typeof item?.ID === 'string'
@@ -982,7 +998,42 @@ const 补足物品占位数值 = (item: any): void => {
         item.最大耐久 = 0;
     }
     if (规范化非负数(item.价值, 0) <= 0 && !是否货币类型物品(item.类型)) {
-        item.价值 = 物品价值基准[品质档] || 物品价值基准.凡品;
+        const 名称 = 规范化文本(item.名称);
+        const 碎块规则 = 货币碎块价值规则.find((规则) => 规则.正则.test(名称));
+        if (碎块规则) {
+            item.价值 = 碎块规则.价值;
+        } else {
+            const 底价 = 物品价值基准[品质档] || 物品价值基准.凡品;
+            const 损坏规则 = 损坏物品底价系数规则.find((规则) => 规则.正则.test(名称));
+            item.价值 = 损坏规则 ? Math.max(0.1, Math.round(底价 * 损坏规则.系数 * 10) / 10) : 底价;
+        }
+    }
+};
+
+/** 损坏物品与同型完好品的比价收口：AI 给的残破品单价若不低于剥掉损坏词后的完好品，压到完好品的三成。
+ *  玩家反馈案例：残破雷光符 18 灵石 > 完整雷光符 5 灵石。只兜底明显倒挂，不动正常的损坏品估值。 */
+const 收口损坏物品比价 = (items: any[]): void => {
+    if (!Array.isArray(items) || items.length < 2) return;
+    const 完好单价 = new Map<string, number>();
+    for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const 名称 = 规范化文本(item.名称);
+        if (!名称 || 损坏比价正则.test(名称) || 损坏比价豁免类型.has(规范化文本(item.类型)) || 是否货币类型物品(item.类型)) continue;
+        const 价值 = 规范化非负数(item.价值, 0);
+        if (价值 > 0) 完好单价.set(名称, Math.max(完好单价.get(名称) ?? 0, 价值));
+    }
+    if (完好单价.size === 0) return;
+    for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const 名称 = 规范化文本(item.名称);
+        if (!名称 || !损坏比价正则.test(名称) || 损坏比价豁免类型.has(规范化文本(item.类型)) || 是否货币类型物品(item.类型)) continue;
+        const 完好名 = 名称.replace(损坏比价正则, '').replace(/^的/, '');
+        const 完好价值 = 完好单价.get(完好名);
+        if (!完好价值 || 完好价值 <= 0) continue;
+        const 损坏价值 = 规范化非负数(item.价值, 0);
+        if (损坏价值 >= 完好价值) {
+            item.价值 = Math.max(0.1, Math.round(完好价值 * 0.3 * 10) / 10);
+        }
     }
 };
 
@@ -1058,6 +1109,8 @@ export const 推断物品默认类型与描述 = (
             描述 = '坊市间通行的凡俗钱币，可用来购置日常所需。';
         } else if (/(清心|止血|伤药|金疮|活血|丹|散|药|丸)/u.test(cleanName)) {
             描述 = '随身备用的疗伤调息药散，关键时刻可解燃眉之急。';
+        } else if (/(拓印|阵图|阵纹|舆图|图纸|藏宝图)/u.test(cleanName)) {
+            描述 = '记载纹样或舆图的纸本，具体用途需待识货之人参详。';
         } else {
             描述 = '随身所得之物，尚待细察其用。';
         }
@@ -2745,7 +2798,11 @@ const 规范化角色物品容器映射 = (rawRole?: any, options?: 玩家BUFF�
         (role as any).金钱.货币桶 = rawMoney.货币桶;
     }
     // 占位数值收口：归并完成后统一补耐久/价值，避免把 AI 给出的真实数值顶成默认值
-    if (Array.isArray(role.物品列表)) role.物品列表.forEach((item: any) => 补足物品占位数值(item));
+    if (Array.isArray(role.物品列表)) {
+        role.物品列表.forEach((item: any) => 补足物品占位数值(item));
+        // 残破/半截类单价若倒挂高于同型完好品（AI 直接给值时会绕过底价折算），统一压回完好品三成。
+        收口损坏物品比价(role.物品列表);
+    }
     // 衣物不再在这里补：AI 建档时直接生成，兜底只在开局全部阶段落盘后由 `补齐开局基础衣着` 收尾。
     // 这里只修复 v2.0.14–v2.0.16 留下的兜底孤儿衣物（每个角色一次）。
     清理开局兜底衣着孤儿(role);
@@ -2845,7 +2902,9 @@ type 亲密行为类型 = typeof 亲密行为类型列表[number];
 const 标准化亲密行为类型 = (value: unknown): 亲密行为类型 | '' => {
     const text = 规范化文本(value).replace(/\s+/g, '');
     if (!text) return '';
-    if (/口交|口淫|口活|含弄|吮弄|舔弄/.test(text)) return '口交';
+    // 口交：明确词直接判定；仅含口部动作词（含弄/吮吸/舔弄…）时必须同现性器对象，含住指尖这类动作不算
+    if (/口交|口淫|口活|深喉/.test(text)) return '口交';
+    if (/(?:含弄|吮弄|吮吸|舔弄|舔舐|含住|口含)/.test(text) && /肉棒|阴茎|龟头|阳具|性器|下体|蜜穴|小穴|阴蒂|阴道|分身/.test(text)) return '口交';
     if (/肛交|后庭|屁穴|肛门/.test(text)) return '肛交';
     if (/阴道交|阴道|小穴|蜜穴|破处|初夜|失贞|性交|交合|同房/.test(text)) return '阴道交';
     if (/乳交|胸交|乳房/.test(text)) return '乳交';
@@ -3145,15 +3204,26 @@ const 标准化名器档案 = (raw: any, npc: any, options?: { forceFemaleMajor?
         const normalized = 标准化名器档案条目(item, npc);
         if (normalized) byPart.set(normalized.部位, normalized);
     });
+    // 女主（女性主要角色）三个部位都必须有真实名器：AI 漏报或写了“无名器”的部位一律补上稳定生成的名器条目。
+    // 非女主保持随机：整档缺失时不生成；已有档案但没有任何名器时只随机挑一个部位。
+    const 名器条目有效 = (item: any): boolean => Boolean(item?.品质 && item.品质 !== '无' && !/^无/.test(String(item?.名称 || '')));
     const shouldComplete = options?.forceFemaleMajor === true;
     if (!shouldComplete && byPart.size === 0) return undefined;
-    const hasFeatured = Array.from(byPart.values()).some((item) => item?.品质 && item.品质 !== '无' && !/^无/.test(String(item?.名称 || '')));
+    if (shouldComplete) {
+        名器档案部位列表.forEach((part) => {
+            if (!名器条目有效(byPart.get(part))) {
+                byPart.set(part, 生成默认名器档案条目(npc, part, true));
+            }
+        });
+        return 名器档案部位列表.map((part) => byPart.get(part));
+    }
+    const hasFeatured = Array.from(byPart.values()).some((item) => 名器条目有效(item));
     const featuredPart = hasFeatured
         ? ''
         : 名器档案部位列表[稳定区间整数(`${npc?.id || npc?.姓名 || 'npc'}:featured-secret-tag`, 0, 名器档案部位列表.length - 1)];
     名器档案部位列表.forEach((part) => {
         if (!byPart.has(part)) {
-            byPart.set(part, 生成默认名器档案条目(npc, part, shouldComplete && part === featuredPart));
+            byPart.set(part, 生成默认名器档案条目(npc, part, part === featuredPart));
         }
     });
     return 名器档案部位列表.map((part) => byPart.get(part));

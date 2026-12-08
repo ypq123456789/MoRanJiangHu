@@ -727,6 +727,10 @@ export default defineConfig(({ mode }) => {
         'dist/**',
         '.worktrees/**',
         '.tmp*/**',
+        // 本机遗留的发布副本 / 备份目录：不属于仓库源码，防止其内部测试被扫描执行
+        '.release-repo*/**',
+        '.workbuddy/**',
+        '.trash-*/**',
         'test-results/**',
         'tests/**/*.spec.mjs',
         'e2e/**/*.pw.mjs'

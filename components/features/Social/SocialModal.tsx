@@ -729,13 +729,17 @@ const SocialModal: React.FC<Props> = ({
     );
     const 首次亲密档案框: React.FC = () => {
         if (!当前失贞档案 && 当前首次亲密记录.length <= 0) return null;
-        const 详情提示 = (text?: string) => {
+        // 用命名分组 group/dtl：父级香闺秘档大卡片带通用 group 类，若用普通 group-hover，
+        // 悬停卡片任意位置都会同时弹出所有“详情”悬浮框（玩家反馈的识别范围过大问题）。
+        const 详情提示 = (text?: string, alignRight?: boolean) => {
             const value = typeof text === 'string' ? text.trim() : '';
             if (!value) return null;
             return (
-                <span className="group relative inline-flex">
+                <span className="group/dtl relative inline-flex">
                     <span className="cursor-help rounded border border-pink-500/30 px-1.5 py-0.5 text-[9px] text-pink-200/80">详情</span>
-                    <span className="pointer-events-none absolute left-0 top-full z-[100] mt-1 hidden w-72 rounded border border-pink-800/50 bg-black/95 p-2 text-[11px] leading-relaxed text-pink-100 shadow-xl group-hover:block">
+                    <span
+                        className={`pointer-events-none absolute top-full z-[100] mt-1 hidden w-72 max-w-[calc(100vw-2rem)] rounded border border-pink-800/50 bg-black/95 p-2 text-[11px] leading-relaxed text-pink-100 shadow-xl group-hover/dtl:block ${alignRight ? 'right-0' : 'left-0'}`}
+                    >
                         {value}
                     </span>
                 </span>
@@ -753,7 +757,7 @@ const SocialModal: React.FC<Props> = ({
                 </div>
                 {当前首次亲密记录.length > 0 && (
                     <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                        {当前首次亲密记录.map((record: any) => (
+                        {当前首次亲密记录.map((record: any, recordIdx: number) => (
                             <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 p-2 text-xs">
                                 <div className="mb-1 flex items-center justify-between gap-2">
                                     <span className="font-bold text-pink-300">{record.类型}</span>
@@ -761,7 +765,8 @@ const SocialModal: React.FC<Props> = ({
                                 </div>
                                 {record.是否已发生 ? (
                                     <div className="space-y-1 text-pink-100/85">
-                                        <div className="flex items-center gap-1.5"><span className="text-gray-500">第一次交给：</span><span>{record.第一次对象 || '未知对象'}</span>{详情提示(record.第一次描述)}</div>
+                                        {/* 右列卡片（md 双列布局下的奇数下标）悬浮框改向左展开，避免伸出视口右缘 */}
+                                        <div className="flex items-center gap-1.5"><span className="text-gray-500">第一次交给：</span><span>{record.第一次对象 || '未知对象'}</span>{详情提示(record.第一次描述, recordIdx % 2 === 1)}</div>
                                         <div><span className="text-gray-500">第一次时间：</span>{record.第一次时间 || '未知时间'}</div>
                                     </div>
                                 ) : (
