@@ -704,7 +704,10 @@ export default defineConfig(({ mode }) => {
             if (
               normalizedId.includes('/hooks/useGame/') ||
               normalizedId.endsWith('/hooks/useGame.ts') ||
-              normalizedId.includes('/services/ai/')
+              normalizedId.includes('/services/ai/') ||
+              // 桌面和手机设置共用日志页；让它与已有的诊断服务一起加载，
+              // 避免 Rollup 再抽出独立脚本，旧资源失效时连设置也打不开。
+              normalizedId.endsWith('/components/features/Settings/LogViewer.tsx')
             ) {
               return 'game-runtime';
             }

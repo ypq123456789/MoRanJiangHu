@@ -1,6 +1,7 @@
 import React from 'react';
 import type { VariableReviewActions } from '../../../../hooks/useGame/variableReviewActions';
 import { lazyImportWithReload } from '../../../../utils/lazyImportWithReload';
+import LogViewer from '../LogViewer';
 import {
     接口设置结构, 提示词结构, ThemePreset, 视觉设置结构, 节日结构, 聊天记录结构,
     游戏设置结构, 记忆配置结构, 记忆系统结构, NPC结构, TavernCommand, OpeningConfig, 剧情系统结构, 叙事状态结构
@@ -19,7 +20,6 @@ const TavernPresetSettings = React.lazy(() => lazyImportWithReload('mobile-setti
 const MemorySettings = React.lazy(() => lazyImportWithReload('mobile-settings-memory', () => import('../MemorySettings')));
 const HistoryViewer = React.lazy(() => lazyImportWithReload('mobile-settings-history-viewer', () => import('../HistoryViewer')));
 const ContextViewer = React.lazy(() => lazyImportWithReload('mobile-settings-context-viewer', () => import('../ContextViewer')));
-const LogViewer = React.lazy(() => lazyImportWithReload('mobile-settings-log-viewer', () => import('../LogViewer')));
 const WorkflowGraphSettings = React.lazy(() => lazyImportWithReload('mobile-settings-workflow-graph', () => import('../WorkflowGraphSettings')));
 const RecallModelSettings = React.lazy(() => lazyImportWithReload('mobile-settings-recall-model', () => import('../RecallModelSettings')));
 const MemorySummaryModelSettings = React.lazy(() => lazyImportWithReload('mobile-settings-memory-summary-model', () => import('../MemorySummaryModelSettings')));

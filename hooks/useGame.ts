@@ -50,7 +50,7 @@ import * as textAIService from '../services/ai/text';
 import { 终止全部ComfyUI生图任务 } from '../services/ai/image';
 import { recordDiagnosticLog } from '../services/diagnosticLog';
 import { useGameState } from './useGameState';
-import { isTurnProcessing, shouldPlayTurnNotification } from '../utils/turnNotificationState';
+import { getCompletedTurnTimestamp, isTurnProcessing, shouldPlayTurnNotification } from '../utils/turnNotificationState';
 import { 规范化接口设置, 获取当前接口配置, 获取主剧情接口配置, 获取剧情回忆接口配置, 获取记忆总结接口配置, 获取文章优化接口配置, 获取变量计算接口配置, 获取世界演变接口配置, 获取文生图接口配置, 获取场景文生图接口配置, 获取NSFW文生图接口配置, 获取生图词组转化器接口配置, 获取生图画师串预设, 获取词组转化器预设提示词, 接口配置是否可用, 刷新已发现ComfyUI后端缓存, 变量校准功能已启用 as 变量生成功能已启用 } from '../utils/apiConfig';
 import type { 当前可用接口结构 } from '../utils/apiConfig';
 import { 构建主要角色资源补全配置签名 } from '../utils/npcResourceCompletionSignature';
@@ -726,21 +726,27 @@ export const useGame = () => {
         设置NPC调试日志(gameConfig?.启用NPC调试日志 === true);
     }, [gameConfig?.启用NPC调试日志]);
 
-    const 上一次回合处理中Ref = useRef(false);
+    const 处理中会话代次Ref = useRef<number | null>(null);
+    const 上次空闲时正文时间Ref = useRef<number | undefined>(undefined);
     useEffect(() => {
-        const wasTurnProcessing = 上一次回合处理中Ref.current;
+        const generation = 会话代次Ref.current;
+        const wasTurnProcessing = 处理中会话代次Ref.current === generation;
         const turnProcessing = isTurnProcessing({ loading, postStoryQueueRunning: 后台队列处理中 });
-        上一次回合处理中Ref.current = turnProcessing;
+        处理中会话代次Ref.current = turnProcessing ? generation : null;
+        if (turnProcessing) return;
         if (shouldPlayTurnNotification({
             wasTurnProcessing,
             loading,
             postStoryQueueRunning: 后台队列处理中,
             view,
-            enabled: gameConfig.启用回合提示音 !== false
+            enabled: gameConfig.启用回合提示音 !== false,
+            history: 历史记录,
+            previousCompletedTurnAt: 上次空闲时正文时间Ref.current
         })) {
             import('../utils/turnNotificationSound').then(m => m.playTurnNotificationSound()).catch(() => {});
         }
-    }, [loading, 后台队列处理中, view, gameConfig.启用回合提示音]);
+        上次空闲时正文时间Ref.current = getCompletedTurnTimestamp(历史记录);
+    }, [loading, 后台队列处理中, view, gameConfig.启用回合提示音, 历史记录]);
 
     // --- Actions ---
     const 深拷贝 = <T,>(data: T): T => {

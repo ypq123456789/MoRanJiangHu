@@ -25,17 +25,19 @@ function 统计地图分支缺口(nodes: BranchNode[]) {
         names.add(node.名称.trim());
         children.set(key, names);
     }
-    const gaps = new Map<string, { count: number; description: string }>();
+    const gaps = new Map<string, { parentId?: string; count: number; description: string }>();
     for (const node of nodes) {
         const level = 下级类型[node?.层级 || ''];
         if (!level) continue;
         const key = JSON.stringify([地点标识(node), level]);
         const count = children.get(key)?.size || 0;
-        if (count < 2) gaps.set(key, { count, description: '「' + node.名称 + '」' +
+        if (count < 2) gaps.set(key, { parentId: node.ID, count, description: '「' + node.名称 + '」' +
             (node.ID ? '(' + node.ID + ')' : '') + ' 只有 ' + count + ' 个不同的' + level });
     }
     return gaps;
 }
+
+export const 列出待补地图分支 = (nodes: BranchNode[]) => Array.from(统计地图分支缺口(nodes).values());
 
 /** Incremental updates may repair old saves over several turns, but cannot introduce or widen gaps. */
 export function 查找地图分支缺口(nodes: BranchNode[], previous?: BranchNode[]): string[] {

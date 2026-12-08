@@ -32,6 +32,7 @@ export const 初始化世界与圣经V2 = async (params: {
         charData,
         openingConfig: config.openingConfig,
         apiConfig: config.directorApiConfig || config.apiConfig,
+        autoRetry: config.gameConfig?.启用自动重试 === true,
         stream: config.gameConfig?.启用非流式输出 !== true
     });
 

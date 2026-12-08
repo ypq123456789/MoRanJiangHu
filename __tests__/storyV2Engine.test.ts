@@ -194,6 +194,18 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(result.directorBible.世界观表层摘要).toContain('盐路刚开');
     });
 
+    it('维云将纪年对象和扁平地图并列输出时，两部分均能读取并接受完整性校验', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const map = nodes.map(({ 名称, ...n }, i) => i === 15 ? { ...n, Name: 名称 } : { ...n, 名称 });
+        const raw = `<世界观>${world}</世界观><世界基底>${JSON.stringify(era)},\n${JSON.stringify(map)}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`;
+        const requests = vi.mocked(chatClient.请求模型文本).mockResolvedValue(raw);
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledOnce();
+        expect(result.世界纪年?.开局年份).toBe(327);
+        expect(result.mapLayers.map(n => n.ID)).toEqual(nodes.map(n => n.ID));
+        expect(result.mapLayers[15].名称).toBe(nodes[15].名称);
+    });
+
     it('世界纪年缺年份时视为无效并触发修补轮补全，补上后钉进世界观', async () => {
         const { world, nodes, bible, era } = worldFixture();
         const requests = vi.mocked(chatClient.请求模型文本)
@@ -264,6 +276,147 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         expect(repair).toContain('地点6');
         expect(repair).toContain('地点2');
         expect(result.mapLayers.filter(n => n.父级ID === '6')).toHaveLength(2);
+    });
+
+    it('矿洞跳级和势力地盘异名只校对引用，保留已验收的地图、人物与势力设定', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const names: Record<string, string> = { '3': '青石村', '4': '散修盟营地', '8': '落霞山脉', '11': '青州城' };
+        const map = [
+            ...nodes.map(n => ({ ...n, 名称: names[n.ID] || n.名称 })),
+            { ID: 'mine', 名称: '荒废灵石矿洞', 层级: '子地点', 父级ID: '3', 描述: '村中封存的旧矿场' }
+        ];
+        const factions = bible.势力暗账.map((f, i) => [
+            { ...f, 名称: '散修盟', 地盘: ['青石村', '云平镇散修盟营地', '落霞山脉外围'] },
+            { ...f, 名称: '南岭魔宗暗桩', 地盘: ['废弃灵石矿洞'] },
+            { ...f, 名称: '大周皇朝青州镇守府', 地盘: ['青州郡城', '云平镇官道'] }
+        ][i] || f);
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: factions })}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify({
+                节点修正: [
+                    { ID: 'mine', 层级: '区地点', 父级ID: '3', 描述: '擅自改写的描述' },
+                    { ID: 'road', 名称: '云平镇官道', 层级: '区地点', 父级ID: '10' },
+                    { ID: '4', 名称: '擅自替换的营地', 层级: '大地点', 父级ID: '0' }
+                ],
+                地盘修正: [
+                    { 势力ID: 'FCT-001', 原地盘: '云平镇散修盟营地', 地点ID: '4' },
+                    { 势力ID: 'FCT-001', 原地盘: '落霞山脉外围', 地点ID: '8' },
+                    { 势力ID: 'FCT-002', 原地盘: '废弃灵石矿洞', 地点ID: 'mine' },
+                    { 势力ID: 'FCT-003', 原地盘: '青州郡城', 地点ID: '11' },
+                    { 势力ID: 'FCT-001', 原地盘: '青石村', 地点ID: '0' }
+                ]
+            }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        const repair = requests.mock.calls[1][1].at(-1)?.content || '';
+        expect(repair).toContain('云平镇散修盟营地');
+        expect(repair).toContain('荒废灵石矿洞');
+        expect(repair).not.toContain('伏笔台账');
+        expect(result.mapLayers).toHaveLength(map.length + 1);
+        expect(result.mapLayers.find(n => n.ID === 'mine')).toMatchObject({ 名称: '荒废灵石矿洞', 层级: '区地点', 父级ID: '3', 描述: '村中封存的旧矿场' });
+        expect(result.mapLayers.find(n => n.ID === '4')).toMatchObject({ 名称: '散修盟营地', 层级: '区地点' });
+        expect(result.directorBible.势力暗账.slice(0, 3).map(f => f.地盘)).toEqual([['青石村', '4', '8'], ['mine'], ['11', '云平镇官道']]);
+        expect(result.directorBible.核心卡司.map(c => c.姓名)).toEqual(bible.核心卡司.map(c => c.姓名));
+    });
+
+    it('无效的地点 ID 和清空地盘的回复不进入游戏，下一次修补继续保留原始引用', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const factions = bible.势力暗账.map((f, i) => ({ ...f, 地盘: i === 0 ? ['地点3', '旧矿洞'] : [] }));
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: nodes })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: factions })}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify({ 势力暗账: bible.势力暗账, 地盘修正: [{ 势力ID: 'FCT-001', 原地盘: '旧矿洞', 地点ID: '不存在的ID' }] }))
+            .mockResolvedValueOnce(JSON.stringify({ 地盘修正: [{ 势力ID: 'FCT-001', 原地盘: '旧矿洞', 地点ID: '4' }] }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(3);
+        expect(requests.mock.calls[2][1].at(-1)?.content).toContain('旧矿洞');
+        expect(result.directorBible.势力暗账[0].地盘).toEqual(['地点3', '4']);
+    });
+
+    it('空地图补出 24 个以上地点后保留候选，下一轮只需校正剩余父级和原势力引用', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const factions = bible.势力暗账.map((f, i) => ({ ...f, 地盘: i === 0 ? ['矿场旧称'] : [] }));
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era })}</世界基底><导演圣经>${JSON.stringify({ ...bible, 势力暗账: factions })}</导演圣经>`)
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 地图层级: nodes.map(n => n.ID === '4' ? { ...n, 父级ID: '2' } : n) })}</世界基底>`)
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [{ ID: '4', 父级ID: '10' }],
+                地盘修正: [{ 势力ID: 'FCT-001', 原地盘: '矿场旧称', 地点ID: '4' }] }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(3);
+        expect(result.mapLayers.find(n => n.ID === '5')?.归属.小地点).toBe('地点10');
+        expect(result.directorBible.势力暗账[0].地盘).toEqual(['4']);
+    });
+
+    it('补图遇到维云网关 524 时保留上一稿继续修补', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: [] })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockRejectedValueOnce(Object.assign(new Error('AI 接口网关超时（524）'), { status: 524 }))
+            .mockResolvedValueOnce(`<世界基底>${JSON.stringify({ 地图层级: nodes })}</世界基底>`);
+        expect((await makeRequest()).mapLayers).toHaveLength(24);
+        expect(requests).toHaveBeenCalledTimes(3);
+    });
+
+    it('补图只剩一处大陆缺地域时，增补地域及其城镇即可，无需重画整张图', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const sparse = nodes.map(n => n.ID === '8' ? { ...n, 父级ID: '1' } : n);
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: sparse })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [
+                { ID: '河西', 名称: '河西郡', 层级: '中地点', 父级ID: '6' },
+                { ID: '城1', 名称: '溪尾镇', 层级: '小地点', 父级ID: '河西' },
+                { ID: '城2', 名称: '石塘镇', 层级: '小地点', 父级ID: '河西' }
+            ] }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(2);
+        expect(result.mapLayers).toHaveLength(27);
+        expect(result.mapLayers.filter(n => n.父级ID === '河西').map(n => n.名称)).toEqual(['溪尾镇', '石塘镇']);
+    });
+
+    it('同一批修正先修好矿洞父级、补入地域后，下一轮沿用新地域继续补城镇', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const map = [...nodes.map(n => n.ID === '8' ? { ...n, 父级ID: '1' } : n),
+            { ID: 'village', 名称: '青石村', 层级: '中地点', 父级ID: '2' },
+            { ID: 'mine', 名称: '荒废矿洞', 层级: '区地点', 父级ID: 'village' }];
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [
+                { ID: 'village', 层级: '小地点', 父级ID: '2' },
+                { ID: 'mine', 层级: '区地点', 父级ID: 'village' },
+                // 真实模型同时降级父节点，又按原层级补孩子。只保留适用于修正后层级的节点。
+                { ID: 'wrong1', 名称: '村东', 层级: '小地点', 父级ID: 'village' },
+                { ID: 'wrong2', 名称: '村西', 层级: '小地点', 父级ID: 'village' },
+                { ID: '河西', 名称: '河西郡', 层级: '中地点', 父级ID: '6' }
+            ] }))
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [
+                { ID: '城1', 名称: '溪尾镇', 层级: '小地点', 父级ID: '河西' },
+                { ID: '城2', 名称: '石塘镇', 层级: '小地点', 父级ID: '河西' }
+            ] }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(3);
+        expect(requests.mock.calls[2][1].at(-1)?.content).not.toContain('层级不相邻');
+        expect(result.mapLayers.find(n => n.ID === 'mine')?.层级).toBe('区地点');
+        expect(result.mapLayers.some(n => n.ID.startsWith('wrong'))).toBe(false);
+        expect(result.mapLayers.filter(n => n.父级ID === '河西')).toHaveLength(2);
+    });
+
+    it('大陆的缺口补到下一级后，即使待补城镇总数持平也应保留已登记的地域', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const sparse = nodes.map(n => ['8', '9'].includes(n.ID) ? { ...n, 父级ID: '1' }
+            : ['11', '12'].includes(n.ID) ? { ...n, 父级ID: '2' } : n);
+        const newNode = (ID: string, 层级: string, 父级ID: string) => ({ ID, 名称: ID, 层级, 父级ID });
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockResolvedValueOnce(`<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: sparse })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`)
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [
+                newNode('河东', '中地点', '6'), newNode('河西', '中地点', '6'),
+                newNode('盐城', '小地点', '7'), newNode('棠城', '小地点', '7')
+            ] }))
+            .mockResolvedValueOnce(JSON.stringify({ 节点修正: [
+                newNode('东一镇', '小地点', '河东'), newNode('东二镇', '小地点', '河东'),
+                newNode('西一镇', '小地点', '河西'), newNode('西二镇', '小地点', '河西')
+            ] }));
+        const result = await makeRequest();
+        expect(requests).toHaveBeenCalledTimes(3);
+        expect(result.mapLayers).toHaveLength(32);
     });
 
     it('地图修补整体替换时保留上一版已有的房间通路：只补回对端仍存在的，不凭空给无通路房间加门', async () => {
@@ -353,6 +506,38 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
         // 首稿 + 2 修补 + 1 重生成 + 2 修补 = 6 次；上限 1 轮重生成，不会无限循环
         expect(vi.mocked(chatClient.请求模型文本)).toHaveBeenCalledTimes(6);
         expect(regenerateEvents).toEqual([1]);
+    });
+
+    it('启用自动重试时第三份世界草稿可接替前两份失败的草稿，建角输入沿用', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const envelope = (map: unknown[]) => `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`;
+        const requests = vi.mocked(chatClient.请求模型文本);
+        for (let i = 0; i < 6; i++) requests.mockResolvedValueOnce(envelope(nodes.slice(0, 13)));
+        requests.mockResolvedValueOnce(envelope(nodes));
+        const onRegenerate = vi.fn();
+        const result = await 生成世界与导演圣经V2({
+            worldConfig: { worldName: '九州' }, charData: { 姓名: '渡客' } as any,
+            apiConfig: { model: 'fixture-model' } as any, openingConfig: {} as any, stream: false,
+            autoRetry: true, onRegenerate
+        });
+        expect(result.mapLayers).toHaveLength(24);
+        expect(onRegenerate.mock.calls.map(([attempt]) => attempt)).toEqual([1, 2]);
+        expect(requests.mock.calls[6][1].at(-1)?.content).toContain('渡客');
+    });
+
+    it('首稿请求失败时按开关重试；明确不可重试的修补请求立即停止', async () => {
+        const { world, nodes, bible, era } = worldFixture();
+        const request = () => 生成世界与导演圣经V2({ worldConfig: { worldName: '九州' }, charData: { 姓名: '渡客' } as any,
+            apiConfig: { model: 'fixture-model' } as any, openingConfig: {} as any, stream: false, autoRetry: true });
+        const envelope = (map: unknown[]) => `<世界观>${world}</世界观><世界基底>${JSON.stringify({ 世界纪年: era, 地图层级: map })}</世界基底><导演圣经>${JSON.stringify(bible)}</导演圣经>`;
+        const requests = vi.mocked(chatClient.请求模型文本)
+            .mockRejectedValueOnce(new Error('HTTP 503'))
+            .mockResolvedValueOnce(envelope(nodes));
+        expect((await request()).mapLayers).toHaveLength(24);
+        const stop = Object.assign(new Error('上游拒绝请求'), { 不可重试: true });
+        requests.mockClear().mockResolvedValueOnce(envelope(nodes.slice(0, 13))).mockRejectedValueOnce(stop);
+        await expect(request()).rejects.toBe(stop);
+        expect(requests).toHaveBeenCalledTimes(2);
     });
 
     it('跨势力账目只差 1 条时自动补「暗中制衡」凑数，不打回重写', async () => {

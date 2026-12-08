@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as worldBible from '../engine/storyV2/worldBibleGenerator';
+import { 初始化世界与圣经V2 } from '../engine/storyV2/runner';
 import { 创建会话生命周期工作流 } from '../hooks/useGame/sessionLifecycleWorkflow';
 import * as openingStory from '../hooks/useGame/openingStoryWorkflow';
 import * as textAI from '../services/ai/text';
@@ -16,10 +18,11 @@ vi.mock('../services/ai/text', async (importOriginal) => ({
 const world = { worldPrompt: '新世界设定', mapLayers: [], factions: [], rawText: '<世界观>新世界设定</世界观>' };
 const config = { worldName: '江南' } as any;
 const role = { 姓名: '小舟', 天赋列表: [] } as any;
-const createSession = () => {
+const createSession = (gameConfig: Record<string, boolean> = {}) => {
     let generation = 0;
     let history: 聊天记录结构[] = [];
     let latestConfig: any = null;
+    const abortControllerRef = { current: null as AbortController | null };
     const loading = vi.fn();
     const setHistory = (value: 聊天记录结构[] | ((history: 聊天记录结构[]) => 聊天记录结构[])) => {
         history = typeof value === 'function' ? value(history) : value;
@@ -27,16 +30,18 @@ const createSession = () => {
     const deps = {
         view: 'game', loading: false,
         apiConfig: { activeConfigId: 'main', configs: [{ id: 'main', baseUrl: 'https://example.test/v1', apiKey: 'test', model: 'old' }] },
-        gameConfig: { 启用修炼体系: false, 启用2_0剧情引擎: false },
+        gameConfig: { 启用修炼体系: false, 启用2_0剧情引擎: false, ...gameConfig },
         prompts: [{ id: 'core_world', 标题: '世界', 内容: '', 启用: true }], 世界书列表: [],
-        更新会话代次: () => { generation++; }, 读取会话代次: () => generation,
+        abortControllerRef,
+        更新会话代次: () => { generation++; abortControllerRef.current?.abort(); abortControllerRef.current = null; },
+        读取会话代次: () => generation,
         设置历史记录: setHistory, 追加系统消息: (content: string) => setHistory([...history, { role: 'system', content, timestamp: Date.now() }]),
         get 历史记录() { return history; }, get 最近开局配置() { return latestConfig; },
         设置最近开局配置: (value: any) => { latestConfig = value; },
         创建开场基础状态: () => ({ 世界: {}, 角色: role, 环境: {} }), 构建前端清空开场状态: (value: any) => value,
         创建开场命令基态: () => ({}), 应用开场基态: () => setHistory([]),
         捕获开局提示词基线: vi.fn(), 恢复开局提示词基线: vi.fn(), 删除本局开局自动存档: vi.fn(), 深拷贝: structuredClone,
-        重置自动存档状态: vi.fn(), 清空重Roll快照: vi.fn(), 设置开局配置: vi.fn(),
+        重置自动存档状态: vi.fn(), 清空重Roll快照: vi.fn(), 设置开局配置: vi.fn(), 设置导演圣经: vi.fn(),
         setView: vi.fn(), setLoading: loading, setPrompts: vi.fn(), setShowSettings: vi.fn(),
         获取当前视觉设置快照: () => ({}), 获取当前场景图片档案快照: () => ({}), 推入重Roll快照: vi.fn(),
         应用并同步记忆系统: vi.fn(), 清空变量生成上下文缓存: vi.fn(), setWorldEvents: vi.fn(),
@@ -52,6 +57,72 @@ const createSession = () => {
 describe('开局世界生成重试', () => {
     const generate = vi.mocked(textAI.generateWorldFoundationData);
     beforeEach(() => { generate.mockReset(); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each([true, false])('2.0 开局和独立引擎入口均把玩家的自动重试开关 %s 传给世界生成器', async enabled => {
+        const session = createSession({ 启用2_0剧情引擎: true, 启用自动重试: enabled });
+        const stop = new Error('测试到达世界生成器');
+        const generateBible = vi.spyOn(worldBible, '生成世界与导演圣经V2').mockRejectedValue(stop);
+        await session.start();
+        await expect(初始化世界与圣经V2({
+            charData: role,
+            config: { gameConfig: session.deps.gameConfig, worldConfig: config, openingConfig: {} } as any
+        })).rejects.toBe(stop);
+        for (const [options] of generateBible.mock.calls) {
+            expect(options).toMatchObject({ autoRetry: enabled });
+        }
+        expect(generateBible).toHaveBeenCalledTimes(2);
+    });
+
+    it('非流式完整重试期间持续显示最新失败原因和次数，耗尽后只显示一次详情', async () => {
+        const session = createSession({ 启用2_0剧情引擎: true, 启用自动重试: true, 启用非流式输出: true });
+        const progress: string[] = [];
+        const failure = '2.0 世界观与导演圣经未通过完整性校验：势力地盘缺失。已自动重试 2 次。';
+        vi.spyOn(worldBible, '生成世界与导演圣经V2').mockImplementationOnce(async options => {
+            expect(options.stream).toBe(false);
+            options.onRegenerate?.(1, ['<世界基底>村庄跳级']);
+            progress.push(session.history.at(-1)!.content);
+            options.onRegenerate?.(2, ['<导演圣经>势力地盘缺失']);
+            progress.push(session.history.at(-1)!.content);
+            throw Object.assign(new Error(failure), { name: 'WorldBibleValidationError' });
+        });
+        await session.start();
+        expect(progress[0]).toContain('村庄跳级');
+        expect(progress[1]).toMatch(/第 2 次/);
+        expect(progress[1]).toContain('势力地盘缺失');
+        expect(progress[1]).not.toContain('首稿');
+        expect(session.history.filter(item => item.content.includes(failure))).toHaveLength(1);
+        expect(session.history.at(-1)?.content).toContain('快速重开');
+        expect(session.deps.设置导演圣经).not.toHaveBeenCalled();
+    });
+
+    it('停止世界生成会中止当前自动重试，迟到的模型结果不会改写取消状态', async () => {
+        const session = createSession({ 启用2_0剧情引擎: true, 启用自动重试: true });
+        let release!: () => void;
+        const generateBible = vi.spyOn(worldBible, '生成世界与导演圣经V2').mockImplementationOnce(async options => {
+            options.onRegenerate?.(1, ['地图层级错误']);
+            await new Promise<void>(resolve => { release = resolve; });
+            options.onRegenerate?.(2, ['过期重试']);
+            throw new Error('过期结果');
+        });
+        const request = session.start();
+        await vi.waitFor(() => expect(generateBible).toHaveBeenCalledOnce());
+        try {
+            const controller = session.deps.abortControllerRef.current;
+            expect(controller).not.toBeNull();
+            controller!.abort();
+            expect(generateBible.mock.calls[0][0].signal?.aborted).toBe(true);
+            await request;
+            expect(session.history.map(item => item.content)).toEqual([expect.stringMatching(/已(?:停止|取消)/)]);
+            expect(session.deps.setLoading).toHaveBeenLastCalledWith(false);
+            expect(session.deps.abortControllerRef.current).toBeNull();
+        } finally {
+            release();
+            await request;
+        }
+        expect(session.history.at(-1)?.content).not.toContain('过期');
+        expect(session.deps.设置导演圣经).not.toHaveBeenCalled();
+    });
 
     it('429 后换模型仅重建世界，当前错误可见，重试成功后只保留新的写入提示', async () => {
         const session = createSession();

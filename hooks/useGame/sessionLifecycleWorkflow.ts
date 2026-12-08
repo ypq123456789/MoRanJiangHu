@@ -492,6 +492,7 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 setView: deps.setView,
                 setPrompts: deps.setPrompts,
                 setLoading: deps.setLoading,
+                abortControllerRef: deps.abortControllerRef,
                 setShowSettings: deps.setShowSettings,
                 设置导演圣经: deps.设置导演圣经,
                 设置历史记录: deps.设置历史记录,

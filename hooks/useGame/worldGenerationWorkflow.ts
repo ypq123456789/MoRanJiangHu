@@ -54,6 +54,7 @@ type 世界生成工作流依赖 = {
     setView: (value: 'home' | 'game' | 'new_game') => void;
     setPrompts: (value: 提示词结构[]) => void;
     setLoading: (value: boolean) => void;
+    abortControllerRef?: { current: AbortController | null };
     setShowSettings: (value: boolean) => void;
     设置导演圣经?: (value: DirectorWorldBible | undefined) => void;
     设置历史记录: (value: 聊天记录结构[] | ((prev: 聊天记录结构[]) => 聊天记录结构[])) => void;
@@ -199,59 +200,46 @@ const 是否模式包能力片段 = (text: string): boolean => {
 };
 
 const 执行带超时 = async <T,>(
+    controller: AbortController,
     stageLabel: string,
     timeoutMs: number,
     task: (signal: AbortSignal, 标记活动: () => void, 重置为完整预算: () => void) => Promise<T>,
     options?: { idleTimeout?: boolean }
 ): Promise<T> => {
-    const controller = new AbortController();
+    const { signal } = controller;
+    signal.throwIfAborted();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let currentIdleMode = options?.idleTimeout === true;
     let settled = false;
-    const 启动计时 = (reject: (reason?: any) => void) => {
-        if (timer) {
-            clearTimeout(timer);
-        }
-        const idleModeSnapshot = currentIdleMode;
-        timer = setTimeout(() => {
-            const timeoutError = 创建阶段超时错误(stageLabel, timeoutMs, idleModeSnapshot);
-            if (!controller.signal.aborted) {
-                controller.abort(timeoutError);
-            }
-            reject(timeoutError);
-        }, timeoutMs);
+    let rejectAbort: (reason?: unknown) => void;
+    const 中止 = () => rejectAbort(signal.reason);
+    const 启动计时 = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(创建阶段超时错误(stageLabel, timeoutMs, currentIdleMode)), timeoutMs);
     };
     try {
-        let rejectTimeout: ((reason?: any) => void) | null = null;
         const 标记活动 = () => {
-            if (!settled && options?.idleTimeout && rejectTimeout) {
+            if (!settled && options?.idleTimeout) {
                 currentIdleMode = true;
-                启动计时(rejectTimeout);
+                启动计时();
             }
         };
         // 降级非流式重试前把计时器重置。idleTimeout 模式下计时器会在流式活动时反复重置，
         // 非流式重试不产生任何增量，不重置必然被超时掐断；同时将超时类型切为非流式超时。
         const 重置为完整预算 = () => {
             currentIdleMode = false;
-            if (!settled && rejectTimeout) {
-                启动计时(rejectTimeout);
-            }
+            if (!settled) 启动计时();
         };
+        const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });
+        signal.addEventListener('abort', 中止, { once: true });
+        启动计时();
         return await Promise.race([
-            task(controller.signal, 标记活动, 重置为完整预算),
-            new Promise<T>((_, reject) => {
-                rejectTimeout = reject;
-                启动计时(reject);
-            })
+            aborted,
+            task(signal, 标记活动, 重置为完整预算)
         ]);
-    } catch (error: any) {
-        const reason = controller.signal.reason as any;
-        if (controller.signal.aborted && reason?.name === 'TimeoutError') {
-            throw reason;
-        }
-        throw error;
     } finally {
         settled = true;
+        signal.removeEventListener('abort', 中止);
         if (timer) {
             clearTimeout(timer);
         }
@@ -365,6 +353,12 @@ export const 执行世界生成工作流 = async (
         ]);
     }
 
+    const controller = new AbortController();
+    if (deps.abortControllerRef) deps.abortControllerRef.current = controller;
+    const 检查世界生成会话 = () => {
+        controller.signal.throwIfAborted();
+        return 会话仍有效();
+    };
     deps.setLoading(true);
 
     let worldStreamHeartbeat: ReturnType<typeof setInterval> | null = null;
@@ -376,7 +370,7 @@ export const 执行世界生成工作流 = async (
     let realmThinkingReceived = false;
     let realmFallbackNonStream = false;
     const 开局流式历史更新器 = openingStreaming
-        ? 创建开局流式历史更新器(deps.设置历史记录, worldStreamMarker + 1, 会话仍有效)
+        ? 创建开局流式历史更新器(deps.设置历史记录, worldStreamMarker + 1, () => 会话仍有效() && !controller.signal.aborted)
         : null;
     try {
         const worldPromptSeed = 按功能开关过滤提示词内容(
@@ -486,7 +480,7 @@ export const 执行世界生成工作流 = async (
                 }, 420);
             }
 
-            realmPromptContent = await 执行带超时('同人境界体系生成', 境界阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
+            realmPromptContent = await 执行带超时(controller, '同人境界体系生成', 境界阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
                 // 空闲超时只挡「长时间无新数据」，挡不住「快速断流」——
                 // 中转站收到一部分 token 就关连接时，残缺的境界体系会被直接写进提示词池。
                 const 发起境界体系请求 = (streamOptions?: { stream?: boolean; onStreamEnd?: (info: any) => void }) => {
@@ -541,7 +535,7 @@ export const 执行世界生成工作流 = async (
                 return 完整性结果.结果;
             }, { idleTimeout: openingRequestStreaming });
             if (realmStreamHeartbeat) clearInterval(realmStreamHeartbeat);
-            if (!会话仍有效()) return;
+            if (!检查世界生成会话()) return;
         }
 
         updatedPrompts = 启用修炼体系
@@ -554,7 +548,7 @@ export const 执行世界生成工作流 = async (
             : updatedPromptsBase.filter((prompt) => prompt.id !== 核心_境界体系.id);
         deps.setPrompts(updatedPrompts);
         await dbService.保存设置(设置键.提示词池, updatedPrompts);
-        if (!会话仍有效()) return;
+        if (!检查世界生成会话()) return;
 
         const worldGenerationContext = 按功能开关过滤提示词内容(构建世界生成任务上下文提示词(
             worldPromptSeed,
@@ -639,7 +633,7 @@ export const 执行世界生成工作流 = async (
                 rawText: normalizedManualWorldPrompt
             }
             : useStoryV2WorldGen
-                ? await 执行带超时(useWorldRefinement ? 'AI 细化2.0导演世界圣经' : 'AI 构建2.0导演世界圣经', 世界观阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
+                ? await 执行带超时(controller, useWorldRefinement ? 'AI 细化2.0导演世界圣经' : 'AI 构建2.0导演世界圣经', 世界观阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
                     const extraPromptParts = [
                         fandomPromptBundle.世界观创建补丁,
                         modeNarrativeWorldConstraint,
@@ -667,6 +661,7 @@ export const 执行世界生成工作流 = async (
                         apiConfig: currentApi,
                         extraPrompt: extraPromptParts || undefined,
                         stream: openingRequestStreaming,
+                        autoRetry: normalizedGameConfig.启用自动重试 === true,
                         signal,
                         onRepair: (attempt, sections) => {
                             repairLabel = `第 ${attempt} 次补写${sections.join('、')}`;
@@ -676,14 +671,13 @@ export const 执行世界生成工作流 = async (
                             开局流式历史更新器?.更新(`【生成中】${repairLabel}，已通过校验的内容已保留。`, { immediate: true });
                         },
                         onRegenerate: (attempt, issues) => {
-                            // 定向修补救不回来（如地图节点数远不足）时自动整份重生成，不让玩家手动点「快速重开」。
-                            repairLabel = `自动重新生成（第 ${attempt} 次）`;
+                            repairLabel = `自动重新生成世界与导演圣经（第 ${attempt} 次）`;
                             worldDeltaReceived = true;
                             if (openingRequestStreaming) 标记活动();
                             else 重置为完整预算();
                             const summary = issues.map((text) => text.replace(/^<[^>]+>/, '')).join('；');
                             开局流式历史更新器?.更新(
-                                `【生成中】首稿未通过完整性校验（${summary}），正在${repairLabel}，无需手动操作。`,
+                                `【生成中】正在${repairLabel}。\n重试原因：${summary}`,
                                 { immediate: true }
                             );
                         },
@@ -697,7 +691,7 @@ export const 执行世界生成工作流 = async (
                                 }
                                 worldDeltaReceived = true;
                                 if (repairLabel) {
-                                    开局流式历史更新器?.更新(`【生成中】${repairLabel}，本次补写已接收 ${normalized.length} 字符。`);
+                                    开局流式历史更新器?.更新(`【生成中】${repairLabel}，已接收 ${normalized.length} 字符。`);
                                     return;
                                 }
                                 const preview = 提取流式世界观预览(normalized);
@@ -712,6 +706,7 @@ export const 执行世界生成工作流 = async (
                             }
                             : undefined
                     });
+                    signal.throwIfAborted();
                     generatedDirectorBible = bibleRes.directorBible;
                     const { factions, initialSocial } = 从圣经初始化世界势力与社交(
                         bibleRes.directorBible,
@@ -729,7 +724,7 @@ export const 执行世界生成工作流 = async (
                         rawText: bibleRes.rawText
                     };
                 }, { idleTimeout: openingRequestStreaming })
-                : await 执行带超时(useWorldRefinement ? 'AI 细化世界观' : 'AI 生成世界观', 世界观阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
+                : await 执行带超时(controller, useWorldRefinement ? 'AI 细化世界观' : 'AI 生成世界观', 世界观阶段超时毫秒, async (signal, 标记活动, 重置为完整预算) => {
                 // 同上：残缺的世界观会被写进提示词池并参与后续所有回合，必须拦住半截结果。
                 const 发起世界观请求 = (streamOptions?: { stream?: boolean; onStreamEnd?: (info: any) => void }) => {
                     const enableStream = openingRequestStreaming && streamOptions?.stream !== false;
@@ -789,7 +784,7 @@ export const 执行世界生成工作流 = async (
             }, { idleTimeout: openingRequestStreaming });
         if (worldStreamHeartbeat) clearInterval(worldStreamHeartbeat);
         开局流式历史更新器?.停止();
-        if (!会话仍有效()) return;
+        if (!检查世界生成会话()) return;
 
         const worldPromptContent = generatedWorldResult.worldPrompt?.trim() || worldPromptSeed;
         if (generatedWorldResult.mapLayers.length > 0 || generatedWorldResult.factions.length > 0) {
@@ -874,7 +869,7 @@ export const 执行世界生成工作流 = async (
         }
         deps.setPrompts(finalPrompts);
         await dbService.保存设置(设置键.提示词池, finalPrompts);
-        if (!会话仍有效()) return;
+        if (!检查世界生成会话()) return;
 
         if (mode === 'step') {
             const frontendBase = options?.清空前端变量
@@ -906,6 +901,14 @@ export const 执行世界生成工作流 = async (
         if (会话仍有效()) deps.setLoading(false);
     } catch (error: any) {
         if (!会话仍有效()) return;
+        if (error?.name === 'AbortError') {
+            deps.设置历史记录(prev => [
+                ...清理开局临时历史(prev),
+                { role: 'system', content: '[开局生成已取消] 建角参数已保留。', timestamp: Date.now() }
+            ]);
+            deps.setLoading(false);
+            return;
+        }
         recordDiagnosticLog('error', ['世界观生成失败', {
             message: error?.message || '',
             name: error?.name || typeof error,
@@ -913,10 +916,13 @@ export const 执行世界生成工作流 = async (
         }]);
         console.error(error);
         const errorMessage = error?.message || '未知错误';
-        deps.设置历史记录(prev => 写入开局失败提示(prev, errorMessage,
-            `[开局生成失败] ${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`));
+        const guidance = error?.name === 'WorldBibleValidationError'
+            ? '[开局生成失败] 建角参数已保留，可点击输入栏左侧的“快速重开”再试。'
+            : `[开局生成失败] ${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`;
+        deps.设置历史记录(prev => 写入开局失败提示(prev, errorMessage, guidance));
         deps.setLoading(false);
     } finally {
+        if (deps.abortControllerRef?.current === controller) deps.abortControllerRef.current = null;
         if (worldStreamHeartbeat) clearInterval(worldStreamHeartbeat);
         if (realmStreamHeartbeat) clearInterval(realmStreamHeartbeat);
         开局流式历史更新器?.停止();

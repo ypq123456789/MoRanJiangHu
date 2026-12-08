@@ -1025,10 +1025,10 @@ const 读取错误状态码 = (error: unknown): number | undefined => {
 };
 
 const 是可重试状态码 = (status: number): boolean => {
-    return [408, 409, 425, 429, 500, 502, 503, 504].includes(status);
+    return [408, 409, 425, 429, 500, 502, 503, 504, 524].includes(status);
 };
 
-const 错误可重试 = (error: unknown): boolean => {
+export const 错误可重试 = (error: unknown): boolean => {
     // 显式标记不可重试的错误（上游安全拦截/输出上限零正文）：重发必然同样结果
     if (error && typeof error === 'object' && (error as { 不可重试?: boolean }).不可重试 === true) {
         return false;
@@ -1047,7 +1047,7 @@ const 错误可重试 = (error: unknown): boolean => {
     if (message.includes('timeout') || message.includes('timed out') || message.includes('network error') || message.includes('fetch failed')) {
         return true;
     }
-    return /\b(429|500|502|503|504)\b/.test(message);
+    return /\b(429|500|502|503|504|524)\b/.test(message);
 };
 
 const 等待可中断 = async (delayMs: number, signal?: AbortSignal): Promise<void> => {
