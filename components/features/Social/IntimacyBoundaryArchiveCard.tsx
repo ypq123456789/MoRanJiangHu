@@ -40,12 +40,14 @@ const 条件进度条: React.FC<条件进度条Props> = ({
                 : 'border-fuchsia-500/40 bg-fuchsia-950/30 text-fuchsia-300';
 
     const 填充样式 = 达标
-        ? 'bg-gradient-to-r from-emerald-600/80 to-emerald-400/80'
+        ? 'bg-gradient-to-r from-emerald-600/85 to-emerald-400/85'
         : 未达标色调 === 'red'
-            ? 'bg-gradient-to-r from-red-600/80 to-rose-400/80'
+            ? 'bg-gradient-to-r from-red-600/85 to-rose-400/85'
             : 未达标色调 === 'amber'
-                ? 'bg-gradient-to-r from-amber-600/80 to-amber-400/80'
-                : 'bg-gradient-to-r from-fuchsia-600/80 to-pink-400/80';
+                ? 'bg-gradient-to-r from-amber-600/85 to-amber-400/85'
+                : 'bg-gradient-to-r from-fuchsia-600/85 to-pink-400/85';
+
+    const 刻度线颜色 = 达标 ? '#10b981' : '#e11d48';
 
     return (
         <div
@@ -64,23 +66,34 @@ const 条件进度条: React.FC<条件进度条Props> = ({
                 <div className={`font-mono ${compact ? 'text-[10px]' : 'text-xs'} text-fuchsia-100`}>
                     <span className="font-bold">{当前值}</span>
                     <span className="text-gray-400"> / 阈值 {阈值}</span>
-                    {!达标 && <span className="ml-1 text-rose-300">(差 {差值})</span>}
+                    {!达标 && <span className="ml-1 font-semibold text-rose-400">(差 {差值})</span>}
                 </div>
             </div>
 
-            <div className="relative h-2 w-full rounded-full bg-white/10">
+            {/* 进度条底槽：显式边框与中性底色，确保日间浅底和夜间深底都清晰可见 */}
+            <div className="relative mt-2 mb-1 h-2.5 w-full rounded-full border border-stone-500/35 bg-stone-500/20">
                 <div
                     className={`h-full rounded-full transition-all duration-200 ${填充样式}`}
                     style={{ width: `${当前值}%` }}
                 />
+                {/* 醒目的目标阈值竖线 + 顶部小菱形标记 */}
                 <div
-                    className="absolute -top-0.5 bottom-[-2px] w-0.5 rounded-full bg-white/80"
-                    style={{ left: `calc(${阈值}% - 1px)` }}
+                    className="pointer-events-none absolute -top-1.5 bottom-[-4px] flex flex-col items-center"
+                    style={{ left: `calc(${阈值}% - 4px)`, width: '8px' }}
                     title={`目标阈值：${阈值}`}
-                />
+                >
+                    <div
+                        className="h-2 w-2 rotate-45 rounded-[1px] border border-white/80 shadow-sm"
+                        style={{ backgroundColor: 刻度线颜色 }}
+                    />
+                    <div
+                        className="w-[2.5px] flex-1 rounded-full shadow-sm"
+                        style={{ backgroundColor: 刻度线颜色 }}
+                    />
+                </div>
             </div>
 
-            <div className={`mt-1 text-gray-400 ${compact ? 'text-[9px]' : 'text-[10px]'}`}>
+            <div className={`mt-1.5 text-gray-400 ${compact ? 'text-[9px]' : 'text-[10px]'}`}>
                 {说明}
             </div>
         </div>
@@ -104,6 +117,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
     });
 
     const 越界反应 = typeof archive.越界反应 === 'string' ? archive.越界反应.trim() : '';
+    const stepCount = evalResult.部位阶梯.length;
 
     return (
         <div className={`social-intimacy-archive rounded-lg border border-fuchsia-900/35 bg-black/45 p-3 ${compact ? 'mb-4 space-y-2.5' : 'mb-5 space-y-3'}`}>
@@ -166,7 +180,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                 />
             </div>
 
-            {/* 4. ASD 反荡妇机制（加权当前值 + 部位阶梯） */}
+            {/* 4. ASD 反荡妇机制（加权当前值 + 部位刻度连线 + 阶梯卡片） */}
             <div className={`rounded border border-fuchsia-900/30 bg-black/35 ${compact ? 'p-2' : 'p-3'}`}>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -174,7 +188,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                             4. ASD 反荡妇机制（循序渐进部位阶梯）
                         </div>
                         <div className={`text-gray-400 ${compact ? 'text-[8px]' : 'text-[10px]'}`}>
-                            好感度(40%) + 场所私密度(25%) + 当前欲望值(35%) 加权得出当前值，过哪个部位阈值即可发生对应关系。
+                            好感度(40%) + 场所私密度(25%) + 当前欲望值(35%) 加权得出当前值，刻度线已直连下方对应部位。
                         </div>
                     </div>
                     <div className="rounded border border-fuchsia-800/40 bg-black/40 px-2.5 py-1 text-right">
@@ -185,8 +199,8 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                     </div>
                 </div>
 
-                {/* ASD 总进度条 + 部位刻度 */}
-                <div className="relative mb-2.5 h-2.5 w-full rounded-full bg-white/10">
+                {/* ASD 总进度条 + 醒目部位刻度点 */}
+                <div className="relative h-3 w-full rounded-full border border-stone-500/35 bg-stone-500/20">
                     <div
                         className={`h-full rounded-full transition-all duration-200 ${
                             evalResult.ASD当前值 !== null
@@ -195,18 +209,66 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                         }`}
                         style={{ width: `${evalResult.ASD当前值 ?? 0}%` }}
                     />
-                    {evalResult.部位阶梯.map((item) => (
-                        <div
-                            key={`tick_${item.部位}`}
-                            className="absolute -top-0.5 bottom-[-2px] w-0.5 bg-white/65"
-                            style={{ left: `${item.阈值}%` }}
-                            title={`${item.部位}：ASD 阈值 ${item.阈值}`}
-                        />
-                    ))}
+                    {evalResult.部位阶梯.map((item) => {
+                        const 已过刻度 = evalResult.是否自愿 && (evalResult.ASD当前值 ?? 0) >= item.阈值;
+                        return (
+                            <div
+                                key={`tick_${item.部位}`}
+                                className="pointer-events-none absolute -top-1 bottom-[-3px] flex flex-col items-center"
+                                style={{ left: `calc(${item.阈值}% - 4px)`, width: '8px' }}
+                                title={`${item.部位}：ASD 阈值 ${item.阈值}`}
+                            >
+                                <div
+                                    className="h-2 w-2 rounded-full border border-white/90 shadow-sm"
+                                    style={{ backgroundColor: 已过刻度 ? '#10b981' : '#be185d' }}
+                                />
+                                <div
+                                    className="w-[2px] flex-1 rounded-full"
+                                    style={{ backgroundColor: 已过刻度 ? '#10b981' : '#be185d' }}
+                                />
+                            </div>
+                        );
+                    })}
                 </div>
 
+                {/* SVG 刻度连线层：桌面端 6 列时把进度条上的每个阈值点精确连到下方卡片中心 */}
+                {stepCount > 0 && (
+                    <div className={compact ? 'hidden' : 'hidden md:block w-full h-6 overflow-visible'}>
+                        <svg
+                            viewBox="0 0 600 24"
+                            preserveAspectRatio="none"
+                            className="h-full w-full"
+                            aria-hidden="true"
+                        >
+                            {evalResult.部位阶梯.map((item, idx) => {
+                                const xTop = item.阈值 * 6;
+                                const xBottom = ((idx + 0.5) / stepCount) * 600;
+                                const 已过 = evalResult.是否自愿 && (evalResult.ASD当前值 ?? 0) >= item.阈值;
+                                const color = item.通过
+                                    ? '#10b981'
+                                    : 已过
+                                        ? '#d97706'
+                                        : '#be185d';
+                                return (
+                                    <g key={`link_${item.部位}`}>
+                                        <path
+                                            d={`M ${xTop} 0 C ${xTop} 12, ${xBottom} 12, ${xBottom} 24`}
+                                            fill="none"
+                                            stroke={color}
+                                            strokeWidth={item.通过 || 已过 ? 2 : 1.5}
+                                            strokeDasharray={item.通过 || 已过 ? undefined : '3 3'}
+                                            opacity={item.通过 || 已过 ? 0.9 : 0.65}
+                                        />
+                                        <circle cx={xBottom} cy={23} r={2.2} fill={color} />
+                                    </g>
+                                );
+                            })}
+                        </svg>
+                    </div>
+                )}
+
                 {/* 部位阶梯网格 */}
-                <div className={`grid gap-1.5 ${compact ? 'grid-cols-3' : 'grid-cols-3 md:grid-cols-6'}`}>
+                <div className={`grid gap-1.5 ${compact ? 'mt-2 grid-cols-3' : 'mt-2 md:mt-0 grid-cols-3 md:grid-cols-6'}`}>
                     {evalResult.部位阶梯.map((item) => (
                         <div
                             key={item.部位}
@@ -221,9 +283,9 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                             }`}
                             className={`cursor-help rounded border p-1.5 text-center ${
                                 item.通过
-                                    ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200'
+                                    ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-200'
                                     : item.数值够但前置卡住
-                                        ? 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                                        ? 'border-amber-500/45 bg-amber-950/20 text-amber-200'
                                         : 'border-fuchsia-900/25 bg-black/30 text-gray-300'
                             }`}
                         >
