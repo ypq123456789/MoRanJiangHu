@@ -33,7 +33,7 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 50,
         默认私密度阈值: 80,
         默认欲望阈值: 50,
-        默认部位阈值: { 亲吻: 30, 抚摸: 40, 手交: 55, 乳交: 60, 口交: 65, 阴道交: 80, 肛交: 85 }
+        默认部位阈值: { 拥抱: 18, 亲吻: 28, 抚摸: 38, 手交: 50, 足交: 54, 乳交: 58, 股交: 62, 口交: 68, 阴道交: 80, 肛交: 88 }
     },
     唯情纯爱型: {
         名称: '唯情纯爱型',
@@ -42,16 +42,16 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 65,
         默认私密度阈值: 85,
         默认欲望阈值: 45,
-        默认部位阈值: { 亲吻: 35, 抚摸: 48, 手交: 62, 乳交: 68, 口交: 72, 阴道交: 82, 肛交: 90 }
+        默认部位阈值: { 拥抱: 22, 亲吻: 32, 抚摸: 45, 手交: 58, 足交: 62, 乳交: 66, 股交: 70, 口交: 74, 阴道交: 82, 肛交: 90 }
     },
     传统保守型: {
         名称: '传统保守型',
-        简介: '未突破前视口/手/乳等边缘侍奉比正常房事更羞耻，突破后门槛会逐步回落。',
+        简介: '未突破前视口/手/乳/足/股等边缘侍奉比正常房事更羞耻，突破后门槛会逐步回落。',
         默认权重: { 好感: 50, 私密度: 30, 欲望: 20 },
         默认好感阈值: 70,
         默认私密度阈值: 90,
         默认欲望阈值: 55,
-        默认部位阈值: { 亲吻: 40, 抚摸: 55, 阴道交: 75, 手交: 82, 乳交: 84, 口交: 86, 肛交: 92 }
+        默认部位阈值: { 拥抱: 28, 亲吻: 40, 抚摸: 55, 阴道交: 75, 足交: 80, 手交: 82, 乳交: 84, 股交: 85, 口交: 88, 肛交: 92 }
     },
     名声礼法型: {
         名称: '名声礼法型',
@@ -60,7 +60,7 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 60,
         默认私密度阈值: 92,
         默认欲望阈值: 50,
-        默认部位阈值: { 亲吻: 35, 抚摸: 45, 手交: 60, 乳交: 65, 口交: 70, 阴道交: 80, 肛交: 88 }
+        默认部位阈值: { 拥抱: 22, 亲吻: 34, 抚摸: 44, 手交: 56, 足交: 60, 乳交: 64, 股交: 68, 口交: 72, 阴道交: 80, 肛交: 88 }
     },
     欲望驱动型: {
         名称: '欲望驱动型',
@@ -69,7 +69,7 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 40,
         默认私密度阈值: 70,
         默认欲望阈值: 40,
-        默认部位阈值: { 亲吻: 20, 抚摸: 30, 手交: 45, 乳交: 50, 口交: 55, 阴道交: 70, 肛交: 80 }
+        默认部位阈值: { 拥抱: 12, 亲吻: 18, 抚摸: 28, 手交: 40, 足交: 44, 乳交: 48, 股交: 52, 口交: 56, 阴道交: 70, 肛交: 80 }
     },
     身心分离型: {
         名称: '身心分离型',
@@ -78,7 +78,7 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 20,
         默认私密度阈值: 50,
         默认欲望阈值: 30,
-        默认部位阈值: { 抚摸: 20, 手交: 25, 乳交: 30, 阴道交: 35, 口交: 45, 肛交: 65, 亲吻: 85 }
+        默认部位阈值: { 拥抱: 15, 抚摸: 20, 手交: 25, 足交: 28, 乳交: 30, 股交: 32, 阴道交: 35, 口交: 45, 肛交: 65, 亲吻: 85 }
     },
     擦边守贞型: {
         名称: '擦边守贞型',
@@ -87,7 +87,7 @@ export const 亲密边界原型预设表: Record<string, 亲密边界原型定�
         默认好感阈值: 45,
         默认私密度阈值: 80,
         默认欲望阈值: 45,
-        默认部位阈值: { 亲吻: 25, 抚摸: 32, 手交: 42, 足交: 50, 口交: 60, 肛交: 88, 阴道交: 92 }
+        默认部位阈值: { 拥抱: 18, 亲吻: 25, 抚摸: 32, 手交: 40, 足交: 46, 乳交: 50, 股交: 55, 口交: 62, 肛交: 88, 阴道交: 92 }
     }
 };
 
@@ -123,6 +123,40 @@ export interface 亲密边界评估结果 {
     描述: string;
 }
 
+export const 默认亲密行为显示顺序 = ['拥抱', '亲吻', '抚摸', '手交', '足交', '乳交', '股交', '口交', '阴道交', '肛交'] as const;
+
+/**
+ * 返回与下方「ASD部位阶梯」完全一致的经历档案展示顺序：
+ * 有亲密边界档案时严格跟随其阈值升序；缺失的默认项按标准循序渐进顺序补齐。
+ */
+export const 获取经历档案对齐顺序 = (params?: {
+    archive?: Record<string, any> | null;
+    是否已失贞?: boolean;
+    已发生行为?: string[];
+}): string[] => {
+    const 默认集合 = new Set<string>(默认亲密行为显示顺序);
+    if (!params?.archive || typeof params.archive !== 'object') {
+        return [...默认亲密行为显示顺序];
+    }
+    const { 部位阶梯 } = 评估亲密边界判定({
+        archive: params.archive,
+        是否已失贞: params.是否已失贞,
+        已发生行为: params.已发生行为
+    });
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const item of 部位阶梯) {
+        if (默认集合.has(item.部位) && !seen.has(item.部位)) {
+            seen.add(item.部位);
+            ordered.push(item.部位);
+        }
+    }
+    for (const fallback of 默认亲密行为显示顺序) {
+        if (!seen.has(fallback)) ordered.push(fallback);
+    }
+    return ordered;
+};
+
 export const 夹紧百分比数值 = (value: unknown, fallback?: number): number | undefined => {
     if (value === null || value === undefined || value === '') return fallback;
     const num = Number(value);
@@ -147,6 +181,82 @@ export const 归一化ASD权重 = (
     const 私密度 = Math.round((validP / sum) * 100);
     const 欲望 = Math.max(0, 100 - 好感 - 私密度);
     return { 好感, 私密度, 欲望 };
+};
+
+export const 按原型校准亲密边界档案 = (
+    档案: any,
+    context?: { 是否已失贞?: boolean; 已发生行为?: Set<string> }
+): any => {
+    if (!档案 || typeof 档案 !== 'object') return 档案;
+    const rawProto = typeof 档案.边界原型 === 'string' ? 档案.边界原型.trim() : '';
+    const preset = 亲密边界原型预设表[rawProto];
+    if (!preset) return 档案;
+
+    const next = { ...档案 };
+    const 通用权重 = { 好感: 40, 私密度: 25, 欲望: 35 };
+    const curW = next.ASD权重 && typeof next.ASD权重 === 'object'
+        ? 归一化ASD权重(next.ASD权重, preset.默认权重)
+        : null;
+    // 若角色是特定非默认原型，但未写权重或沿用了 40/25/35 通用模板，则校准为该原型的专属权重
+    if (
+        !curW
+        || (rawProto !== '标准渐进型'
+            && rawProto !== '擦边守贞型'
+            && curW.好感 === 通用权重.好感
+            && curW.私密度 === 通用权重.私密度
+            && curW.欲望 === 通用权重.欲望)
+    ) {
+        next.ASD权重 = { ...preset.默认权重 };
+    }
+
+    const 阈值表 = next.ASD部位阈值 && typeof next.ASD部位阈值 === 'object' && !Array.isArray(next.ASD部位阈值)
+        ? { ...(next.ASD部位阈值 as Record<string, number>) }
+        : null;
+    if (!阈值表 || Object.keys(阈值表).length === 0) {
+        next.ASD部位阈值 = { ...preset.默认部位阈值 };
+        return next;
+    }
+
+    for (const part of ['拥抱', '亲吻', '抚摸', '足交', '乳交', '股交'] as const) {
+        if (!Number.isFinite(Number(阈值表[part])) && preset.默认部位阈值[part] !== undefined) {
+            阈值表[part] = preset.默认部位阈值[part];
+        }
+    }
+    next.ASD部位阈值 = 阈值表;
+
+    const 已发生 = context?.已发生行为 || new Set<string>();
+    const 尚未突破 = !context?.是否已失贞 && !已发生.has('阴道交') && !已发生.has('口交') && !已发生.has('手交') && !已发生.has('乳交') && !已发生.has('足交') && !已发生.has('股交');
+
+    if (rawProto === '传统保守型' && 尚未突破) {
+        const 阴道 = Number(阈值表.阴道交);
+        const 手 = Number(阈值表.手交);
+        const 口 = Number(阈值表.口交);
+        // 如果旧档/AI 仍写成 手交 < 口交 < 阴道交，校准为 阴道交 < 足交 < 手交 < 乳交 < 股交 < 口交 < 肛交
+        if (!Number.isFinite(阴道) || (Number.isFinite(手) && 手 <= 阴道) || (Number.isFinite(口) && 口 <= 阴道)) {
+            const baseVaginal = Number.isFinite(阴道) ? Math.min(78, Math.max(68, 阴道)) : preset.默认部位阈值.阴道交;
+            阈值表.阴道交 = baseVaginal;
+            阈值表.足交 = Math.max(baseVaginal + 4, 80);
+            阈值表.手交 = Math.max(baseVaginal + 6, 82);
+            阈值表.乳交 = Math.max(baseVaginal + 8, 84);
+            阈值表.股交 = Math.max(baseVaginal + 9, 85);
+            阈值表.口交 = Math.max(baseVaginal + 11, 88);
+            if (!Number.isFinite(Number(阈值表.肛交)) || Number(阈值表.肛交) <= 阈值表.口交) {
+                阈值表.肛交 = Math.max(阈值表.口交 + 4, 92);
+            }
+            next.ASD部位阈值 = 阈值表;
+        }
+    } else if (rawProto === '身心分离型' && !已发生.has('亲吻')) {
+        const 吻 = Number(阈值表.亲吻);
+        const 阴道 = Number(阈值表.阴道交);
+        if (Number.isFinite(吻) && Number.isFinite(阴道) && 吻 <= 阴道) {
+            阈值表.亲吻 = Math.max(85, 阴道 + 25);
+            next.ASD部位阈值 = 阈值表;
+        }
+    } else {
+        next.ASD部位阈值 = 阈值表;
+    }
+
+    return next;
 };
 
 /**
@@ -229,8 +339,14 @@ export const 评估亲密边界判定 = (params: {
     好感度?: number;
     场所私密度?: number;
     是否自愿?: boolean;
+    是否已失贞?: boolean;
+    已发生行为?: string[];
 }): 亲密边界评估结果 => {
-    const archive = params.archive && typeof params.archive === 'object' ? params.archive : {};
+    const rawArchive = params.archive && typeof params.archive === 'object' ? params.archive : {};
+    const archive = 按原型校准亲密边界档案(rawArchive, {
+        是否已失贞: params.是否已失贞,
+        已发生行为: Array.isArray(params.已发生行为) ? new Set(params.已发生行为) : undefined
+    });
     const 是否自愿 = params.是否自愿 !== false;
     const 好感度 = 夹紧百分比数值(params.好感度, 0) ?? 0;
     const 场所私密度 = 夹紧百分比数值(params.场所私密度, 55) ?? 55;
@@ -240,7 +356,12 @@ export const 评估亲密边界判定 = (params: {
     const 边界原型 = rawProto || 匹配预设.名称;
     const 原型简介 = 亲密边界原型预设表[rawProto]?.简介
         || (rawProto === '自定义' ? '根据角色专属经历与癖好定制的特殊边界顺序与权重。' : 匹配预设.简介);
-    const 权重 = 归一化ASD权重(archive.ASD权重, 匹配预设.默认权重);
+    const rawW = archive.ASD权重 && typeof archive.ASD权重 === 'object'
+        ? 归一化ASD权重(archive.ASD权重, 匹配预设.默认权重)
+        : null;
+    const 权重 = (!rawW || (rawProto && rawProto !== '标准渐进型' && rawProto !== '擦边守贞型' && rawProto !== '自定义' && rawW.好感 === 40 && rawW.私密度 === 25 && rawW.欲望 === 35))
+        ? 匹配预设.默认权重
+        : rawW;
 
     const 基准矜持度 = 夹紧百分比数值(archive.基准矜持度);
 

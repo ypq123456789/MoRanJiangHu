@@ -107,6 +107,7 @@ describe('补全门派商品实体字段', () => {
         const 装备组 = 分组.find(group => group.标题 === '装备属性');
         expect(装备组).toBeTruthy();
         expect(装备组!.条目.some(entry => entry.标签.includes('法宝定位'))).toBe(true);
+        expect(装备组!.条目.find(entry => entry.标签 === '法宝定位')?.数值).toBe('主武器位');
         expect(分组.find(group => group.标题 === '词条增益')?.条目.some(entry => entry.标签.includes('锋锐'))).toBe(true);
         // 同名同品质同价格 → 同一组数值（读档不抖动）
         const again = 补全门派商品实体字段({ id: 'g9', 物品名称: '青竹飞剑', 类型: '法宝', 品质: '凡品', 兑换价格: 40 });
@@ -148,5 +149,15 @@ describe('补全门派商品实体字段', () => {
         expect(补全门派商品实体字段(null)).toBeNull();
         expect(补全门派商品实体字段(undefined)).toBeUndefined();
         expect(补全门派商品实体字段({ id: 'x' })).toEqual({ id: 'x' });
+    });
+
+    it('金创药缺效果时推断为全身血量恢复，火球符推断为杀伤力，不再误兜底成当前精力', () => {
+        const 金创药 = 补全门派商品实体字段({ id: 'g_jc', 物品名称: '金创药', 类型: '消耗品', 品质: '绝世', 兑换价格: 8 });
+        expect(金创药.使用效果.some((e: any) => e.目标属性 === '全身血量')).toBe(true);
+        expect(金创药.使用效果.some((e: any) => e.目标属性 === '当前精力')).toBe(false);
+
+        const 火球符 = 补全门派商品实体字段({ id: 'g_hq', 物品名称: '火球符', 类型: '符箓', 品质: '极品', 兑换价格: 15 });
+        expect(火球符.使用效果.some((e: any) => e.目标属性 === '杀伤力')).toBe(true);
+        expect(火球符.使用效果.some((e: any) => e.目标属性 === '当前精力')).toBe(false);
     });
 });

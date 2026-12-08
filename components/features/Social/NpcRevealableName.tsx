@@ -33,7 +33,7 @@ export default function NpcRevealableName({
     const key = 取NPC稳定键(npc);
     const 打码中 = 需打码 && !revealed;
     const 提示 = 打码中
-        ? `剧透：点击揭示真实姓名「${真实名}」，可能破坏叙事悬念`
+        ? '剧透：点击揭示真实姓名，可能破坏叙事悬念'
         : 需打码
             ? '真实姓名已揭示，点击重新打码'
             : `真实姓名：${真实名}`;

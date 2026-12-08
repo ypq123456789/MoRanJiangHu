@@ -115,7 +115,7 @@ describe('body polish dialogue parsing', () => {
         ]);
 
         expect(默认文章优化提示词).toContain('山海提灯');
-        expect(默认文章优化提示词).toContain('单句一行');
+        expect(默认文章优化提示词).toContain('行为逻辑');
         expect(默认文章优化提示词).not.toContain('雪中悍刀行');
         expect(默认文章优化提示词).not.toContain('避免“一句话一个旁白”');
 

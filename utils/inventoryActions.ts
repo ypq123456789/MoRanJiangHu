@@ -19,10 +19,10 @@ export const 是否杂物类物品 = (item: any): boolean => {
 /** 储物容器（储物袋/乾坤袋/纳戒等）的独立类型，可挂在储物槽位。 */
 export const 储物物品类型 = '储物';
 
-/** 背包「装备」大类收录的类型：武器、防具、饰品，以及可挂在储物槽的储物容器。 */
+/** 背包「装备」大类收录的类型：武器、防具、饰品、法宝，以及可挂在储物槽的储物容器。 */
 export const 是否装备类物品 = (item: any): boolean => {
     const type = 取文本(item?.类型);
-    return type === '武器' || type === '防具' || type === '饰品' || type === 储物物品类型;
+    return type === '武器' || type === '防具' || type === '饰品' || type === '法宝' || type === 储物物品类型;
 };
 
 export const 重新计算背包负重 = (items: any[]): number => (

@@ -226,8 +226,8 @@ describe('Sect 组件渲染冒烟（含新子组件）', () => {
         expect(screen.getByText('上品')).toBeTruthy();
         expect(screen.getByText('以玄铁锻成的重剑，剑脊厚重。')).toBeTruthy();
         expect(screen.getByText('重量 12 斤')).toBeTruthy();
-        // 无属性字段的老条目（回气丹）不渲染「0 铜 / 1 / 1 / 0 / 0」噪声
-        expect(screen.queryByText('单件价值')).toBeNull();
+        // 无属性字段的老条目不渲染「0 铜 / 1 / 1 / 0 / 0」噪声（材料等无功能分组的条目可保留单件价值兜底）
+        expect(screen.queryByText('0 铜')).toBeNull();
         expect(screen.queryByText('堆叠')).toBeNull();
         expect(screen.queryByText('耐久')).toBeNull();
         // 切到藏经阁（library）

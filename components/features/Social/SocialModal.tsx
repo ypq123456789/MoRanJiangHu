@@ -17,7 +17,9 @@ import { NPC是否扶她, NPC是否男性或男娘 } from '../../../utils/npcGen
 import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
+import SpoilerMaskText from './SpoilerMaskText';
 import { IntimacyBoundaryArchiveCard } from './IntimacyBoundaryArchiveCard';
+import { 获取经历档案对齐顺序 } from '../../../utils/intimacyBoundary';
 import { 识别组织题材风格 } from '../../../utils/sectLibrary';
 import { 规范化修真境界文本 } from '../../../utils/realmDisplay';
 
@@ -511,7 +513,6 @@ const SocialModal: React.FC<Props> = ({
         第一次描述: 取首个非空文本(record?.第一次描述)
     })).filter((record: any) => record.类型);
     const 当前失贞档案 = currentNPC ? 读取失贞档案(currentNPC) : undefined;
-    const 亲密行为类型显示顺序 = ['阴道交', '肛交', '口交', '乳交', '手交', '足交', '股交'];
     const 当前首次亲密记录 = currentNPC ? (() => {
         const records = 读取首次亲密记录(currentNPC);
         const byType = new Map(records.map((record: any) => [record.类型, record]));
@@ -524,6 +525,12 @@ const SocialModal: React.FC<Props> = ({
                 第一次描述: 当前失贞档案.第一次描述
             });
         }
+        const occurredActs = Array.from(byType.values()).filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型));
+        const 亲密行为类型显示顺序 = 获取经历档案对齐顺序({
+            archive: (currentNPC as any)?.亲密边界档案,
+            是否已失贞: Boolean(当前失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false),
+            已发生行为: occurredActs
+        });
         return 亲密行为类型显示顺序.map((type) => byType.get(type) || { 类型: type, 是否已发生: false });
     })() : [];
     const 切换重要角色状态 = (npc: NPC结构) => {
@@ -759,22 +766,22 @@ const SocialModal: React.FC<Props> = ({
                     )}
                 </div>
                 {当前首次亲密记录.length > 0 && (
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                    <div
+                        className="grid gap-1"
+                        style={{ gridTemplateColumns: `repeat(${当前首次亲密记录.length}, minmax(0, 1fr))` }}
+                    >
                         {当前首次亲密记录.map((record: any, recordIdx: number) => (
-                            <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 p-2 text-xs">
-                                <div className="mb-1 flex items-center justify-between gap-2">
-                                    <span className="font-bold text-pink-300">{record.类型}</span>
-                                    <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${record.是否已发生 ? 'border-pink-500/35 bg-pink-500/12 text-pink-700' : 'border-stone-300 bg-[#fff8ec] text-stone-700'}`}>{record.是否已发生 ? '已发生' : '未发生'}</span>
+                            <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 px-1.5 py-1.5 text-center min-w-0">
+                                <div className="text-xs font-bold text-pink-300 truncate">{record.类型}</div>
+                                <div className="mt-1 flex items-center justify-center gap-1">
+                                    <span className={`rounded border px-1 py-0.5 text-[9px] font-bold whitespace-nowrap ${record.是否已发生 ? 'border-pink-500/35 bg-pink-500/12 text-pink-700' : 'border-stone-300 bg-[#fff8ec] text-stone-700'}`}>
+                                        {record.是否已发生 ? '已发生' : '未发生'}
+                                    </span>
+                                    {record.是否已发生 && 详情提示(
+                                        `对象：${record.第一次对象 || '未知'} · 时间：${record.第一次时间 || '未知'}${record.第一次描述 ? `\n${record.第一次描述}` : ''}`,
+                                        recordIdx >= Math.floor(当前首次亲密记录.length / 2)
+                                    )}
                                 </div>
-                                {record.是否已发生 ? (
-                                    <div className="space-y-1 text-pink-100/85">
-                                        {/* 右列卡片（md 双列布局下的奇数下标）悬浮框改向左展开，避免伸出视口右缘 */}
-                                        <div className="flex items-center gap-1.5"><span className="text-gray-500">第一次交给：</span><span>{record.第一次对象 || '未知对象'}</span>{详情提示(record.第一次描述, recordIdx % 2 === 1)}</div>
-                                        <div><span className="text-gray-500">第一次时间：</span>{record.第一次时间 || '未知时间'}</div>
-                                    </div>
-                                ) : (
-                                    <div className="text-[11px] text-stone-600">尚未发生</div>
-                                )}
                             </div>
                         ))}
                     </div>
@@ -786,11 +793,22 @@ const SocialModal: React.FC<Props> = ({
         ? (currentNPC as any).亲密边界档案 as Record<string, any>
         : null;
     // 亲密边界档案数值展示：把提示词层维护的 好感/私密度/欲望 三大门槛与 ASD 部位阶梯可视化
+    const 其他在场角色列表 = currentNPC
+        ? (socialList || [])
+            .filter((npc) => npc && npc.是否在场 && npc.姓名 && npc.姓名 !== currentNPC.姓名 && (npc.id || (npc as any).ID) !== (currentNPC.id || (currentNPC as any).ID))
+            .map((npc) => ({ name: String(npc.姓名).trim(), isPresent: true }))
+            .filter((item) => Boolean(item.name))
+        : [];
     const 亲密边界档案框: React.FC = () => (
         <IntimacyBoundaryArchiveCard
             archive={当前亲密边界档案}
+            npcKey={String(currentNPC?.id || (currentNPC as any)?.ID || currentNPC?.姓名 || '')}
+            playerName={playerName}
+            presentOtherTargets={其他在场角色列表}
             favorability={currentNPC?.好感度}
             placePrivacy={currentPlacePrivacy}
+            hasBrokenVirginity={Boolean((currentNPC as any)?.失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false)}
+            occurredActs={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录.filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型)) : []}
         />
     );
     const RelationTag: React.FC<{ label: string; value?: string; accent?: string }> = ({ label, value, accent = "text-cyan-300" }) => (
@@ -1091,7 +1109,7 @@ const SocialModal: React.FC<Props> = ({
                                                 {显示境界 && currentNPC.境界 && (
                                                     <span className="max-w-[14rem] truncate text-[11px] leading-none bg-black/60 border border-wuxia-gold/20 px-2 py-1 rounded text-wuxia-gold/80 shadow-inner">LV.{规范化修真境界文本(currentNPC.境界)}</span>
                                                 )}
-                                                <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300">{currentNPC.身份}</span>
+                                                <span className="max-w-[18rem] truncate text-[11px] leading-none bg-black/60 border border-white/10 px-2 py-1 rounded text-gray-300"><SpoilerMaskText text={currentNPC.身份} /></span>
                                                 {(currentNPC as any).姿色等级 && (
                                                     <span
                                                         className="text-[11px] leading-none px-2 py-1 rounded border border-fuchsia-500/30 bg-fuchsia-950/30 text-fuchsia-200"
@@ -1277,7 +1295,7 @@ const SocialModal: React.FC<Props> = ({
                                                 人物生平
                                             </h4>
                                             <p className="text-gray-300 font-serif leading-relaxed text-sm relative z-10">
-                                                {整理NPC简介文本(currentNPC.简介) || "暂无详细生平记录。"}
+                                                <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} />
                                             </p>
                                         </div>
 

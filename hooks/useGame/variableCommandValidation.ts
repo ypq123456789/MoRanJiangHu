@@ -80,6 +80,27 @@ export const 是否允许变量生成命令 = (cmd: TavernCommand): boolean => {
     return cmd.action === 'add' || cmd.action === 'set' || cmd.action === 'push' || cmd.action === 'delete' || cmd.action === 'sub';
 };
 
+const 明显称呼型非真名正则 = /^(?:[\u4e00-\u9fff]{1,2}(?:帮主|门主|宗主|寨主|舵主|坛主|香主|堂主|峰主|谷主|阁主|庄主|宫主|教主|城主|岛主|长老|护法|执事|掌柜|管事|总管|掌门|太监|公公|姑姑|嬷嬷|少爷|老爷|太太|夫人|公子|小姐|姑娘|前辈|道长|真人|师兄|师姐|师弟|师妹|师父|师尊|大师|将军|统领|都统|校尉|捕头|县令|大人)|[\u4e00-\u9fff][爷叔伯婶婆])$/u;
+
+const 提取新建称呼型非真名 = (commands: TavernCommand[]): string[] => {
+    const hits = new Set<string>();
+    for (const cmd of commands) {
+        const key = String(cmd?.key || '').trim();
+        const action = String(cmd?.action || '').trim().toLowerCase();
+        if (action === 'push' && key === '社交') {
+            const list = Array.isArray(cmd.value) ? cmd.value : [cmd.value];
+            for (const item of list) {
+                const name = typeof item?.姓名 === 'string' ? item.姓名.trim() : '';
+                if (name && 明显称呼型非真名正则.test(name)) hits.add(name);
+            }
+        } else if (action === 'set' && /^社交\[\d+\]\.姓名$/.test(key)) {
+            const name = typeof cmd.value === 'string' ? cmd.value.trim() : '';
+            if (name && 明显称呼型非真名正则.test(name)) hits.add(name);
+        }
+    }
+    return [...hits];
+};
+
 export const 校验变量命令角色安全 = (commands: TavernCommand[], params: {
     baseState: Pick<响应命令处理状态, '角色' | '社交'>;
     parsedResponse: GameResponse;
@@ -142,6 +163,14 @@ export const 校验变量命令角色安全 = (commands: TavernCommand[], params
                 (error as any).parseDetail = message;
                 throw error;
             }
+        }
+
+        const titleNameHits = 提取新建称呼型非真名(commands);
+        if (titleNameHits.length > 0) {
+            const message = `变量生成将叙事称呼写进了真实姓名：${titleNameHits.join('、')}。真实姓名必须是完整的 2-4 字个人全名（如「陈金标」「韩镇山」），「韩帮主」「陈爷」「瘦高个」这类称呼应写入 叙事名称，请重新生成变量命令。`;
+            const error = new Error(message);
+            (error as any).parseDetail = message;
+            throw error;
         }
 
         const renameIssues = 检测NPC姓名改写风险命令(commands, params.baseState.社交);

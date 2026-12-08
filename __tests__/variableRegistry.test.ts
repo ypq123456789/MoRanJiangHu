@@ -281,6 +281,18 @@ describe('NSFW 长期档案字段', () => {
             key: '社交[0].子宫.内射记录',
             value: { 时间: '4219:09:17' }
         }, baseState).allowed).toBe(true);
+
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].亲密边界档案.对他人边界.赵公子',
+            value: { 好感度: 82, 边界原型: '欲望驱动型', 当前欲望值: 78 }
+        }, baseState).allowed).toBe(true);
+
+        expect(校验变量命令是否登记({
+            action: 'set',
+            key: '社交[0].亲密边界档案.对他人边界.赵公子.好感度',
+            value: 85
+        }, baseState).allowed).toBe(true);
     });
 
     it('仍然拦截与档案无关的自创字段', () => {

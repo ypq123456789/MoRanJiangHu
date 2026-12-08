@@ -134,14 +134,18 @@ export const 获取物品可装备槽位 = (item: any): 装备槽位[] => {
         return ['饰品'];
     }
 
-    // 3. 法宝不自动参与「最佳装备」抢位（保留法宝未认主前留在背包的语义）；
-    // 但若已被明确装备到饰品/主武器/副武器等非衣物槽位，允许保留；若误挂到衣物护甲槽则迁移到饰品槽。
+    // 3. 法宝：若已被明确装备到非衣物槽位则保留；未装备时，飞剑/法剑等攻伐法宝允许手动装备至「主武器」，
+    // 其余已辨识法宝允许装备至「饰品」槽位（不参与自动最佳装备抢位，保留未认主法宝先留背包的语义）。
     if (type === '法宝') {
         const currentSlot = 取文本(item?.当前装备部位);
         if (装备槽位集合.has(currentSlot) && !衣物护甲槽位集合.has(currentSlot as 装备槽位)) {
             return [currentSlot as 装备槽位];
         }
-        return [];
+        if (/不明|未知/.test(name)) return [];
+        if (/飞剑|灵剑|仙剑|神剑|法剑|飞刀|法刀|法杖|灵枪|折扇/.test(name)) {
+            return ['主武器', '饰品'];
+        }
+        return ['饰品'];
     }
 
     const currentSlot = 取文本(item?.当前装备部位);
@@ -301,6 +305,7 @@ export const 自动装备最佳装备 = (
     const next = 同步装备字段(character) as any;
     const candidatesBySlot = new Map<装备槽位, any[]>();
     next.物品列表.forEach((item: any) => {
+        if (取文本(item?.类型) === '法宝' && !取文本(item?.当前装备部位)) return;
         获取物品可装备槽位(item).forEach((slot) => {
             if (!candidatesBySlot.has(slot)) candidatesBySlot.set(slot, []);
             candidatesBySlot.get(slot)!.push(item);
