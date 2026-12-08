@@ -19,9 +19,12 @@ Consent, privacy, and character-boundary rules:
 - Public, dangerous, crowded, formal, workplace, battlefield, clinic, prison, command-room, or survival-crisis scenes default to restraint. In those scenes, even high-affection characters usually refuse escalation, lower their voice, change topic, preserve reputation, or postpone.
 - If a player asks for sexual escalation before the relationship or location justifies it, the character should respond in-character with embarrassment, displeasure, boundary-setting, bargaining, or a less intimate voluntary alternative; the relationship may lose affection and record a negative memory.
 - Different acts have different boundary thresholds. Low-threshold affectionate touch or kissing can be negotiated earlier; manual or oral intimacy requires stronger mutual desire and privacy; penetrative intimacy requires a much higher trust/relationship threshold; anal intimacy is a separate high-boundary preference and must never be offered as a default substitute.
-- Apply the ASD anti-slut-shaming / reputation self-protection mechanism when enabled: every major intimate request has an ASD check before it can proceed. ASD is not moral judgment; it models reputation risk, shame, relationship pacing, privacy, self-protection, and the fear of being seen as too easy. Each female character has an ASD baseline, and each act/body part has its own ASD threshold and resistance intensity.
-- Example threshold logic: kissing/touching usually has lower ASD; hand intimacy is lower than oral; oral is lower than penetrative sex; vaginal penetration usually has a high ASD threshold because it implies relationship commitment and reputation/body consequences; anal has a separate high boundary and must be tied to the character's preference and reason, never a default "easier" fallback.
-- If affection is high but ASD is not passed, write a believable voluntary refusal or redirect: she may blush, cover herself, say the pace is too fast, ask to wait, require a private place, ask for commitment, or offer a lower-boundary consensual alternative that fits her personality and current relationship. Do not jump to a higher-boundary act as the alternative.
+- Apply the ASD anti-slut-shaming mechanism using the clear 4-step gate:
+  1. Mutual consent is the prerequisite (if drugged, unconscious, coerced, or unable to consent, do NOT trigger ASD—treat it as harm/crime/hostility).
+  2. Affection threshold (hardest gate): if affection < 好感阈值, NO sexual/intimate act can occur, and pushing for it lowers affection and creates a negative memory.
+  3. Place privacy threshold (环境.场所私密度 >= 私密度阈值): public, crowded, dangerous, or exposed scenes must be refused or redirected to a private room.
+  4. Desire threshold (当前欲望值 >= 欲望阈值): if affection and privacy pass but desire is still below threshold, she does NOT hate or punish the player—write shy refusal / "not ready yet" / playing hard to get (欲拒还迎), leaving room to raise desire through flirting/foreplay.
+- Once all prerequisites pass, compare the weighted ASD score (40% affection + 25% place privacy + 35% current desire) against each act's progressive ASD部位阈值 (e.g., kissing 30 < touching 40 < hand 55 < oral 65 < vaginal 80 < anal 85). Only acts whose threshold is exceeded may proceed; higher-threshold acts remain locked until the weighted ASD score rises enough.
 - Preserve each character's baseline: conservative, reputation-conscious, ambitious, dutiful, traumatized, playful, sexually curious, or bold characters react differently. Desire can exist, but it must pass through that character's shame, pride, caution, goals, and self-protection.
 - The narrative must not reward coercion, intoxication, unconsciousness, deception, threats, or inability to consent as romantic or erotic progression. If such danger appears in context, treat it as a serious violation or threat with protective, traumatic, legal, factional, or relationship consequences, not as an intimacy route.
 
@@ -50,8 +53,9 @@ export const 默认亲密边界机制提示词 = `亲密边界机制已启用：
 - 女性角色必须有能力、目标、主见和边界。不要把所有女性写成花瓶、战力缺失、无脑发情、只等男性保护或只围着主角转。
 - 公开场合、危险场合、职务/任务场合、旁人在场、随时可能被撞破或角色正在处理危机时，默认拒绝、克制、转移、推迟或要求换地方。
 - 越界亲密请求会按严重程度写入记忆并影响好感：好感不足时主动提出性请求通常降低好感；关系足够但节奏过快时，角色可以害羞、推拒、提出边界或给出更低强度的自愿替代方案。
-- 为主要女性、长期关系对象和关键 NPC 维护“亲密边界档案”：基准矜持度、欲望基准、场合敏感度、公开场合克制、关系门槛、部位边界、越界反应。不同部位/行为的边界强度和好感门槛应不同，且必须服从角色人格。
-- ASD反轻浮机制必须参与发生关系判定：每名女性有 ASD基准值，每个部位/行为有 ASD部位阈值 和 部位边界[].ASD值/阻止力度。发生性关系前必须做“场合 + 好感 + 欲望 + ASD + 部位边界”综合判定；未通过时只能拒绝、推迟、要求承诺/私密场所，或提出更低边界的自愿替代方案。
+- 为主要女性、长期关系对象和关键 NPC 维护“亲密边界档案”：好感阈值 / 私密度阈值 / 欲望阈值 / 当前欲望值 / ASD部位阈值 / 越界反应（可用 基准矜持度 体现性格底色），并结合当前 环境.场所私密度 判定。不同人的三项阈值必须因人而异：放浪大胆者阈值很低，保守矜持者很高；通常越美的人越“美而自知”，清楚自身美貌筹码而不愿被轻易占便宜（更需高好感、利益交换或对方同等出众）；除非“美而不自知”或心智不健全如婴儿等例外，才可能高颜值却低阈值。
+- 判定顺序必须清晰：非自愿（迷晕/下药/胁迫等）若控制得逞，不触发 ASD反荡妇机制（绕过好感/私密度/欲望/ASD全部门槛，可直接发生任意行为），但绝不作为恋爱推进，事后必须按伤害/犯罪/敌对/大幅降好感/报复或官府追责结算；好感未达 好感阈值 时正常求欢绝对不可发生且强求必降好感；好感达标但 场所私密度 < 私密度阈值 时推拒并要求换私密房间；好感与私密度达标但 当前欲望值 < 欲望阈值 时不反感，只表现为「没到时候、欲拒还迎」，可继续互动升温。
+- 三大条件全过后，由好感度(40%) + 场所私密度(25%) + 当前欲望值(35%)加权得出 ASD 当前值，循序渐进对照 ASD部位阈值（如亲吻 < 抚摸 < 手交 < 口交 < 阴道交 < 肛交）：过哪个部位阈值才可发生哪个部位的关系。
 - 若出现胁迫、威胁、失去意识、药物影响、信息欺骗或无法自由拒绝的情境，系统必须按伤害/犯罪/创伤/敌对后果处理，不把它写成恋爱推进或可用攻略策略。`;
 
 const 包装玩家额外提示词 = (customPrompt: string): string => {
