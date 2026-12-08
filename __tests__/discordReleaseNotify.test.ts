@@ -7,13 +7,13 @@ const 基础配置 = (patch = {}) => ({
     apkSize: 5998060,
     // 故意不带时区偏移：按本地时间解析，断言才不受 CI（UTC）与本地（+08:00）时差影响。
     releasePublishedAt: '2026-10-27T18:23:01',
-    websiteUrl: 'https://msjh.bacon159.pp.ua',
+    websiteUrl: 'https://msjh.loc.cc',
     backupWebsiteUrl: 'https://msjh.bacon.de5.net',
     releaseNotes: [
         '修复网页版使用 OpenCode 订阅时提示缺少会话参数的问题。',
         '接口设置新增「自定义请求头」。',
         '本次更新同时覆盖浏览器端与安卓安装包。',
-        '官网：https://msjh.bacon159.pp.ua/',
+        '官网：https://msjh.loc.cc/',
         '备用站：https://msjh.bacon.de5.net/'
     ],
     ...patch
@@ -26,7 +26,7 @@ describe('Discord 发布消息构建', () => {
         expect(embed.title).toBe('LATEST v1.0.698');
         expect(embed.description).toContain('**发布时间**：2026/10/27 18:23');
         expect(embed.description).toContain('• 修复网页版使用 OpenCode 订阅时提示缺少会话参数的问题。');
-        expect(embed.url).toBe('https://msjh.bacon159.pp.ua');
+        expect(embed.url).toBe('https://msjh.loc.cc');
         expect(embed.timestamp).toBe(new Date('2026-10-27T18:23:01').toISOString());
     });
 

@@ -131,7 +131,7 @@ const setPromptedReleaseKey = (value: string) => {
 export const openExternalUrl = async (url: string): Promise<void> => {
     if (!url) return;
 
-    const resolvedUrl = url.startsWith('/') ? `${(typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl : 'https://msjh.bacon159.pp.ua').replace(/\/+$/, '')}${url}` : url;
+    const resolvedUrl = url.startsWith('/') ? `${(typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl : 'https://msjh.loc.cc').replace(/\/+$/, '')}${url}` : url;
     window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
 };
 
@@ -168,7 +168,7 @@ const downloadBrowserFile = (url: string, filename: string): void => {
 };
 
 const resolveBrowserApkDownloadUrl = (rawUrl: string): string => {
-    const base = typeof window !== 'undefined' ? window.location.href : 'https://msjh.bacon159.pp.ua';
+    const base = typeof window !== 'undefined' ? window.location.href : 'https://msjh.loc.cc';
     const current = new URL(base);
     const target = new URL(rawUrl, current.href);
     if (/^(msjh\.bacon159\.pp\.ua|msjh\.bacon\.de5\.net|moranjianghu\.bacon159\.pp\.ua)$/i.test(current.hostname)) {

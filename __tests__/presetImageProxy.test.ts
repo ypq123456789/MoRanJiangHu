@@ -23,7 +23,7 @@ describe('preset image proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/preset-image/s3_1780319017390_91d7u9.jpg'),
+            request: new Request('https://msjh.loc.cc/api/preset-image/s3_1780319017390_91d7u9.jpg'),
             env,
             params: { path: 's3_1780319017390_91d7u9.jpg' },
             waitUntil: vi.fn()
@@ -42,7 +42,7 @@ describe('preset image proxy', () => {
 
     it('rejects non preset-image keys', async () => {
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/preset-image/../../secret.txt'),
+            request: new Request('https://msjh.loc.cc/api/preset-image/../../secret.txt'),
             env,
             params: { path: '../../secret.txt' }
         });
@@ -61,7 +61,7 @@ describe('preset image proxy', () => {
         })));
 
         const response = await onRequestHead({
-            request: new Request('https://msjh.bacon159.pp.ua/api/preset-image/s3_1780320519169_b6pg5i.png'),
+            request: new Request('https://msjh.loc.cc/api/preset-image/s3_1780320519169_b6pg5i.png'),
             env,
             params: { path: 's3_1780320519169_b6pg5i.png' }
         });
@@ -95,7 +95,7 @@ describe('preset image proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/preset-image/thumbs/%E6%8A%A4%E7%AC%A6.webp'),
+            request: new Request('https://msjh.loc.cc/api/preset-image/thumbs/%E6%8A%A4%E7%AC%A6.webp'),
             env: {
                 ...env,
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',

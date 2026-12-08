@@ -18,7 +18,7 @@
 - 每次有实质性更新后，都要提供一段简短的中文客户更新说明。
 - 内容应适合直接转发给客户。
 - 优先说明客户能感知到的收益，少写内部实现细节。
-- 每次发布新版本后，给客户的更新日志必须附带主域名：`https://msjh.bacon159.pp.ua/`。
+- 每次发布新版本后，给客户的更新日志必须附带主域名：`https://msjh.loc.cc/`。
 
 ## Discord 发版通知规则
 
@@ -54,8 +54,8 @@
 - 在最终公开部署或上传前，必须把 `releasePublishedAt` 刷新为当前真实本地时间，然后重新运行 `npm run release:sync`，再构建、上传、部署或验证。展示的发布时间必须代表真正最终发布时刻，不能使用前面版本准备时的时间。
 - OneDrive APK 上传、APK 下载验证、HTTPS 端点检查等外部命令必须带明确超时。如果包装命令可能在部分成功后卡住，要拆成上传、部署、验证等更小步骤，并逐一确认公开产物。
 - 必须检查 `release.config.json` 中的网站 URL、APK 下载 URL、更新 manifest URL，以及所有文档中列出的备份域名或指南 URL。
-- 当前域名记忆：主站是 `https://msjh.bacon159.pp.ua/`；备站是 `https://msjh.bacon.de5.net/`。
-- 对当前项目，每次都要确认主站 `https://msjh.bacon159.pp.ua/` 和备站 `https://msjh.bacon.de5.net/` 是否部署了与 APK/update manifest 相同的版本。
+- 当前域名记忆：主站是 `https://msjh.loc.cc/`（`msjh.bacon159.pp.ua` 暂时停用）；备站是 `https://msjh.bacon.de5.net/`。
+- 对当前项目，每次都要确认主站 `https://msjh.loc.cc/` 和备站 `https://msjh.bacon.de5.net/` 是否部署了与 APK/update manifest 相同的版本。
 - 关键要求：部署后必须验证主站和备站都显示：
   - 与 release 匹配的正确版本号。
   - 准确的发布时间 `releasePublishedAt`。
@@ -69,7 +69,7 @@
 - **不要只凭 `/api/apk/latest.json` 就判定网站部署成功。** 这个 manifest 由 Cloudflare KV 提供，是由独立的 release-manifest 发布流程更新的，**不是** `wrangler deploy` 更新的。它可能已显示新版本，而网站前端仍停留在旧版本，从而得出"整站都更新了"的错误结论。
 - 网站版本号是编译进前端 JS bundle 的，通过**静态资源**路径（`dist/`，含 `release-info.json` 和带 hash 的 `index-*.js`）提供。这与 KV manifest 是完全不同的通道。
 - **过往事故的根因**：`wrangler deploy` 后只检查了 `/api/apk/latest.json`（KV，确实更新了）就当作完成，但静态资源（`dist/`）实际没有真正生效。站点仍在提供旧 bundle/版本，所以显示的版本号从未改变，尽管报告声称成功。
-- **每次网站部署后必须做的静态资源验证**（全部走 HTTPS，主站 `https://msjh.bacon159.pp.ua/` 和备站 `https://msjh.bacon.de5.net/` 都要验证）：
+- **每次网站部署后必须做的静态资源验证**（全部走 HTTPS，主站 `https://msjh.loc.cc/` 和备站 `https://msjh.bacon.de5.net/` 都要验证）：
   1. 请求 `/release-info.json`（静态资源，不是 `/api/apk/latest.json`），确认 `versionName`、`versionCode`、`releasePublishedAt` 与刚构建的 release 一致。
   2. 请求线上 `index.html`，确认其引用的带 hash 的 bundle 名（例如 `assets/index-XXXX.js`）与本地 `npm run build` 在 `dist/` 中产出的 hash 完全一致。hash 一致才是新静态资源真正上线的证据；hash 陈旧说明部署没生效，无论 `wrangler deploy` 日志说了什么。
   3. 确认 `wrangler deploy` 输出确实报告了上传资源文件（例如 `Uploaded N files`），没有静默跳过 assets 步骤。
@@ -711,7 +711,7 @@
 
 - 预设物品图存储在 OneDrive 上，通过 OpenList 提供服务。
 - **hi168 S3 已于 2026-06-28 停用**——旧的 S3 URL 已失效。
-- 公开 URL 格式：`https://msjh.bacon159.pp.ua/api/preset-image/{URL编码后的名称}.png`（完整图）和 `thumbs/{名称}.webp`（缩略图）。
+- 公开 URL 格式：`https://msjh.loc.cc/api/preset-image/{URL编码后的名称}.png`（完整图）和 `thumbs/{名称}.webp`（缩略图）。
 - OpenList 签名 URL 格式（内部）：`/p/Onedrive/MoRanJiangHu/preset-items/{名称}?sign={sign}`。
 - 目录列表 sign 值缓存 1 小时；图片 CDN 缓存 1 年。
 - 部署时需确保 `MORAN_OPENLIST_AUTH_TOKEN` Cloudflare Secret 为最新。
@@ -904,7 +904,8 @@ B2 APK 分发已于 2026-07-13 废弃。部分遗留辅助代码和环境变量�
 
 ### Cloudflare Secrets（当前）
 
-- `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET` — GitHub OAuth
+- `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET` — GitHub OAuth（主站回调 `https://msjh.loc.cc/oauth/github/callback`）
+- `GITHUB_BACKUP_CLIENT_ID`、`GITHUB_BACKUP_CLIENT_SECRET` — GitHub OAuth 备站（回调 `https://msjh.bacon.de5.net/oauth/github/callback`）
 - `GITHUB_NATIVE_CLIENT_ID`、`GITHUB_NATIVE_CLIENT_SECRET` — GitHub 原生 OAuth
 - `FANDOM_PRESET_GITHUB_TOKEN` — 用于 fandom 预设仓库访问的 GitHub token
 - `IMAGE_HOST_TOKEN` — 图床鉴权

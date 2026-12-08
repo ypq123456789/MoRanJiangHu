@@ -128,7 +128,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
             env: {
                 WORKSHOP_R2: createIndexBucket([entry]),
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
@@ -203,7 +203,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
             env: {
                 WORKSHOP_R2: createIndexBucket([entry]),
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
@@ -272,7 +272,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
             env: {
                 WORKSHOP_R2: createIndexBucket([entry]),
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
@@ -333,7 +333,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
             env: {
                 WORKSHOP_R2: createIndexBucket([entry]),
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
@@ -360,7 +360,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition', {
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -426,7 +426,7 @@ describe('workshop novel decomposition API', () => {
         formData.append('zip', new Blob([largeZip], { type: 'application/zip' }), 'large-demo.zip');
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition', {
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition', {
                 method: 'POST',
                 body: formData
             }),
@@ -492,7 +492,7 @@ describe('workshop novel decomposition API', () => {
         formData.append('zip', new Blob([largeZip], { type: 'application/zip' }), 'large-fallback-demo.zip');
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition', {
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition', {
                 method: 'POST',
                 body: formData
             }),
@@ -574,7 +574,7 @@ describe('workshop novel decomposition API', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=NDW-demo'),
             env: {
                 WORKSHOP_R2: createIndexBucket([entry]),
                 MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
@@ -610,7 +610,7 @@ describe('workshop novel decomposition API', () => {
         formData.append('zip', new Blob([largeZip], { type: 'application/zip' }), 'large-demo.zip');
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition', {
+            request: new Request('https://msjh.loc.cc/api/workshop/novel-decomposition', {
                 method: 'POST',
                 body: formData
             }),

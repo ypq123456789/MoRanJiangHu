@@ -4,7 +4,7 @@
  * 背景：
  * - registry (data/presetItemImages.ts) 与 feedback
  *   (public/assets/item-preset-feedback-data.json) 里的预设物品原图当前指向
- *   https://msjh.bacon159.pp.ua/api/preset-image/<中文名>.png（走 Cloudflare + OpenList + OneDrive，国内慢）。
+ *   https://msjh.loc.cc/api/preset-image/<中文名>.png（走 Cloudflare + OpenList + OneDrive，国内慢）。
  * - 本脚本把这些原图迁移到 nodeimage（cdn.nodeimage.com，国内无代理更快）。
  *
  * 关键点：

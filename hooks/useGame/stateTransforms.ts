@@ -34,7 +34,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import type { 境界配置 } from '../../utils/realmConfig';
 import { NPC调试日志已启用 } from '../../utils/debugFlags';
 import { 整理NPC简介文本 } from '../../utils/npcBioText';
-import { 夹紧百分比数值, 归一化ASD权重 } from '../../utils/intimacyBoundary';
+import { 夹紧百分比数值, 归一化ASD权重, 按原型校准亲密边界档案 } from '../../utils/intimacyBoundary';
 
 const 深拷贝 = <T,>(data: T): T => JSON.parse(JSON.stringify(data)) as T;
 
@@ -2919,7 +2919,7 @@ const 推断姿色等级 = (npc: any, 性别文本: string): string => {
     return 档位列表[4];
 };
 
-const 亲密行为类型列表 = ['口交', '肛交', '阴道交', '乳交', '手交', '足交', '股交'] as const;
+const 亲密行为类型列表 = ['拥抱', '亲吻', '抚摸', '口交', '肛交', '阴道交', '乳交', '手交', '足交', '股交'] as const;
 type 亲密行为类型 = typeof 亲密行为类型列表[number];
 
 const 标准化亲密行为类型 = (value: unknown): 亲密行为类型 | '' => {
@@ -2934,6 +2934,9 @@ const 标准化亲密行为类型 = (value: unknown): 亲密行为类型 | '' =>
     if (/手交|(?:手淫|手弄|掌心)(?:肉棒|阴茎|龟头|下体|性器)/.test(text)) return '手交';
     if (/足交|脚交|足弄|脚掌|足心/.test(text)) return '足交';
     if (/股交|腿交(?!叠)|(?:腿间|大腿)(?:肉棒|阴茎|下体|性器|夹住|夹着|磨蹭|摩擦|抽送)/.test(text)) return '股交';
+    if (/亲吻|接吻|深吻|吻住|轻吻|亲嘴/.test(text)) return '亲吻';
+    if (/抚摸|爱抚|轻抚|摩挲|揉捏/.test(text)) return '抚摸';
+    if (/拥抱|相拥|抱住|紧拥|拥入怀/.test(text)) return '拥抱';
     return '';
 };
 
@@ -4047,6 +4050,23 @@ export const 同步亲密边界ASD阈值 = (档案: any): any | undefined => {
     if (nextArchive.ASD权重 && typeof nextArchive.ASD权重 === 'object') {
         nextArchive.ASD权重 = 归一化ASD权重(nextArchive.ASD权重);
     }
+    if (nextArchive.对他人边界 && typeof nextArchive.对他人边界 === 'object' && !Array.isArray(nextArchive.对他人边界)) {
+        const cleanedOthers: Record<string, any> = {};
+        for (const [targetName, subRaw] of Object.entries(nextArchive.对他人边界 as Record<string, any>)) {
+            const name = targetName.trim();
+            if (!name || !subRaw || typeof subRaw !== 'object' || Array.isArray(subRaw)) continue;
+            const sub = { ...subRaw };
+            (['好感度', '好感阈值', '私密度阈值', '欲望阈值', '当前欲望值'] as const).forEach((field) => {
+                const clamped = 夹紧百分比数值(sub[field]);
+                if (clamped !== undefined) sub[field] = clamped;
+            });
+            if (sub.ASD权重 && typeof sub.ASD权重 === 'object') {
+                sub.ASD权重 = 归一化ASD权重(sub.ASD权重);
+            }
+            cleanedOthers[name] = 按原型校准亲密边界档案(sub);
+        }
+        nextArchive.对他人边界 = cleanedOthers;
+    }
     if (!阈值表 || typeof 阈值表 !== 'object' || Array.isArray(阈值表) || !边界原始) return nextArchive;
     const 取阈值 = (名称: string): number | null => {
         const 候选 = Object.keys(阈值表 as Record<string, unknown>).find((k) => k.trim() === 名称.trim());
@@ -4736,12 +4756,20 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
             };
         })()
         : undefined;
-    const 亲密边界档案 = 同步亲密边界ASD阈值(npc?.亲密边界档案);
     const 失贞档案 = 推断性别 === '女' || 推断性别 === '扶她'
         ? 原始失贞档案
         : 推断性别 === '男娘'
             ? 合并失贞档案(原始失贞档案, 男娘肛交失贞档案)
             : undefined;
+    const 已发生行为集合 = new Set<string>(
+        Array.isArray(首次亲密记录)
+            ? 首次亲密记录.filter((r: any) => r?.是否已发生 && typeof r?.类型 === 'string').map((r: any) => r.类型.trim())
+            : []
+    );
+    const 亲密边界档案 = 按原型校准亲密边界档案(
+        同步亲密边界ASD阈值(npc?.亲密边界档案),
+        { 是否已失贞: Boolean(失贞档案?.是否失贞), 已发生行为: 已发生行为集合 }
+    );
 
     return {
         ...npc其他字段,

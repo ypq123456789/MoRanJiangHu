@@ -1266,7 +1266,7 @@ describe('MoRanJiangHu 2.0 Story Engine', () => {
 
         const sentMessages = request.mock.calls[0][1].map((m) => m.content).join('\n');
         expect(sentMessages).toContain('山海提灯');
-        expect(sentMessages).toContain('单句一行');
+        expect(sentMessages).toContain('行为逻辑');
         expect(sentMessages).toContain('开局COT');
         expect(sentMessages).toContain('血煞盟帮众');
         expect(res.response.logs).toEqual([

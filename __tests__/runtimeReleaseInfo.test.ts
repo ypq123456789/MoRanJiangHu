@@ -8,10 +8,10 @@ vi.mock('../data/releaseInfo', () => ({
         releasePublishedAt: '2026-06-21T21:21:28+08:00',
         releaseNotes: ['内置发布说明'],
         releaseHistory: [],
-        websiteUrl: 'https://msjh.bacon159.pp.ua/',
+        websiteUrl: 'https://msjh.loc.cc/',
         backupWebsiteUrl: 'https://msjh.bacon.de5.net/',
-        updateManifestUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.json',
-        apkDownloadUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.apk'
+        updateManifestUrl: 'https://msjh.loc.cc/api/apk/latest.json',
+        apkDownloadUrl: 'https://msjh.loc.cc/api/apk/latest.apk'
     }
 }));
 
@@ -51,7 +51,7 @@ describe('runtimeReleaseInfo', () => {
         const { fetchRuntimeReleaseInfo } = await import('../services/runtimeReleaseInfo');
         const info = await fetchRuntimeReleaseInfo();
 
-        expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/msjh\.bacon159\.pp\.ua\/release-info\.json\?/);
+        expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/msjh\.loc\.cc\/release-info\.json\?/);
         expect(info.versionName).toBe('1.0.505');
         expect(info.versionCode).toBe(505);
         expect(info.releasePublishedAt).toBe('2026-06-21T22:10:00+08:00');

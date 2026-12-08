@@ -28,7 +28,7 @@ export const 写入跨域中转模式 = (mode: 跨域中转模式): void => {
 export const 构建AI中转地址 = (endpoint: string): string => {
     const base = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)
         ? window.location.origin.replace(/\/+$/, '')
-        : 'https://msjh.bacon159.pp.ua';
+        : 'https://msjh.loc.cc';
     return `${base}/api/ai-relay?target=${encodeURIComponent(endpoint)}`;
 };
 

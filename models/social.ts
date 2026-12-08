@@ -79,7 +79,7 @@ export interface 子宫档案 {
     产后记录?: 生产记录[];
 }
 
-export type 亲密行为类型 = '口交' | '肛交' | '阴道交' | '乳交' | '手交' | '足交' | '股交';
+export type 亲密行为类型 = '拥抱' | '亲吻' | '抚摸' | '口交' | '肛交' | '阴道交' | '乳交' | '手交' | '足交' | '股交';
 
 export interface 首次亲密记录 {
     类型: 亲密行为类型;
@@ -286,6 +286,18 @@ export interface NPC结构 {
         关系门槛?: Record<string, number>;
         部位边界?: Record<string, { 阻止力度?: number; ASD值?: number; 替代建议?: string[]; 说明?: string }>;
         越界反应?: string;
+        // NTR / 非主角对象扩展：按对方姓名记录该角色对其他在场对象的独立好感与边界判定
+        对他人边界?: Record<string, {
+            好感度?: number;
+            边界原型?: string;
+            ASD权重?: { 好感?: number; 私密度?: number; 欲望?: number };
+            好感阈值?: number;
+            私密度阈值?: number;
+            欲望阈值?: number;
+            当前欲望值?: number;
+            ASD部位阈值?: Record<string, number>;
+            越界反应?: string;
+        }>;
     };
 
     // --- 子宫/孕产相关 (女性专属) ---

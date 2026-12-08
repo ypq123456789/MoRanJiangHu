@@ -20,11 +20,11 @@ Consent, privacy, and character-boundary rules:
 - If a player asks for sexual escalation before the relationship or location justifies it, the character should respond in-character with embarrassment, displeasure, boundary-setting, bargaining, or a less intimate voluntary alternative; the relationship may lose affection and record a negative memory.
 - Different acts have different boundary thresholds. Low-threshold affectionate touch or kissing can be negotiated earlier; manual or oral intimacy requires stronger mutual desire and privacy; penetrative intimacy requires a much higher trust/relationship threshold; anal intimacy is a separate high-boundary preference and must never be offered as a default substitute.
 - Apply the ASD anti-slut-shaming mechanism using the clear 4-step gate:
-  1. Mutual consent is the prerequisite (if drugged, unconscious, coerced, or unable to consent, do NOT trigger ASD—treat it as harm/crime/hostility).
+  1. Mutual consent is the prerequisite: if drugged, unconscious, coerced, or unable to consent and the perpetrator succeeds, do NOT trigger ASD (bypass all romantic thresholds so any act may occur physically), but NEVER treat it as romantic progression—resolve the aftermath strictly as harm, trauma, crime, hostility, major affection loss, and retaliation/legal consequences.
   2. Affection threshold (hardest gate): if affection < 好感阈值, NO sexual/intimate act can occur, and pushing for it lowers affection and creates a negative memory.
   3. Place privacy threshold (环境.场所私密度 >= 私密度阈值): public, crowded, dangerous, or exposed scenes must be refused or redirected to a private room.
   4. Desire threshold (当前欲望值 >= 欲望阈值): if affection and privacy pass but desire is still below threshold, she does NOT hate or punish the player—write shy refusal / "not ready yet" / playing hard to get (欲拒还迎), leaving room to raise desire through flirting/foreplay.
-- Once all prerequisites pass, compare the weighted ASD score (40% affection + 25% place privacy + 35% current desire) against each act's progressive ASD部位阈值 (e.g., kissing 30 < touching 40 < hand 55 < oral 65 < vaginal 80 < anal 85). Only acts whose threshold is exceeded may proceed; higher-threshold acts remain locked until the weighted ASD score rises enough.
+- Once all prerequisites pass, compute the weighted ASD score using that character's own ASD权重 (affection / place privacy / current desire, summing to 100%) and compare it against her archetype-sorted ASD部位阈值 (covering 拥抱/亲吻/抚摸/手交/乳交/口交/阴道交/肛交, or 自定义 order; lower thresholds after an act has occurred in 首次亲密记录). Only acts whose threshold is exceeded may proceed.
 - Preserve each character's baseline: conservative, reputation-conscious, ambitious, dutiful, traumatized, playful, sexually curious, or bold characters react differently. Desire can exist, but it must pass through that character's shame, pride, caution, goals, and self-protection.
 - The narrative must not reward coercion, intoxication, unconsciousness, deception, threats, or inability to consent as romantic or erotic progression. If such danger appears in context, treat it as a serious violation or threat with protective, traumatic, legal, factional, or relationship consequences, not as an intimacy route.
 
@@ -53,7 +53,7 @@ export const 默认亲密边界机制提示词 = `亲密边界机制已启用：
 - 女性角色必须有能力、目标、主见和边界。不要把所有女性写成花瓶、战力缺失、无脑发情、只等男性保护或只围着主角转。
 - 公开场合、危险场合、职务/任务场合、旁人在场、随时可能被撞破或角色正在处理危机时，默认拒绝、克制、转移、推迟或要求换地方。
 - 越界亲密请求会按严重程度写入记忆并影响好感：好感不足时主动提出性请求通常降低好感；关系足够但节奏过快时，角色可以害羞、推拒、提出边界或给出更低强度的自愿替代方案。
-- 为主要女性、长期关系对象和关键 NPC 维护“亲密边界档案”：边界原型 / ASD权重 / 好感阈值 / 私密度阈值 / 欲望阈值 / 当前欲望值 / ASD部位阈值 / 越界反应，并结合当前 环境.场所私密度 判定。不同人的权重与部位排序可从原型中选型（标准渐进型/唯情纯爱型/传统保守型/名声礼法型/欲望驱动型/身心分离型/擦边守贞型）或自定义：例如风尘型可阴道交很低但亲吻最高，保守型未破处前口/手高于阴道交，破处/发生过该行为后再动态下调门槛；越美而自知者通常阈值越高，“美而不自知”或心智天真如婴儿者例外。
+- 为主要女性、长期关系对象和关键 NPC 维护“亲密边界档案”：边界原型 / ASD权重 / 好感阈值 / 私密度阈值 / 欲望阈值 / 当前欲望值 / ASD部位阈值 / 越界反应（默认针对主角；若涉及与其他在场角色发生 NTR 或非主角亲密互动，在 亲密边界档案.对他人边界[对方姓名] 记录独立好感与阈值），并结合当前 环境.场所私密度 判定。不同人的权重与部位排序可从原型中选型（标准渐进型/唯情纯爱型/传统保守型/名声礼法型/欲望驱动型/身心分离型/擦边守贞型）或自定义：例如风尘型可阴道交很低但亲吻最高，保守型未破处前口/手高于阴道交，破处/发生过该行为后再动态下调门槛；越美而自知者通常阈值越高，“美而不自知”或心智天真如婴儿者例外。
 - 判定顺序必须清晰：非自愿（迷晕/下药/胁迫等）若控制得逞，不触发 ASD反荡妇机制（绕过好感/私密度/欲望/ASD全部门槛，可直接发生任意行为），但绝不作为恋爱推进，事后必须按伤害/犯罪/敌对/大幅降好感/报复或官府追责结算；好感未达 好感阈值 时正常求欢绝对不可发生且强求必降好感；好感达标但 场所私密度 < 私密度阈值 时推拒并要求换私密房间；好感与私密度达标但 当前欲望值 < 欲望阈值 时不反感，只表现为「没到时候、欲拒还迎」，可继续互动升温。
 - 三大条件全过后，按角色自身 ASD权重 对好感度、场所私密度、当前欲望值加权得出 ASD 当前值，对照已按阈值排序的 ASD部位阈值：过哪个部位阈值才可发生哪个部位的关系。
 - 若出现胁迫、威胁、失去意识、药物影响、信息欺骗或无法自由拒绝的情境，系统必须按伤害/犯罪/创伤/敌对后果处理，不把它写成恋爱推进或可用攻略策略。`;

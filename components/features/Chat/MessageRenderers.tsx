@@ -13,6 +13,7 @@ import { 获取物品已选图标地址, 获取物品候选图标地址列表 } 
 import { ItemIconImage } from '../../ui/ItemIconImage';
 import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { IconHeart, IconEye, IconBattery, IconShield, IconCompass, IconExplosion, IconDice, IconCoins } from '../../ui/Icons';
+import SpoilerMaskText from '../Social/SpoilerMaskText';
 
 // 懒加载沙箱 iframe 组件（非酒馆模式零开销）
 const SandboxedCard = lazy(() => import('./SandboxedCard'));
@@ -925,10 +926,12 @@ const PersonReferenceButton: React.FC<{
                 <span className="mb-1.5 block">
                     <span className="block truncate text-sm font-black text-sky-100">{personName}</span>
                     <span className="mt-1 block text-[11px] text-sky-200/75">
-                        {[阵营, 境界, 身份].filter(Boolean).join(' · ')}
+                        {[阵营, 境界].filter(Boolean).join(' · ')}
+                        {([阵营, 境界].some(Boolean) && 身份) ? ' · ' : ''}
+                        {身份 ? <SpoilerMaskText text={身份} interactive={false} /> : null}
                     </span>
                 </span>
-                <span className="line-clamp-3 block text-gray-200">{description}</span>
+                <span className="line-clamp-3 block text-gray-200"><SpoilerMaskText text={description} interactive={false} /></span>
             </EntityTooltip>
         </span>
     );
@@ -1463,7 +1466,13 @@ export const CharacterRenderer: React.FC<{
 }> = ({ sender, text, visualConfig, socialList, playerProfile, onOpenNpcDetail, inventoryItems, onOpenInventoryItem, mapNodes, onOpenMapLocation, factions, onOpenFaction, onOpenRawResponse }) => {
     use图片资源回源预取(playerProfile?.头像图片URL, socialList);
     const [avatarPreviewOpen, setAvatarPreviewOpen] = useState(false);
-    const displayText = (text || '').replace(/\s*\n+\s*/g, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+    const displayText = (text || '')
+        .replace(/\s*\n+\s*/g, ' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/([，,、；;。！？!?…~—])\s*”\s+“/g, '$1')
+        .replace(/([，,、；;。！？!?…~—])\s*」\s+「/g, '$1')
+        .replace(/([，,、；;。！？!?…~—])\s*』\s+『/g, '$1')
+        .trim();
     const displaySender = 获取对白显示名称(sender, playerProfile?.姓名);
     const colors = ['bg-red-900', 'bg-blue-900', 'bg-emerald-900', 'bg-violet-900', 'bg-amber-900'];
     const colorIdx = displaySender.charCodeAt(0) % colors.length;

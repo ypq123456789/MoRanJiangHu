@@ -20,7 +20,7 @@ describe('APK B2 provider', () => {
 
         try {
             const response = await onLatestApkRequestGet({
-                request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+                request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
                 env: {
                     MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
                     MORAN_OPENLIST_BASE_URL: 'https://openlist.bacon.de5.net',
@@ -45,7 +45,7 @@ describe('APK B2 provider', () => {
 
     it('rejects explicit B2 provider requests because B2 is decommissioned', async () => {
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.523.apk?provider=b2'),
+            request: new Request('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.523.apk?provider=b2'),
             params: { file: 'MoRanJiangHu-v1.0.523.apk' },
             env: {
                 RELEASE_MANIFEST: {
@@ -67,7 +67,7 @@ describe('APK B2 provider', () => {
 
     it('uses GitHub Release for latest.apk when the manifest prefers GitHub', async () => {
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({
@@ -88,7 +88,7 @@ describe('APK B2 provider', () => {
 
     it('uses GitHub Raw proxy for latest.apk when the manifest prefers GitHub Raw', async () => {
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({
@@ -126,7 +126,7 @@ describe('APK B2 provider', () => {
 
         try {
             const response = await onLatestApkRequestGet({
-                request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+                request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
                 env: {
                     MORAN_OPENLIST_AUTH_TOKEN: 'test-token',
                     MORAN_OPENLIST_BASE_URL: 'https://openlist.bacon.de5.net',
@@ -152,7 +152,7 @@ describe('APK B2 provider', () => {
 
     it('uses GitHub Release for the versioned APK when the manifest prefers GitHub', async () => {
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.529.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.529.apk'),
             params: { file: 'MoRanJiangHu-v1.0.529.apk' },
             env: {
                 RELEASE_MANIFEST: {
@@ -174,7 +174,7 @@ describe('APK B2 provider', () => {
 
     it('uses GitHub Raw proxy for the versioned APK when requested explicitly', async () => {
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.604.apk?provider=github-raw'),
+            request: new Request('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.604.apk?provider=github-raw'),
             params: { file: 'MoRanJiangHu-v1.0.604.apk' },
             env: {
                 RELEASE_MANIFEST: {

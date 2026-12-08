@@ -64,7 +64,7 @@ describe('creativeWorkshop native HTTP', () => {
         const modules = await 列出创意工坊模块();
 
         expect(capacitorHttpRequestMock).toHaveBeenCalledWith(expect.objectContaining({
-            url: 'https://msjh.bacon159.pp.ua/api/workshop/modules',
+            url: 'https://msjh.loc.cc/api/workshop/modules',
             method: 'GET',
             headers: { Accept: 'application/json' },
             connectTimeout: 12000,

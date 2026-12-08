@@ -222,15 +222,16 @@ const 兑换物品属性区: React.FC<{ good: any }> = ({ good }) => {
         const groups = 获取物品明细分组({ ...fullGood, 名称: fullGood?.物品名称 || good?.物品名称, 品质: 品质文本 || '良品' });
         // 基础字段噪声过滤按「原始条目」判定：补全函数会给所有条目补 价值/堆叠/耐久，
         // 用补全值判定会让无数据支撑的老条目渲染出「158 铜 / 1/1 / 0/0」假数据噪声。
-        const 有价值 = Number(good?.价值) > 0;
+        const 有价值 = Number(good?.价值) > 0 || Number(fullGood?.价值) > 0;
         const 有堆叠 = Number(good?.最大堆叠) > 0 || Number(good?.堆叠数量) > 0;
         const 有耐久 = Number(good?.最大耐久) > 0;
+        const 有功能分组 = groups.some((group) => group.标题 !== '基础' && group.条目.length > 0);
         return groups
             .map((group) => ({
                 ...group,
                 条目: group.条目.filter((entry) => {
                     if (group.标题 !== '基础') return true;
-                    if (entry.标签 === '单件价值' && !有价值) return false;
+                    if (entry.标签 === '单件价值' && (!有价值 || (有功能分组 && !(Number(good?.价值) > 0)))) return false;
                     if (entry.标签 === '堆叠' && !有堆叠) return false;
                     if (entry.标签 === '耐久' && !有耐久) return false;
                     if (entry.标签 === '重量') return false; // 重量走徽章展示，避免重复
@@ -676,7 +677,7 @@ const SectModal: React.FC<Props> = ({ sectData, onClose, onOpenNpc, onOpenPlayer
                                                  </div>
                                                  <div className="mt-auto pt-2 border-t border-gray-800 flex justify-between items-center">
                                                      <div className="text-wuxia-gold font-mono font-bold">
-                                                         {discountedPrice} 贡献
+                                                         {discountedPrice} 贡献 <span className="text-xs font-normal text-gray-300">/ 1个</span>
                                                          {discountedPrice !== good.兑换价格 && (
                                                              <span className="ml-2 text-xs text-gray-400 line-through">{good.兑换价格}</span>
                                                          )}

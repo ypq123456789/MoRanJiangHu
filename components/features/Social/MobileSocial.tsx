@@ -15,7 +15,9 @@ import { NPC是否扶她, NPC是否男性或男娘 } from '../../../utils/npcGen
 import { 整理NPC简介文本 } from '../../../utils/npcBioText';
 import { 取NPC稳定键 } from '../../../utils/npcNarrativeName';
 import NpcRevealableName from './NpcRevealableName';
+import SpoilerMaskText from './SpoilerMaskText';
 import { IntimacyBoundaryArchiveCard } from './IntimacyBoundaryArchiveCard';
+import { 获取经历档案对齐顺序 } from '../../../utils/intimacyBoundary';
 import { 识别组织题材风格 } from '../../../utils/sectLibrary';
 import { 规范化修真境界文本 } from '../../../utils/realmDisplay';
 
@@ -500,7 +502,6 @@ const MobileSocial: React.FC<Props> = ({
         第一次描述: 取首个非空文本(record?.第一次描述)
     })).filter((record: any) => record.类型);
     const 当前失贞档案 = currentNPC ? 读取失贞档案(currentNPC) : undefined;
-    const 亲密行为类型显示顺序 = ['阴道交', '肛交', '口交', '乳交', '手交', '足交', '股交'];
     const 当前首次亲密记录 = currentNPC ? (() => {
         const records = 读取首次亲密记录(currentNPC);
         const byType = new Map(records.map((record: any) => [record.类型, record]));
@@ -513,6 +514,12 @@ const MobileSocial: React.FC<Props> = ({
                 第一次描述: 当前失贞档案.第一次描述
             });
         }
+        const occurredActs = Array.from(byType.values()).filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型));
+        const 亲密行为类型显示顺序 = 获取经历档案对齐顺序({
+            archive: (currentNPC as any)?.亲密边界档案,
+            是否已失贞: Boolean(当前失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false),
+            已发生行为: occurredActs
+        });
         return 亲密行为类型显示顺序.map((type) => byType.get(type) || { 类型: type, 是否已发生: false });
     })() : [];
     const 切换重要角色状态 = (npc: NPC结构) => {
@@ -761,11 +768,22 @@ const MobileSocial: React.FC<Props> = ({
         ? (currentNPC as any).亲密边界档案 as Record<string, any>
         : null;
     // 亲密边界档案数值展示（移动端紧凑版）：好感/私密度/欲望 三大门槛与 ASD 部位阶梯可视化
+    const 其他在场角色列表 = currentNPC
+        ? (socialList || [])
+            .filter((npc) => npc && npc.是否在场 && npc.姓名 && npc.姓名 !== currentNPC.姓名 && (npc.id || (npc as any).ID) !== (currentNPC.id || (currentNPC as any).ID))
+            .map((npc) => ({ name: String(npc.姓名).trim(), isPresent: true }))
+            .filter((item) => Boolean(item.name))
+        : [];
     const 亲密边界档案框: React.FC = () => (
         <IntimacyBoundaryArchiveCard
             archive={当前亲密边界档案}
+            npcKey={String(currentNPC?.id || (currentNPC as any)?.ID || currentNPC?.姓名 || '')}
+            playerName={playerName}
+            presentOtherTargets={其他在场角色列表}
             favorability={currentNPC?.好感度}
             placePrivacy={currentPlacePrivacy}
+            hasBrokenVirginity={Boolean((currentNPC as any)?.失贞档案?.是否失贞 || (currentNPC as any)?.是否处女 === false)}
+            occurredActs={Array.isArray((currentNPC as any)?.首次亲密记录) ? (currentNPC as any).首次亲密记录.filter((r: any) => r?.是否已发生 && r?.类型).map((r: any) => String(r.类型)) : []}
             compact
         />
     );
@@ -1064,7 +1082,7 @@ const MobileSocial: React.FC<Props> = ({
                                                         {格式化关系状态(npc.关系状态)}
                                                     </div>
                                                     <div className="min-w-0 shrink text-gray-400 truncate">
-                                                        {npc.身份 || '江湖散人'}
+                                                        <SpoilerMaskText text={npc.身份 || '江湖散人'} />
                                                     </div>
                                                 </div>
                                             </div>
@@ -1439,7 +1457,7 @@ const MobileSocial: React.FC<Props> = ({
                                                 正文改 text-[1.35rem] 和 leading-tight */}
                                             <div className="rounded-[0.5rem] border border-white/10 p-1" style={右侧信息卡样式}>
                                                 <div className="mb-0.5 text-[8px] tracking-[0.18em] text-gray-500">身份</div>
-                                                <div className="text-[1rem] font-serif leading-tight text-gray-100">{currentNPC.身份 || '暂无记录'}</div>
+                                                <div className="text-[1rem] font-serif leading-tight text-gray-100"><SpoilerMaskText text={currentNPC.身份 || '暂无记录'} /></div>
                                             </div>
                                             <div className="rounded-[0.5rem] border border-white/10 p-1" style={右侧信息卡样式}>
                                                 <div className="mb-0.5 text-[8px] tracking-[0.18em] text-gray-500">状态</div>
@@ -1465,7 +1483,7 @@ const MobileSocial: React.FC<Props> = ({
                                         人设档案
                                     </h4>
                                     <p className="text-gray-300 font-serif leading-relaxed text-xs relative z-10">
-                                        {整理NPC简介文本(currentNPC.简介) || "暂无详细生平记录。"}
+                                        <SpoilerMaskText text={整理NPC简介文本(currentNPC.简介) || '暂无详细生平记录。'} />
                                     </p>
                                 </div>
 

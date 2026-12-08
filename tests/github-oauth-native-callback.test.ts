@@ -3,7 +3,7 @@ import { __githubOAuthTestUtils } from '../hooks/useGitHubOAuth';
 
 describe('GitHub OAuth APK 回调兜底', () => {
     it('网页桥接回调会把 pending state 带进 deep link', () => {
-        const callbackUrl = 'https://msjh.bacon159.pp.ua/oauth/github/callback?code=abc&state=native%3Astate-123';
+        const callbackUrl = 'https://msjh.loc.cc/oauth/github/callback?code=abc&state=native%3Astate-123';
         const deepLink = __githubOAuthTestUtils.buildNativeBridgeDeepLink(callbackUrl);
         const url = new URL(deepLink || '');
 
@@ -19,7 +19,7 @@ describe('GitHub OAuth APK 回调兜底', () => {
 
         expect(pending?.state).toBe('native:state-123');
         expect(pending?.clientType).toBe('web');
-        expect(pending?.redirectUri).toBe('https://msjh.bacon159.pp.ua/oauth/github/callback');
+        expect(pending?.redirectUri).toBe('https://msjh.loc.cc/oauth/github/callback');
         expect(pending?.expectedCallbackUris).toContain('com.moranjianghu.game://oauth/github/callback');
     });
 
@@ -58,15 +58,15 @@ describe('GitHub OAuth APK 回调兜底', () => {
 
     it('主域名网页端继续使用主 GitHub OAuth App 和主域名回调地址', () => {
         const result = __githubOAuthTestUtils.resolveWebOAuthClientForTest({
-            currentOrigin: 'https://msjh.bacon159.pp.ua',
+            currentOrigin: 'https://msjh.loc.cc',
             primaryClientId: 'primary-client',
             backupClientId: 'backup-client'
         });
 
         expect(result.clientId).toBe('primary-client');
         expect(result.clientType).toBe('web');
-        expect(result.redirectUri).toBe('https://msjh.bacon159.pp.ua/oauth/github/callback');
-        expect(result.expectedCallbackUris).toEqual(['https://msjh.bacon159.pp.ua/oauth/github/callback']);
+        expect(result.redirectUri).toBe('https://msjh.loc.cc/oauth/github/callback');
+        expect(result.expectedCallbackUris).toEqual(['https://msjh.loc.cc/oauth/github/callback']);
     });
 
     it('本地预览域名仍使用已登记的主域名 redirect_uri，避免 GitHub redirect_uri 不匹配', () => {
@@ -78,9 +78,9 @@ describe('GitHub OAuth APK 回调兜底', () => {
 
         expect(result.clientId).toBe('primary-client');
         expect(result.clientType).toBe('web');
-        expect(result.redirectUri).toBe('https://msjh.bacon159.pp.ua/oauth/github/callback');
+        expect(result.redirectUri).toBe('https://msjh.loc.cc/oauth/github/callback');
         expect(result.expectedCallbackUris).toEqual([
-            'https://msjh.bacon159.pp.ua/oauth/github/callback',
+            'https://msjh.loc.cc/oauth/github/callback',
             'http://127.0.0.1:4173/oauth/github/callback'
         ]);
     });

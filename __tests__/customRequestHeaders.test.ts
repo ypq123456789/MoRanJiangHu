@@ -180,7 +180,7 @@ describe('同域中转透传自定义请求头', () => {
 
     const 中转请求 = (headers: Record<string, string>) => {
         const target = 'https://opencode.ai/zen/go/v1/chat/completions';
-        return new Request(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, {
+        return new Request(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, {
             method: 'POST',
             headers,
             body: JSON.stringify({ model: 'gk-1', messages: [] })
@@ -222,7 +222,7 @@ describe('同域中转透传自定义请求头', () => {
 
     it('预检回显调用方申请的请求头，避免自定义头在预检被拦', () => {
         const res = onRequestOptions({
-            request: new Request('https://msjh.bacon159.pp.ua/api/ai-relay', {
+            request: new Request('https://msjh.loc.cc/api/ai-relay', {
                 method: 'OPTIONS',
                 headers: {
                     'Access-Control-Request-Headers': 'authorization,x-opencode-session,X-Custom',

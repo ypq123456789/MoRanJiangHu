@@ -1,5 +1,5 @@
 // 由 scripts/gen-builtin-prompt-legacy-hashes.mjs 从 git 历史生成，请勿手改。
-// 生成自提交 731533e；改动内置提示词后重新生成即可收录更新前的旧版本。
+// 生成自提交 1ec2336；改动内置提示词后重新生成即可收录更新前的旧版本。
 export const 内置提示词历史指纹: Record<string, string[]> = 
 {
  "core_action_options": [
@@ -9,9 +9,9 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "1783:1y8n7kw9vbf"
  ],
  "core_cot": [
-  "9385:24jlxpw4pqk",
   "9503:1f0f9l4i1ed",
-  "9694:1l9jc8ykkgg"
+  "9694:1l9jc8ykkgg",
+  "9758:192fa37d8ye"
  ],
  "core_cot_combat": [
   "3201:sqmjyeag7r",
@@ -29,7 +29,10 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "12571:16fr9p2c0e3",
   "12671:1hsvfvs9liv",
   "13040:wu55u704vo",
-  "13048:1h5jz4c3xwa"
+  "13048:1h5jz4c3xwa",
+  "13385:j4o9tb5gj9",
+  "13857:67ubg5yoro",
+  "14668:28u8fgxj5qy"
  ],
  "core_format": [
   "6428:wpw5850mz6",
@@ -38,10 +41,12 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "6513:owutl7pl3g",
   "6663:ynytdmff6z",
   "8229:26l54bss0zu",
-  "8266:cdl4ahi2nc"
+  "8266:cdl4ahi2nc",
+  "8284:lh2vbvyfs4"
  ],
  "core_memory_rules": [
-  "2171:98xlf9w9jm"
+  "2171:98xlf9w9jm",
+  "2194:1r01fgocn0o"
  ],
  "core_realm": [
   "285:vmu63nhxc2"
@@ -127,7 +132,8 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "5825:28y505prwm8",
   "5859:1rqu9lvlqfb",
   "5987:1onamir9oei",
-  "6005:jexeee5c8j"
+  "6005:jexeee5c8j",
+  "6409:1wdiobq3bfu"
  ],
  "stat_item_weight_ref": [
   "1531:1dkfgsveoal"
@@ -138,14 +144,17 @@ export const 内置提示词历史指纹: Record<string, string[]> =
   "3505:158kgocuink"
  ],
  "stat_npc": [
-  "13129:8vqx53s9hc",
   "13384:6fkmko6slw",
   "13508:1t1d5t21zlk",
   "13562:cdtoes73v1",
   "13720:zjwi8xmnen",
   "13883:m1fumty4b7",
   "14012:6l3dqie0pa",
-  "14053:3onltq48ww"
+  "14053:3onltq48ww",
+  "14289:t03pqvuz05",
+  "14713:eowb0qeixk",
+  "15059:1dyd1phe549",
+  "15412:1bec2engsdh"
  ],
  "stat_other": [
   "1705:2c007nxyp5t"
@@ -181,7 +190,8 @@ export const 内置提示词历史指纹: Record<string, string[]> =
  ],
  "write_style": [
   "3046:pa3sik7tph",
-  "3366:1awcue31m6v"
+  "3366:1awcue31m6v",
+  "3843:1isliea0ivi"
  ]
 }
 ;

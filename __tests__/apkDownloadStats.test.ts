@@ -74,7 +74,7 @@ describe('APK download statistics', () => {
 
         try {
             const response = await onLatestApkRequestGet({
-                request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+                request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
                 waitUntil,
                 env: {
                     DB: db,

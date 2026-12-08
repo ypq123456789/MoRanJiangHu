@@ -35,7 +35,7 @@ describe('nativeRuntime App plugin guard', () => {
         vi.stubGlobal('window', {
             location: {
                 protocol: 'https:',
-                hostname: 'msjh.bacon159.pp.ua'
+                hostname: 'msjh.loc.cc'
             },
             Capacitor: {
                 isNativePlatform: () => true,

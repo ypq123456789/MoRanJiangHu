@@ -368,7 +368,7 @@ const 获取NovelAI代理基础地址 = (baseUrlRaw: string): string => {
     if (typeof window === 'undefined') return '';
 
     const location = window.location;
-    const websiteUrl = 清理末尾斜杠(String(RELEASE_INFO.websiteUrl || '')) || 'https://msjh.bacon159.pp.ua';
+    const websiteUrl = 清理末尾斜杠(String(RELEASE_INFO.websiteUrl || '')) || 'https://msjh.loc.cc';
     if (requiresRemoteSyncApi()) {
         const configured = 清理末尾斜杠(buildSyncApiUrl('/api/novelai'));
         return /^https?:\/\//i.test(configured)

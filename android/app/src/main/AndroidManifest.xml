@@ -42,7 +42,7 @@
 
                 <data
                     android:scheme="https"
-                    android:host="msjh.bacon159.pp.ua"
+                    android:host="msjh.loc.cc"
                     android:path="@string/github_oauth_callback_path" />
 
                 <data

@@ -52,17 +52,17 @@ describe('workshopNovelDecomposition', () => {
 
         const entries = await 列出小说分解创意工坊模块();
 
-        expect(fetchMock.mock.calls[0][0]).toBe('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition');
+        expect(fetchMock.mock.calls[0][0]).toBe('https://msjh.loc.cc/api/workshop/novel-decomposition');
         const cloudEntry = entries.find((entry) => entry.id === 'cloud-demo');
-        expect(cloudEntry?.downloadUrl).toBe('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=cloud-demo');
+        expect(cloudEntry?.downloadUrl).toBe('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=cloud-demo');
     });
 
     it('keeps same-origin workshop API endpoints on web origins', async () => {
         vi.stubGlobal('window', {
             location: {
                 protocol: 'https:',
-                hostname: 'msjh.bacon159.pp.ua',
-                origin: 'https://msjh.bacon159.pp.ua'
+                hostname: 'msjh.loc.cc',
+                origin: 'https://msjh.loc.cc'
             }
         });
         const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, entries: [] }), {
@@ -73,7 +73,7 @@ describe('workshopNovelDecomposition', () => {
 
         await 列出小说分解创意工坊模块();
 
-        expect(fetchMock.mock.calls[0][0]).toBe('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition');
+        expect(fetchMock.mock.calls[0][0]).toBe('https://msjh.loc.cc/api/workshop/novel-decomposition');
     });
 
     it('normalizes published and downloaded module URLs for the APK runtime', async () => {
@@ -130,9 +130,9 @@ describe('workshopNovelDecomposition', () => {
         });
         await 下载小说分解创意工坊模块('published-demo');
 
-        expect(result.downloadUrl).toBe('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=published-demo');
+        expect(result.downloadUrl).toBe('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=published-demo');
         expect(fetchMock.mock.calls[0][1]?.body).toBeInstanceOf(FormData);
         expect(fetchMock.mock.calls[0][1]?.headers?.['Content-Type']).toBeUndefined();
-        expect(fetchMock.mock.calls[1][0]).toBe('https://msjh.bacon159.pp.ua/api/workshop/novel-decomposition?action=download&id=published-demo');
+        expect(fetchMock.mock.calls[1][0]).toBe('https://msjh.loc.cc/api/workshop/novel-decomposition?action=download&id=published-demo');
     });
 });

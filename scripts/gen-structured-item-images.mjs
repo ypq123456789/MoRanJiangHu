@@ -35,7 +35,7 @@ const SKIP_REGISTRY = hasFlag('no-registry');
 const REUSE_EXISTING = hasFlag('reuse-existing');
 const LOCAL_ONLY = hasFlag('local-only');
 const UPLOAD_HOST = hasFlag('upload-host');
-const UPLOAD_BASE = getArg('upload-base', 'https://msjh.bacon159.pp.ua').replace(/\/+$/, '');
+const UPLOAD_BASE = getArg('upload-base', 'https://msjh.loc.cc').replace(/\/+$/, '');
 const UPLOAD_STORAGE = getArg('upload-storage', 'telegram');
 
 if (!COMFY_URL && !DRY_RUN) throw new Error('Missing --comfy');

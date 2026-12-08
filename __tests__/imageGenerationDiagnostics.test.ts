@@ -100,17 +100,17 @@ describe('imageGenerationDiagnostics', () => {
         (globalThis as any).window = {
             location: {
                 protocol: 'https:',
-                origin: 'https://msjh.bacon159.pp.ua'
+                origin: 'https://msjh.loc.cc'
             }
         };
 
         try {
             expect(构建ComfyUI运行时代理端点('https://giexocxqpl-8188.cnb.run/', '/prompt'))
-                .toBe('https://msjh.bacon159.pp.ua/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
+                .toBe('https://msjh.loc.cc/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
             expect(构建ComfyUI运行时代理端点('https://giexocxqpl-8188.cnb.run', '/view?filename=a.png&type=output'))
-                .toBe('https://msjh.bacon159.pp.ua/api/image-backend/comfyui-proxy/view?filename=a.png&type=output&url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
+                .toBe('https://msjh.loc.cc/api/image-backend/comfyui-proxy/view?filename=a.png&type=output&url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
             expect(构建ComfyUI运行时代理端点('https://e0afc88e07c84c1bb0a21081e3274fc7--8188.ap-shanghai2.cloudstudio.club/', '/prompt'))
-                .toBe('https://msjh.bacon159.pp.ua/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fe0afc88e07c84c1bb0a21081e3274fc7--8188.ap-shanghai2.cloudstudio.club');
+                .toBe('https://msjh.loc.cc/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fe0afc88e07c84c1bb0a21081e3274fc7--8188.ap-shanghai2.cloudstudio.club');
             expect(构建ComfyUI运行时代理端点('https://example.com', '/prompt'))
                 .toBe('https://example.com/prompt');
         } finally {
@@ -132,7 +132,7 @@ describe('imageGenerationDiagnostics', () => {
 
         try {
             expect(构建ComfyUI运行时代理端点('https://giexocxqpl-8188.cnb.run/', '/prompt'))
-                .toBe('https://msjh.bacon159.pp.ua/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
+                .toBe('https://msjh.loc.cc/api/image-backend/comfyui-proxy/prompt?url=https%3A%2F%2Fgiexocxqpl-8188.cnb.run');
         } finally {
             (globalThis as any).window = originalWindow;
         }

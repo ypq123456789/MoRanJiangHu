@@ -25,7 +25,7 @@ describe('APK OneDrive redirect', () => {
         }));
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({
@@ -65,7 +65,7 @@ describe('APK OneDrive redirect', () => {
         }));
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive-direct'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive-direct'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({
@@ -111,7 +111,7 @@ describe('APK OneDrive redirect', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive-direct'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive-direct'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({
@@ -151,7 +151,7 @@ describe('APK OneDrive redirect', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive'),
             env: {
                 RELEASE_MANIFEST: {
                     get: async () => ({

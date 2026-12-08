@@ -13,7 +13,7 @@ export interface ComfyUI工作流校验结果 {
 }
 
 const COMFY_WORKFLOW_VALIDATION_TIMEOUT_MS = 120_000;
-const COMFY_MODEL_GUIDE_URL = RELEASE_INFO.cnbGuideUrl || 'https://msjh.bacon159.pp.ua/tutorials.html#comfy';
+const COMFY_MODEL_GUIDE_URL = RELEASE_INFO.cnbGuideUrl || 'https://msjh.loc.cc/tutorials.html#comfy';
 
 const 读取错误消息 = (error: unknown): string => {
     if (error instanceof Error && error.message) return error.message;

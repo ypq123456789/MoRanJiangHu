@@ -16,7 +16,7 @@ describe('nodeimage cache proxy', () => {
 
         const waitUntil = vi.fn();
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/nodeimage-cache?url=https%3A%2F%2Fcdn.nodeimage.com%2Fi%2FabcDEF123.png'),
+            request: new Request('https://msjh.loc.cc/api/nodeimage-cache?url=https%3A%2F%2Fcdn.nodeimage.com%2Fi%2FabcDEF123.png'),
             env: {},
             waitUntil
         });
@@ -31,7 +31,7 @@ describe('nodeimage cache proxy', () => {
 
     it('rejects non NodeImage targets', async () => {
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/nodeimage-cache?url=https%3A%2F%2Fexample.com%2Fi%2Fabc.png'),
+            request: new Request('https://msjh.loc.cc/api/nodeimage-cache?url=https%3A%2F%2Fexample.com%2Fi%2Fabc.png'),
             env: {}
         });
 
@@ -49,7 +49,7 @@ describe('nodeimage cache proxy', () => {
         })));
 
         const response = await onRequestHead({
-            request: new Request('https://msjh.bacon159.pp.ua/api/nodeimage-cache?url=https%3A%2F%2Fcdn.nodeimage.com%2Fi%2Fthumb_123.webp'),
+            request: new Request('https://msjh.loc.cc/api/nodeimage-cache?url=https%3A%2F%2Fcdn.nodeimage.com%2Fi%2Fthumb_123.webp'),
             env: {}
         });
 

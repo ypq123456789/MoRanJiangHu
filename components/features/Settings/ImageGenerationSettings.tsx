@@ -1674,7 +1674,7 @@ const ImageGenerationSettings: React.FC<Props> = ({ settings, onSave }) => {
                     type="text"
                     value={form.功能模型占位.NSFW自定义图片代理地址 || ''}
                     onChange={(e) => updatePlaceholder('NSFW自定义图片代理地址', e.target.value)}
-                    placeholder="留空则使用默认代理（msjh.bacon159.pp.ua），或填写你自己的 CORS 代理"
+                    placeholder="留空则使用默认代理（msjh.loc.cc），或填写你自己的 CORS 代理"
                     disabled={!form.功能模型占位.NSFW生图独立接口启用}
                     className="w-full rounded-md border-2 border-transparent bg-black/50 p-3 text-white outline-none transition-all focus:border-rose-400 disabled:cursor-not-allowed disabled:opacity-50"
                 />

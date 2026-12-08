@@ -8,8 +8,8 @@ vi.mock('../data/releaseInfo', () => ({
     RELEASE_INFO: {
         versionCode: 290,
         versionName: '1.0.289',
-        updateManifestUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.json',
-        apkDownloadUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.apk',
+        updateManifestUrl: 'https://msjh.loc.cc/api/apk/latest.json',
+        apkDownloadUrl: 'https://msjh.loc.cc/api/apk/latest.apk',
         releaseNotes: []
     }
 }));
@@ -84,8 +84,8 @@ describe('appUpdate native APK download', () => {
                 versionName: '1.0.289',
                 apkSha256: 'new-sha',
                 apkSize: 123456,
-                directApkUrl: 'https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.289.apk',
-                latestApkUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.apk',
+                directApkUrl: 'https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.289.apk',
+                latestApkUrl: 'https://msjh.loc.cc/api/apk/latest.apk',
                 changes: ['测试更新']
             }
         }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
@@ -98,13 +98,13 @@ describe('appUpdate native APK download', () => {
 
         expect(result.opened).toBe(true);
         expect(downloadAndInstallMock).toHaveBeenCalledTimes(2);
-        expect(downloadAndInstallMock.mock.calls[0][0].url).toBe('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.289.apk');
-        expect(downloadAndInstallMock.mock.calls[1][0].url).toBe('https://msjh.bacon159.pp.ua/api/apk/latest.apk');
+        expect(downloadAndInstallMock.mock.calls[0][0].url).toBe('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.289.apk');
+        expect(downloadAndInstallMock.mock.calls[1][0].url).toBe('https://msjh.loc.cc/api/apk/latest.apk');
     });
 
     it('preserves manifest throughput order and falls back only after a download fails', async () => {
-        const fullstackUrl = 'https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=fullstack';
-        const fallbackUrl = 'https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive';
+        const fullstackUrl = 'https://msjh.loc.cc/api/apk/latest.apk?provider=fullstack';
+        const fallbackUrl = 'https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive';
         const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
             if (init?.method === 'HEAD') {
                 throw new Error(`Unexpected HEAD probe for ${String(input)}`);
@@ -136,7 +136,7 @@ describe('appUpdate native APK download', () => {
     });
 
     it('labels a Quark APK source in update progress', async () => {
-        const quarkTvUrl = 'https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=quark-tv';
+        const quarkTvUrl = 'https://msjh.loc.cc/api/apk/latest.apk?provider=quark-tv';
         vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
             if (init?.method === 'HEAD') return new Response(null, { status: 200 });
             return new Response(JSON.stringify({
@@ -175,7 +175,7 @@ describe('appUpdate native APK download', () => {
                 versionName: '1.0.289',
                 apkSha256: 'new-sha',
                 apkSize: 123456,
-                latestApkUrl: 'https://msjh.bacon159.pp.ua/api/apk/latest.apk',
+                latestApkUrl: 'https://msjh.loc.cc/api/apk/latest.apk',
                 changes: ['测试更新']
             }
         }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
@@ -215,7 +215,7 @@ describe('appUpdate native APK download', () => {
 
         expect(fetchMock).not.toHaveBeenCalled();
         expect(appendChild).toHaveBeenCalledWith(link);
-        expect(link.href).toBe('https://msjh.bacon159.pp.ua/api/apk/latest.apk');
+        expect(link.href).toBe('https://msjh.loc.cc/api/apk/latest.apk');
         expect(link.download).toBe('MoRanJiangHu-v1.0.289.apk');
         expect(click).toHaveBeenCalledTimes(1);
     });

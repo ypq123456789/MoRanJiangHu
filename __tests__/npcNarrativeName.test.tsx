@@ -79,6 +79,7 @@ describe('道友录剧透打码交互', () => {
         expect(toggle.textContent).toContain('李慕白');
         expect(toggle.querySelector('.npc-real-name-mosaic')).not.toBeNull();
         expect(toggle.getAttribute('title')).toContain('剧透');
+        expect(toggle.getAttribute('title')).not.toContain('李慕白');
         expect(toggle.getAttribute('aria-pressed')).toBe('false');
     });
 
@@ -118,6 +119,9 @@ describe('双名称提示词约束', () => {
 
     it('数据契约声明叙事名称字段且正文只准用叙事名', () => {
         expect(读('prompts/core/data.ts')).toContain('id/姓名/叙事名称/身份');
+        expect(读('prompts/core/data.ts')).toContain('韩帮主');
+        expect(读('prompts/runtime/variableModel.ts')).toContain('叙事名称');
+        expect(读('prompts/runtime/variableModel.ts')).toContain('动态更新叙事名称');
     });
 
     it('润色与正文格式协议不再强行把对白标签改回真实姓名', () => {

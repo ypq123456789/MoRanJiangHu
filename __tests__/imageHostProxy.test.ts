@@ -10,7 +10,7 @@ describe('image host proxy', () => {
                 controller.close();
             }
         });
-        const request = new Request('https://msjh.bacon159.pp.ua/api/image-host/upload', {
+        const request = new Request('https://msjh.loc.cc/api/image-host/upload', {
             method: 'POST',
             headers: {
                 'Content-Type': 'multipart/form-data; boundary=test'
@@ -71,7 +71,7 @@ describe('image host proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/upload?kind=image', {
+            request: new Request('https://msjh.loc.cc/api/image-host/upload?kind=image', {
                 method: 'POST',
                 body
             }),
@@ -113,7 +113,7 @@ describe('image host proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/upload?kind=image', {
+            request: new Request('https://msjh.loc.cc/api/image-host/upload?kind=image', {
                 method: 'POST',
                 body
             }),
@@ -142,7 +142,7 @@ describe('image host proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestPost({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/upload?storage=telegram', {
+            request: new Request('https://msjh.loc.cc/api/image-host/upload?storage=telegram', {
                 method: 'POST',
                 headers: { 'Content-Type': 'multipart/form-data; boundary=test' },
                 body,
@@ -159,7 +159,7 @@ describe('image host proxy', () => {
     });
 
     it('returns diagnostic details when upstream upload fails', async () => {
-        const request = new Request('https://msjh.bacon159.pp.ua/api/image-host/upload', {
+        const request = new Request('https://msjh.loc.cc/api/image-host/upload', {
             method: 'POST',
             headers: {
                 'Content-Type': 'multipart/form-data; boundary=test',
@@ -207,7 +207,7 @@ describe('image host proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/download?url=https%3A%2F%2Fimage.bacon159.pp.ua%2Fapi%2Fv1%2Ffile%2Fabc123'),
+            request: new Request('https://msjh.loc.cc/api/image-host/download?url=https%3A%2F%2Fimage.bacon159.pp.ua%2Fapi%2Fv1%2Ffile%2Fabc123'),
             env: {
                 IMAGE_HOST_TOKEN: 'token',
                 IMAGE_HOST_BASE: 'https://image.bacon159.pp.ua'
@@ -232,11 +232,11 @@ describe('image host proxy', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const picuiResponse = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/download?url=https%3A%2F%2Fpicui.ogmua.cn%2Fs1%2Ftest.webp'),
+            request: new Request('https://msjh.loc.cc/api/image-host/download?url=https%3A%2F%2Fpicui.ogmua.cn%2Fs1%2Ftest.webp'),
             env: {}
         });
         const xqdResponse = await onRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/image-host/download?url=https%3A%2F%2Fimgurloss.xqd.cn%2Fimgurloss%2Ftest.png'),
+            request: new Request('https://msjh.loc.cc/api/image-host/download?url=https%3A%2F%2Fimgurloss.xqd.cn%2Fimgurloss%2Ftest.png'),
             env: {}
         });
 

@@ -1,11 +1,21 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 评估亲密边界判定 } from '../../../utils/intimacyBoundary';
+
+export interface 亲密边界目标选项 {
+    name: string;
+    isPresent?: boolean;
+}
 
 interface IntimacyBoundaryArchiveCardProps {
     archive: Record<string, any> | null | undefined;
+    npcKey?: string;
+    playerName?: string;
+    presentOtherTargets?: 亲密边界目标选项[];
     favorability?: number;
     placePrivacy?: number;
     isConsensual?: boolean;
+    hasBrokenVirginity?: boolean;
+    occurredActs?: string[];
     compact?: boolean;
 }
 
@@ -102,22 +112,77 @@ const 条件进度条: React.FC<条件进度条Props> = ({
 
 export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardProps> = ({
     archive,
+    npcKey,
+    playerName,
+    presentOtherTargets = [],
     favorability,
     placePrivacy,
     isConsensual = true,
+    hasBrokenVirginity,
+    occurredActs,
     compact = false
 }) => {
+    const [selectedTarget, setSelectedTarget] = useState<string>('__player__');
+
+    useEffect(() => {
+        setSelectedTarget('__player__');
+    }, [npcKey]);
+
+    const 可选他人列表 = useMemo(() => {
+        const map = new Map<string, 亲密边界目标选项>();
+        presentOtherTargets.forEach((t) => {
+            const name = typeof t?.name === 'string' ? t.name.trim() : '';
+            if (name) map.set(name, { name, isPresent: t.isPresent !== false });
+        });
+        const othersMap = archive?.对他人边界 && typeof archive.对他人边界 === 'object' && !Array.isArray(archive.对他人边界)
+            ? archive.对他人边界 as Record<string, any>
+            : {};
+        Object.keys(othersMap).forEach((rawName) => {
+            const name = rawName.trim();
+            if (name && !map.has(name)) {
+                map.set(name, { name, isPresent: false });
+            }
+        });
+        return Array.from(map.values());
+    }, [presentOtherTargets, archive]);
+
     if (!archive || typeof archive !== 'object') return null;
 
+    const 是否查看他人 = selectedTarget !== '__player__' && 可选他人列表.some((t) => t.name === selectedTarget);
+    const 他人独立档案 = 是否查看他人 && archive.对他人边界 && typeof archive.对他人边界 === 'object'
+        ? (archive.对他人边界 as Record<string, any>)[selectedTarget]
+        : null;
+    const 有他人独立档案 = Boolean(他人独立档案 && typeof 他人独立档案 === 'object');
+
+    const 生效档案 = 是否查看他人
+        ? (有他人独立档案
+            ? {
+                ...archive,
+                ...他人独立档案,
+                ASD部位阈值: 他人独立档案.ASD部位阈值 || archive.ASD部位阈值
+            }
+            : {
+                ...archive,
+                当前欲望值: 10
+            })
+        : archive;
+
+    const 生效好感 = 是否查看他人
+        ? (Number.isFinite(Number(他人独立档案?.好感度)) ? Number(他人独立档案.好感度) : 0)
+        : favorability;
+
     const evalResult = 评估亲密边界判定({
-        archive,
-        好感度: favorability,
+        archive: 生效档案,
+        好感度: 生效好感,
         场所私密度: placePrivacy,
-        是否自愿: isConsensual
+        是否自愿: isConsensual,
+        是否已失贞: 是否查看他人 ? false : hasBrokenVirginity,
+        已发生行为: 是否查看他人 ? [] : occurredActs
     });
 
-    const 越界反应 = typeof archive.越界反应 === 'string' ? archive.越界反应.trim() : '';
+    const 越界反应 = typeof 生效档案.越界反应 === 'string' ? 生效档案.越界反应.trim() : '';
     const stepCount = evalResult.部位阶梯.length;
+    const 主角展示名 = playerName?.trim() ? `主角 (${playerName.trim()})` : '主角（默认）';
 
     return (
         <div className={`social-intimacy-archive rounded-lg border border-fuchsia-900/35 bg-black/45 p-3 ${compact ? 'mb-4 space-y-2.5' : 'mb-5 space-y-3'}`}>
@@ -140,17 +205,41 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                         {evalResult.边界原型}
                     </span>
                 </div>
-                <span
-                    title="双方自愿是前置条件；若存在迷晕、下药、胁迫等非自愿情况，不触发 ASD 反荡妇机制，按伤害/敌对处理。"
-                    className={`cursor-help rounded-full border ${compact ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'} ${
-                        evalResult.是否自愿
-                            ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-300'
-                            : 'border-red-500/45 bg-red-950/30 text-red-300'
-                    }`}
-                >
-                    {evalResult.是否自愿 ? '前提：双方自愿' : '前提：非自愿（不触发 ASD）'}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {可选他人列表.length > 0 && (
+                        <select
+                            aria-label="切换亲密边界判定对象"
+                            value={是否查看他人 ? selectedTarget : '__player__'}
+                            onChange={(e) => setSelectedTarget(e.target.value)}
+                            title="默认针对主角判定；可切换其他在场或已记录角色（适用于 NTR 场景观察）"
+                            className={`rounded border border-fuchsia-700/50 bg-[#3a1228] text-fuchsia-100 outline-none focus:border-fuchsia-400 cursor-pointer ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
+                        >
+                            <option value="__player__">对象：{主角展示名}</option>
+                            {可选他人列表.map((t) => (
+                                <option key={t.name} value={t.name}>
+                                    对象：{t.name}{t.isPresent ? '（在场）' : '（已建档）'}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                    <span
+                        title="双方自愿是前置条件；若存在迷晕、下药、胁迫等非自愿情况，不触发 ASD 反荡妇机制，按伤害/敌对处理。"
+                        className={`cursor-help rounded-full border ${compact ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'} ${
+                            evalResult.是否自愿
+                                ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-300'
+                                : 'border-red-500/45 bg-red-950/30 text-red-300'
+                        }`}
+                    >
+                        {evalResult.是否自愿 ? '前提：双方自愿' : '前提：非自愿（不触发 ASD）'}
+                    </span>
+                </div>
             </div>
+
+            {是否查看他人 && !有他人独立档案 && (
+                <div className={`rounded border border-amber-600/35 bg-amber-950/20 text-amber-200/90 ${compact ? 'px-2 py-1 text-[9px]' : 'px-2.5 py-1.5 text-[10px]'}`}>
+                    当前尚未单独记录对「{selectedTarget}」的专属边界，暂按初始好感 0 与基线门槛推演（NTR 剧情触发后将自动写入独立数值）。
+                </div>
+            )}
 
             {/* 三大条件进度条 */}
             <div className="space-y-2">
@@ -290,7 +379,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                                             ? 'ASD 分数已够，但好感 / 私密度 / 欲望前置尚未全部达标'
                                             : `还差 ${item.差值} 点 ASD 才可解锁`
                             }`}
-                            className={`cursor-help rounded border text-center min-w-0 ${compact ? 'p-1.5' : 'px-1 py-1.5'} ${
+                            className={`cursor-help rounded border text-center min-w-0 ${compact ? 'p-1.5' : 'px-0.5 py-1.5'} ${
                                 item.通过
                                     ? 'border-emerald-500/45 bg-emerald-950/25 text-emerald-200'
                                     : item.数值够但前置卡住
@@ -298,16 +387,16 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                                         : 'border-fuchsia-900/25 bg-black/30 text-gray-300'
                             }`}
                         >
-                            <div className={compact ? 'text-[10px] font-bold truncate' : 'text-[11px] font-bold truncate'}>{item.部位}</div>
-                            <div className={`font-mono text-gray-400 ${compact ? 'text-[9px]' : 'text-[10px]'}`}>阈值 {item.阈值}</div>
-                            <div className={`mt-0.5 font-medium truncate ${compact ? 'text-[9px]' : 'text-[10px]'}`}>
-                                {!evalResult.是否自愿
-                                    ? '绕过ASD'
-                                    : item.通过
-                                        ? '✓ 可发生'
-                                        : item.数值够但前置卡住
-                                            ? '待前置'
-                                            : `差 ${item.差值}`}
+                            <div className={compact ? 'text-[11px] font-bold truncate' : 'text-xs font-bold truncate'}>{item.部位}</div>
+                            <div className={`mt-0.5 font-mono leading-tight whitespace-nowrap ${compact ? 'text-[9px]' : 'text-[9px]'} text-gray-400`}>
+                                <span>阈值{item.阈值}</span>
+                                {!evalResult.是否自愿 ? (
+                                    <span className="ml-0.5 text-red-400">(绕过)</span>
+                                ) : item.通过 ? null : item.数值够但前置卡住 ? (
+                                    <span className="ml-0.5 text-amber-400">(前置)</span>
+                                ) : (
+                                    <span className="ml-0.5 text-rose-400">(差{item.差值})</span>
+                                )}
                             </div>
                         </div>
                     ))}

@@ -14,8 +14,8 @@
   },
   "routes": [
     {
-      "pattern": "msjh.bacon159.pp.ua/*",
-      "zone_name": "bacon159.pp.ua"
+      "pattern": "msjh.loc.cc",
+      "custom_domain": true
     },
     {
       "pattern": "msjh.bacon.de5.net/*",
