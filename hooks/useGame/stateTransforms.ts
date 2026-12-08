@@ -34,6 +34,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import type { 境界配置 } from '../../utils/realmConfig';
 import { NPC调试日志已启用 } from '../../utils/debugFlags';
 import { 整理NPC简介文本 } from '../../utils/npcBioText';
+import { 夹紧百分比数值 } from '../../utils/intimacyBoundary';
 
 const 深拷贝 = <T,>(data: T): T => JSON.parse(JSON.stringify(data)) as T;
 
@@ -1865,12 +1866,14 @@ const 规范化环境信息 = (rawEnv?: any): 环境信息结构 => {
         .map((item: any) => 标准化环境变量条目(item))
         .filter((item): item is { 名称: string; 描述: string; 效果: string } => Boolean(item))
         .slice(-2);
+    const 场所私密度 = 夹紧百分比数值(source?.场所私密度);
     return {
         时间,
         大地点,
         中地点,
         小地点,
         具体地点,
+        ...(场所私密度 !== undefined ? { 场所私密度 } : {}),
         节日,
         天气,
         环境变量
@@ -4028,6 +4031,50 @@ const 标准化子宫档案 = (raw: any): any | undefined => {
     return 标准化子宫档案值(raw);
 };
 
+/** 亲密边界档案一致性收口：部位边界[].ASD值 必须等于 ASD部位阈值 中同名行为的阈值。
+ *  AI 常把两份结构各写一套数值（玩家实测：阈值 亲吻30/抚摸40/手交55/口交65/阴道交80/肛交90，
+ *  边界却只有 5 条且 ASD值 40/30/50/80/90），以阈值表为准同步边界条目；数组/对象两种形态都支持。
+ *  仅覆盖同名行为，阈值表没有的行为条目原样保留。 */
+export const 同步亲密边界ASD阈值 = (档案: any): any | undefined => {
+    if (!档案 || typeof 档案 !== 'object') return 档案;
+    const 阈值表 = 档案.ASD部位阈值;
+    const 边界原始 = 档案.部位边界;
+    const nextArchive: Record<string, any> = { ...档案 };
+    (['好感阈值', '私密度阈值', '欲望阈值', '当前欲望值'] as const).forEach((field) => {
+        const clamped = 夹紧百分比数值(nextArchive[field]);
+        if (clamped !== undefined) nextArchive[field] = clamped;
+    });
+    if (!阈值表 || typeof 阈值表 !== 'object' || Array.isArray(阈值表) || !边界原始) return nextArchive;
+    const 取阈值 = (名称: string): number | null => {
+        const 候选 = Object.keys(阈值表 as Record<string, unknown>).find((k) => k.trim() === 名称.trim());
+        if (候选 === undefined) return null;
+        const 值 = Number((阈值表 as Record<string, unknown>)[候选]);
+        return Number.isFinite(值) ? 值 : null;
+    };
+    const 归一条目 = (item: any, fallbackName: string): any => {
+        if (!item || typeof item !== 'object') return item;
+        const 名称 = [item.部位, item.部位名, item.名称, item.行为, item.类型]
+            .map((v) => (typeof v === 'string' ? v.trim() : ''))
+            .find(Boolean) || fallbackName;
+        const 阈值 = 名称 ? 取阈值(名称) : null;
+        return 阈值 !== null ? { ...item, ASD值: 阈值 } : item;
+    };
+    let 归一部位边界: unknown = 边界原始;
+    if (Array.isArray(边界原始)) {
+        归一部位边界 = 边界原始.map((item: any, idx: number) => 归一条目(item, `条目${idx + 1}`));
+    } else if (边界原始 && typeof 边界原始 === 'object') {
+        归一部位边界 = Object.fromEntries(
+            Object.entries(边界原始 as Record<string, any>).map(([名称, 边界]) => {
+                const 阈值 = 取阈值(名称);
+                return [名称, 阈值 !== null && 边界 && typeof 边界 === 'object' ? { ...边界, ASD值: 阈值 } : 边界];
+            })
+        );
+    } else {
+        return 档案;
+    }
+    return { ...nextArchive, 部位边界: 归一部位边界 };
+};
+
 const 标准化子宫档案对象 = (raw: any): any | undefined => {
     return 标准化子宫档案(raw);
 };
@@ -4686,6 +4733,7 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
             };
         })()
         : undefined;
+    const 亲密边界档案 = 同步亲密边界ASD阈值(npc?.亲密边界档案);
     const 失贞档案 = 推断性别 === '女' || 推断性别 === '扶她'
         ? 原始失贞档案
         : 推断性别 === '男娘'
@@ -4778,6 +4826,7 @@ const 标准化单个NPC = (rawNpc: any, fallbackIndex: number): any => {
         ...(敏感点 ? { 敏感点 } : {}),
         ...(姿色等级 ? { 姿色等级 } : {}),
         ...(名器档案 ? { 名器档案 } : {}),
+        ...(亲密边界档案 !== undefined ? { 亲密边界档案 } : {}),
         ...(子宫 ? { 子宫 } : {}),
         失贞档案,
         ...(首次亲密记录 ? { 首次亲密记录 } : {}),

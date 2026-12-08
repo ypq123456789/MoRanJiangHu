@@ -1,4 +1,5 @@
 import { 去除展示引用括号 } from './utils/displayText';
+import { 推断场所私密度 } from './utils/intimacyBoundary';
 import { safeLocalStorageSetItem } from './utils/safeStorage';
 import React from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -4281,6 +4282,7 @@ const App: React.FC = () => {
                                      onRetryImage={actions.retryNpcImageGeneration}
                                      onUploadNpcImage={actions.uploadNpcImageToSlot}
                                      playerSect={state.玩家门派}
+                                     currentPlacePrivacy={推断场所私密度(state.环境, state.世界?.地图层级, (state.社交 || []).filter((n) => n?.是否在场).length)}
                                   />
                             ) : (
                                 <SocialModal
@@ -4302,6 +4304,7 @@ const App: React.FC = () => {
                                       onRetryImage={actions.retryNpcImageGeneration}
                                       onUploadNpcImage={actions.uploadNpcImageToSlot}
                                       playerSect={state.玩家门派}
+                                      currentPlacePrivacy={推断场所私密度(state.环境, state.世界?.地图层级, (state.社交 || []).filter((n) => n?.是否在场).length)}
                                   />
                             )}
                         </懒加载边界>

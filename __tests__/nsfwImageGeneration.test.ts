@@ -557,7 +557,7 @@ describe('NSFW prompt generation', () => {
         expect(result).toContain('action + senses + body reaction + psychological change + relationship tension');
         expect(result).toContain('invitation/approach');
         expect(result).toContain('afterglow');
-        expect(result).toContain('ASD反轻浮机制');
+        expect(result).toContain('ASD反荡妇机制');
         expect(result).toContain('ASD部位阈值');
     });
 

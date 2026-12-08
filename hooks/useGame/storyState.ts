@@ -169,6 +169,7 @@ const 规范化世界基底地图层级 = (rawLayers: any[]): any[] => {
             父级ID: 取文本(layer?.父级ID || layer?.parentId || layer?.parent || layer?.上级地点),
             清洗父级名称: 清洗地图地点名称(layer?.父级ID || layer?.parentId || layer?.parent || layer?.上级地点),
             描述: 取文本(layer?.描述 || layer?.description),
+            私密度: Number.isFinite(Number(layer?.私密度)) ? Math.max(0, Math.min(100, Math.round(Number(layer.私密度)))) : undefined,
             控制势力: 取文本(layer?.控制势力 || layer?.主导势力 || layer?.所属势力 || layer?.controllingFaction),
             势力影响: 取文本(layer?.势力影响 || layer?.势力分布 || layer?.factionInfluence),
             势力标签: 取字符串数组(layer?.势力标签 || layer?.factionTags)
@@ -183,6 +184,7 @@ const 规范化世界基底地图层级 = (rawLayers: any[]): any[] => {
             父级ID: '',
             清洗父级名称: '',
             描述: '诸天万界交汇之地',
+            私密度: undefined,
             控制势力: '',
             势力影响: '',
             势力标签: []
@@ -211,6 +213,7 @@ const 规范化世界基底地图层级 = (rawLayers: any[]): any[] => {
             ? (rawIdToNewId.get(layer.父级ID) || nameToId.get(layer.清洗父级名称) || nameToId.get(layer.父级ID) || layer.父级ID)
             : '',
         描述: layer.描述,
+        ...(layer.私密度 !== undefined ? { 私密度: layer.私密度 } : {}),
         控制势力: layer.控制势力,
         势力影响: layer.势力影响,
         势力标签: layer.势力标签,

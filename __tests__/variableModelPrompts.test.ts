@@ -55,7 +55,7 @@ describe('variableModel prompts', () => {
     it('keeps intimacy rules in their existing 16.1 and 16.2 slots', () => {
         const systemPrompt = 构建变量模型职责提示词();
 
-        expect(systemPrompt).toContain('16.1 NSFW 模式下，主要女性/长期关系对象必须维护 `亲密边界档案`');
-        expect(systemPrompt).toContain('16.2 正文或变量规划若确认发生亲密关系，变量命令必须能解释并落档“发生关系判定”');
+        expect(systemPrompt).toContain('16.1 主角切换房间/场所或旁人在场人数改变时，必须同步更新 `环境.场所私密度`');
+        expect(systemPrompt).toContain('16.2 正文或变量规划若推进或判定亲密关系，必须遵守四步门控');
     });
 });
