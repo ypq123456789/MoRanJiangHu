@@ -8,7 +8,7 @@ const files = [
   path.join(rootDir, 'data', 'presetItemImages.ts'),
   path.join(rootDir, 'public', 'assets', 'item-preset-feedback-data.json'),
 ];
-const proxyBase = 'https://msjh.bacon159.pp.ua/api/preset-image';
+const proxyBase = 'https://msjh.loc.cc/api/preset-image';
 
 const toProxyUrl = (rawUrl) => {
   const url = new URL(rawUrl);

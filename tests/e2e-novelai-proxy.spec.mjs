@@ -29,7 +29,7 @@ test('APK NovelAI proxy URL uses deployed API and live proxy does not return HTM
   expect(endpoint).toMatch(/^https:\/\/.+\/api\/novelai\/ai\/generate-image$/);
   expect(endpoint).not.toContain('localhost');
 
-  const proxyRouteProbe = 'https://msjh.bacon159.pp.ua/api/novelai/unsupported-probe';
+  const proxyRouteProbe = 'https://msjh.loc.cc/api/novelai/unsupported-probe';
   const response = await request.fetch(proxyRouteProbe, {
     method: 'OPTIONS',
     headers: {

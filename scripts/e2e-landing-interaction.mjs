@@ -12,7 +12,7 @@
  */
 import { chromium } from 'playwright';
 
-const target = process.argv[2] || 'https://msjh.bacon159.pp.ua/';
+const target = process.argv[2] || 'https://msjh.loc.cc/';
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy || '';
 const browser = await chromium.launch({
     headless: true,

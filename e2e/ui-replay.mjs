@@ -49,7 +49,7 @@ try {
         if (
             u.origin === SITE
             || u.hostname === 'cdn.nodeimage.com'
-            || ((u.hostname === 'msjh.bacon159.pp.ua' || u.hostname === 'msjh.bacon.de5.net') && u.pathname.startsWith('/api/preset-image/'))
+            || ((u.hostname === 'msjh.loc.cc' || u.hostname === 'msjh.bacon.de5.net') && u.pathname.startsWith('/api/preset-image/'))
         ) {
             return route.continue();
         }

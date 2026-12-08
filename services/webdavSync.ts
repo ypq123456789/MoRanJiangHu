@@ -16,7 +16,7 @@ const WEBDAV_SETTINGS_PACKAGE_FORMAT = 'moranjianghu-webdav-settings-package';
 const WEBDAV_MANIFEST_VERSION = 1;
 const WEBDAV_SETTINGS_FILE = 'settings.json';
 const WEBDAV_PROXY_PATH = '/api/webdav-proxy';
-const PRIMARY_SYNC_API_BASE = 'https://msjh.bacon159.pp.ua';
+const PRIMARY_SYNC_API_BASE = 'https://msjh.loc.cc';
 const WEBDAV_INLINE_PACKAGE_LIMIT = 700 * 1024;
 const WEBDAV_CHUNK_BASE64_SIZE = 768 * 1024;
 
@@ -269,7 +269,7 @@ const 构建WebDAV代理地址 = (): string => {
 
     const hostname = window.location.hostname.toLowerCase();
     const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-    if (hostname && hostname !== 'msjh.bacon159.pp.ua' && !isLocalhost) {
+    if (hostname && hostname !== 'msjh.loc.cc' && !isLocalhost) {
         return `${PRIMARY_SYNC_API_BASE}${WEBDAV_PROXY_PATH}`;
     }
     return configured;

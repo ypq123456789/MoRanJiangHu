@@ -15,7 +15,7 @@ const SESSION_RENEW_GRACE_MS = 15 * 1000;
 const getOnlineApiBaseUrl = (): string => {
     if (!isNativeCapacitorEnvironment()) return '';
     const configuredUrl = typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl.trim() : '';
-    return (configuredUrl || 'https://msjh.bacon159.pp.ua').replace(/\/+$/, '');
+    return (configuredUrl || 'https://msjh.loc.cc').replace(/\/+$/, '');
 };
 
 const buildOnlineHttpUrl = (): string => `${getOnlineApiBaseUrl()}${HEARTBEAT_PATH}`;

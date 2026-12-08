@@ -305,7 +305,7 @@ const 预定义供应商目标映射: Record<string, string> = {
 const 当前是在线环境 = (): boolean => {
     if (typeof window === 'undefined') return false;
     const origin = window.location.origin;
-    return origin === 'https://msjh.bacon159.pp.ua' || origin === 'https://msjh.bacon.de5.net';
+    return origin === 'https://msjh.loc.cc' || origin === 'https://msjh.bacon.de5.net';
 };
 
 const 构建直连端点 = (baseUrlRaw: string, customPathRaw?: string): string => {

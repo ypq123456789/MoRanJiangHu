@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { onRequestGet } from '../functions/api/apk/latest.json';
 
-const buildRequest = () => new Request('https://msjh.bacon159.pp.ua/api/apk/latest.json');
+const buildRequest = () => new Request('https://msjh.loc.cc/api/apk/latest.json');
 
 const buildEnv = (payload: unknown) => ({
     RELEASE_MANIFEST: {
@@ -33,22 +33,22 @@ describe('APK latest manifest proxy', () => {
         expect(payload.latest.versionCode).toBe(528);
         expect(payload.latest.b2ApkUrl).toBe('');
         expect(payload.latest.fullstackApkUrl).toBe('');
-        expect(payload.latest.quarkTvApkUrl).toBe('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=quark-tv');
-        expect(payload.latest.githubApkUrl).toBe('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github');
+        expect(payload.latest.quarkTvApkUrl).toBe('https://msjh.loc.cc/api/apk/latest.apk?provider=quark-tv');
+        expect(payload.latest.githubApkUrl).toBe('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github');
         expect(payload.latest.githubAcceleratedApkUrls).toEqual([
             'https://ghproxy.net/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.528/MoRanJiangHu-v1.0.528.apk',
             'https://gh.ddlc.top/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.528/MoRanJiangHu-v1.0.528.apk',
             'https://ghfast.top/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.528/MoRanJiangHu-v1.0.528.apk'
         ]);
-        expect(payload.latest.oneDriveApkUrl).toBe('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive');
-        expect(payload.latest.oneDriveDirectApkUrl).toBe('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=onedrive-direct');
+        expect(payload.latest.oneDriveApkUrl).toBe('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive');
+        expect(payload.latest.oneDriveDirectApkUrl).toBe('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive-direct');
         expect(payload.latest.preferredApkProvider).toBe('onedrive');
-        expect(payload.latest.githubRawApkUrl).toBe('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github-raw');
+        expect(payload.latest.githubRawApkUrl).toBe('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github-raw');
         expect(payload.latest.githubRawDirectApkUrl).toBe('https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.528.apk');
         expect(payload.latest.githubRawAcceleratedApkUrl).toBe('https://cloudflare-proxy-6rw.pages.dev/https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.528.apk');
         expect(payload.latest.r2ApkUrl).toBe('');
         expect(payload.latest.hi168ApkUrl).toBe('');
-        expect(payload.latest.apkUrls).not.toContain('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=b2');
+        expect(payload.latest.apkUrls).not.toContain('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=b2');
         expect(payload.latest.apkUrls[0]).toBe(payload.latest.oneDriveApkUrl);
         expect(payload.latest.apkUrls.some((url: string) => url.includes('115open'))).toBe(false);
         expect(payload.latest.apkUrls.indexOf(payload.latest.oneDriveApkUrl)).toBeLessThan(
@@ -86,7 +86,7 @@ describe('APK latest manifest proxy', () => {
         expect(payload.latest.versionName).toBe('1.0.528');
         expect(payload.latest.versionCode).toBe(528);
         expect(payload.latest.releaseChannel).toBe('stable');
-        expect(payload.latest.apkUrls).toContain('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github');
+        expect(payload.latest.apkUrls).toContain('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github');
         expect(payload.latest.apkUrls).toContain('https://gh.ddlc.top/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.528/MoRanJiangHu-v1.0.528.apk');
     });
 

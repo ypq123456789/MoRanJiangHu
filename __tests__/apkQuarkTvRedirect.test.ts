@@ -110,7 +110,7 @@ describe('Quark TV APK redirect', () => {
         }), { status: 200 })));
 
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',
                 RELEASE_MANIFEST: {
@@ -134,7 +134,7 @@ describe('Quark TV APK redirect', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',
                 RELEASE_MANIFEST: {
@@ -164,7 +164,7 @@ describe('Quark TV APK redirect', () => {
         }), { status: 200 })));
 
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',
                 RELEASE_MANIFEST: { get: async () => ({ latest: {} }) }
@@ -189,7 +189,7 @@ describe('Quark TV APK redirect', () => {
         }), { status: 200 })));
 
         const response = await onVersionedApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/version/MoRanJiangHu-v1.0.627.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.627.apk'),
             params: { file: 'MoRanJiangHu-v1.0.627.apk' },
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',

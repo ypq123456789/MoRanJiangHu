@@ -134,7 +134,7 @@ describe('preboot error handling', () => {
 
         listeners.error({
             message: 'Uncaught TypeError: x is not a function',
-            filename: 'https://msjh.bacon159.pp.ua/assets/index.js',
+            filename: 'https://msjh.loc.cc/assets/index.js',
             lineno: 1,
             colno: 2,
             error: new Error('x is not a function')

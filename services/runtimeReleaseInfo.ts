@@ -23,7 +23,7 @@ const normalizeBaseUrl = (value?: string): string => {
 };
 
 const getReleaseInfoEndpoint = (): string => {
-    const fallbackBase = 'https://msjh.bacon159.pp.ua';
+    const fallbackBase = 'https://msjh.loc.cc';
     const websiteBase = normalizeBaseUrl((RELEASE_INFO as any).websiteUrl) || fallbackBase;
     if (typeof window !== 'undefined') {
         try {

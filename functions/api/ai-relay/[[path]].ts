@@ -92,7 +92,7 @@ const jsonError = (message: string, status: number): Response => (
 const ALLOWED_UPSTREAM_PATH_RE = /\/(chat\/completions|completions|messages|models|embeddings|responses|images\/generations|images\/edits|audio\/speech|count_tokens)$/i;
 
 // 禁止指向自家域名（含 OpenList 源站），避免被用来刷自家接口或探测内部服务。
-const FORBIDDEN_HOST_RE = /(^|\.)(bacon159\.pp\.ua|bacon\.de5\.net|workers\.dev|cloudflarestorage\.com|localhost|local(?:host)?\.localdomain|.*\.local|in-addr\.arpa|ip6\.arpa)$/i;
+const FORBIDDEN_HOST_RE = /(^|\.)(msjh\.loc\.cc|bacon159\.pp\.ua|bacon\.de5\.net|workers\.dev|cloudflarestorage\.com|localhost|local(?:host)?\.localdomain|.*\.local|in-addr\.arpa|ip6\.arpa)$/i;
 
 // 私有/回环网段的字面 IP 目标（IPv4 + 常见 IPv6）。
 const isPrivateIpv4Literal = (host: string): boolean => {

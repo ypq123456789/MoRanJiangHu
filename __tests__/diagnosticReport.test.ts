@@ -95,7 +95,7 @@ describe('diagnosticReport', () => {
             remainingToday: 9
         });
         expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(String(fetchMock.mock.calls[0][0])).toContain('msjh.bacon159.pp.ua/api/diagnostics/report');
+        expect(String(fetchMock.mock.calls[0][0])).toContain('msjh.loc.cc/api/diagnostics/report');
         expect(String(fetchMock.mock.calls[1][0])).toContain('msjh.bacon.de5.net/api/diagnostics/report');
     });
 

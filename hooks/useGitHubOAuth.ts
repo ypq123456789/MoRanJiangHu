@@ -15,9 +15,9 @@ const GITHUB_OAUTH_SCOPE = 'repo';
 const WEB_CALLBACK_PATH = '/oauth/github/callback';
 // APK 默认走网页桥接回调。GitHub OAuth App 只能登记一个 callback URL，
 // 当前主站/APK 桥接统一使用主域名；备用域名仅给 web_backup client 使用。
-const DEFAULT_NATIVE_APP_LINK = 'https://msjh.bacon159.pp.ua/oauth/github/callback';
+const DEFAULT_NATIVE_APP_LINK = 'https://msjh.loc.cc/oauth/github/callback';
 const DEFAULT_NATIVE_DEEP_LINK = 'com.moranjianghu.game://oauth/github/callback';
-const DEFAULT_PRIMARY_ORIGIN = 'https://msjh.bacon159.pp.ua';
+const DEFAULT_PRIMARY_ORIGIN = 'https://msjh.loc.cc';
 const DEFAULT_BACKUP_ORIGIN = 'https://msjh.bacon.de5.net';
 
 type GitHubOAuthSessionStatus = 'idle' | 'waiting' | 'exchanging' | 'success' | 'error';

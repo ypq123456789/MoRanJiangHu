@@ -52,7 +52,7 @@ describe('Fullstack cloud APK redirect (provider 已下线)', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk?provider=fullstack'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk?provider=fullstack'),
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',
                 RELEASE_MANIFEST: {
@@ -75,7 +75,7 @@ describe('Fullstack cloud APK redirect (provider 已下线)', () => {
         vi.stubGlobal('fetch', fetchMock);
 
         const response = await onLatestApkRequestGet({
-            request: new Request('https://msjh.bacon159.pp.ua/api/apk/latest.apk'),
+            request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
                 MORAN_OPENLIST_AUTH_TOKEN: 'token',
                 RELEASE_MANIFEST: {

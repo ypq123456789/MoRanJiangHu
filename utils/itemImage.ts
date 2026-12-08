@@ -140,7 +140,7 @@ export const 获取物品已选图标地址 = (item?: 游戏物品 | null): stri
 
 export const 物品已有可用图标 = (item?: 游戏物品 | null): boolean => Boolean(获取物品已选图标地址(item));
 
-const 预置图线上主站 = 'https://msjh.bacon159.pp.ua';
+const 预置图线上主站 = 'https://msjh.loc.cc';
 const 预置图线上备站 = 'https://msjh.bacon.de5.net';
 
 const 获取匹配的预置物品名称 = (item?: 游戏物品 | null): string => {
@@ -168,7 +168,7 @@ const 构建预置物品镜像地址列表 = (presetName: string, preferThumb = 
     const paths = preferThumb ? [thumbPath, fullPath] : [fullPath, thumbPath];
 
     const host = typeof window !== 'undefined' ? String(window.location?.hostname || '').toLowerCase() : '';
-    const isPrimaryHost = host === 'msjh.bacon159.pp.ua';
+    const isPrimaryHost = host === 'msjh.loc.cc';
     const isBackupHost = host === 'msjh.bacon.de5.net';
 
     const urls: string[] = [];

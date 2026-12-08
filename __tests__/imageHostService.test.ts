@@ -38,7 +38,7 @@ describe('imageHostService', () => {
             }
         });
 
-        const configuredBase = (import.meta.env.VITE_SYNC_API_BASE_URL || 'https://msjh.bacon159.pp.ua').replace(/\/+$/, '');
+        const configuredBase = (import.meta.env.VITE_SYNC_API_BASE_URL || 'https://msjh.loc.cc').replace(/\/+$/, '');
         expect(buildImageHostProxyUrl('/api/image-host/upload')).toBe(`${configuredBase}/api/image-host/upload`);
 
         vi.stubGlobal('window', originalWindow);
@@ -49,7 +49,7 @@ describe('imageHostService', () => {
         vi.stubGlobal('window', {
             location: {
                 protocol: 'https:',
-                hostname: 'msjh.bacon159.pp.ua'
+                hostname: 'msjh.loc.cc'
             }
         });
 

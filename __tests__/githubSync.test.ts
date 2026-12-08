@@ -28,8 +28,8 @@ describe('GitHub 云同步代理地址', () => {
     it('原生端且未配置同步基址时兜底到主站绝对地址', () => {
         mockIsNative = true;
         mockSyncBaseUrl = '';
-        expect(构建GitHub代理地址('/api/github/release-download')).toBe('https://msjh.bacon159.pp.ua/api/github/release-download');
-        expect(构建GitHub代理地址('/api/github/release-upload')).toBe('https://msjh.bacon159.pp.ua/api/github/release-upload');
+        expect(构建GitHub代理地址('/api/github/release-download')).toBe('https://msjh.loc.cc/api/github/release-download');
+        expect(构建GitHub代理地址('/api/github/release-upload')).toBe('https://msjh.loc.cc/api/github/release-upload');
     });
 
     it('已配置同步基址时直接使用配置值', () => {
@@ -49,7 +49,7 @@ describe('GitHub 云同步代理地址', () => {
         mockSyncBaseUrl = '';
         const list = 构建GitHub代理地址列表('/api/github/release-download');
         expect(list).toEqual([
-            'https://msjh.bacon159.pp.ua/api/github/release-download',
+            'https://msjh.loc.cc/api/github/release-download',
             'https://msjh.bacon.de5.net/api/github/release-download'
         ]);
     });

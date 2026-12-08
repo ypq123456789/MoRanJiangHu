@@ -57,7 +57,7 @@ export const 获取创意工坊API基础地址 = (): string => {
         return window.location.origin.replace(/\/+$/, '');
     }
     const configured = typeof RELEASE_INFO.websiteUrl === 'string' ? RELEASE_INFO.websiteUrl.trim() : '';
-    return (configured || 'https://msjh.bacon159.pp.ua').replace(/\/+$/, '');
+    return (configured || 'https://msjh.loc.cc').replace(/\/+$/, '');
 };
 
 const 构建创意工坊API地址 = (search = ''): string => {
@@ -72,7 +72,7 @@ const 规范化基础地址 = (value: unknown): string => (
 
 const 构建创意工坊列表API候选地址 = (): string[] => {
     const currentBase = 规范化基础地址(获取创意工坊API基础地址());
-    const releaseBase = 规范化基础地址(RELEASE_INFO.websiteUrl) || 'https://msjh.bacon159.pp.ua';
+    const releaseBase = 规范化基础地址(RELEASE_INFO.websiteUrl) || 'https://msjh.loc.cc';
     const seen = new Set<string>();
     return [currentBase, releaseBase]
         .filter(Boolean)

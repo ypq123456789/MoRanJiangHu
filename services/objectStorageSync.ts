@@ -18,7 +18,7 @@ const OBJECT_STORAGE_SETTINGS_PACKAGE_FORMAT = 'moranjianghu-object-storage-sett
 const OBJECT_STORAGE_MANIFEST_VERSION = 1;
 const OBJECT_STORAGE_SETTINGS_FILE = 'settings.json';
 const OBJECT_STORAGE_PROXY_PATH = '/api/object-storage-proxy';
-const PRIMARY_SYNC_API_BASE = 'https://msjh.bacon159.pp.ua';
+const PRIMARY_SYNC_API_BASE = 'https://msjh.loc.cc';
 const BACKUP_SYNC_API_BASE = 'https://msjh.bacon.de5.net';
 const OBJECT_STORAGE_FALLBACK_CHUNK_THRESHOLD = 700 * 1024;
 const OBJECT_STORAGE_CHUNK_BASE64_SIZE = 768 * 1024;
@@ -651,7 +651,7 @@ const 构建对象存储代理地址 = (): string => {
 
     const hostname = window.location.hostname.toLowerCase();
     const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
-    if (hostname && hostname !== 'msjh.bacon159.pp.ua' && !isLocalhost) {
+    if (hostname && hostname !== 'msjh.loc.cc' && !isLocalhost) {
         return `${PRIMARY_SYNC_API_BASE}${OBJECT_STORAGE_PROXY_PATH}`;
     }
     return configured;

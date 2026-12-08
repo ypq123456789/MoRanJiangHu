@@ -12,18 +12,18 @@ const okUpstream = (body = '{"ok":true}', contentType = 'application/json') => n
 
 describe('AI 同域中转端点防护', () => {
     it('缺少 target 参数返回 400', async () => {
-        const res = await onRequestGet({ request: makeRequest('https://msjh.bacon159.pp.ua/api/ai-relay') });
+        const res = await onRequestGet({ request: makeRequest('https://msjh.loc.cc/api/ai-relay') });
         expect(res.status).toBe(400);
     });
 
     it('非 http/https 协议被拒绝', async () => {
-        const res = await onRequestGet({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent('ftp://example.com/v1/models')}`) });
+        const res = await onRequestGet({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent('ftp://example.com/v1/models')}`) });
         expect(res.status).toBe(400);
     });
 
     it('指向本站自身域名被拒绝（防刷自家接口）', async () => {
-        const target = encodeURIComponent('https://msjh.bacon159.pp.ua/api/workshop/modules');
-        const res = await onRequestGet({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${target}`) });
+        const target = encodeURIComponent('https://msjh.loc.cc/api/workshop/modules');
+        const res = await onRequestGet({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${target}`) });
         expect(res.status).toBe(400);
         const body = await res.json();
         expect(String(body.error)).toContain('不允许');
@@ -32,14 +32,14 @@ describe('AI 同域中转端点防护', () => {
     it('指向私有/回环 IP 被拒绝（SSRF 防护）', async () => {
         for (const host of ['127.0.0.1', '10.1.2.3', '192.168.1.5', '172.16.0.9', '169.254.1.1', '[::1]']) {
             const target = encodeURIComponent(`https://${host}/v1/models`);
-            const res = await onRequestGet({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${target}`) });
+            const res = await onRequestGet({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${target}`) });
             expect(res.status).toBe(400);
         }
     });
 
     it('非 AI 端点路径被拒绝（防通用代理滥用）', async () => {
         const target = encodeURIComponent('https://evil.example.com/admin/login');
-        const res = await onRequestGet({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${target}`) });
+        const res = await onRequestGet({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${target}`) });
         expect(res.status).toBe(400);
         const body = await res.json();
         expect(String(body.error)).toContain('AI 模型端点');
@@ -51,7 +51,7 @@ describe('AI 同域中转端点防护', () => {
         try {
             const target = 'https://api.example.com/v1/chat/completions';
             const res = await onRequestPost({
-                request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, {
+                request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, {
                     method: 'POST',
                     headers: { Authorization: 'Bearer sk-test', 'Content-Type': 'application/json' },
                     body: JSON.stringify({ model: 'gpt-x', messages: [] })
@@ -76,7 +76,7 @@ describe('AI 同域中转端点防护', () => {
         try {
             const target = 'https://api.example.com/v1/chat/completions';
             const res = await onRequestPost({
-                request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, {
+                request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -102,7 +102,7 @@ describe('AI 同域中转端点防护', () => {
         vi.stubGlobal('fetch', fetchMock);
         try {
             const target = 'https://api.example.com/v1/models';
-            const res = await onRequestGet({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`) });
+            const res = await onRequestGet({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`) });
             expect(res.status).toBe(200);
             const json = await res.json();
             expect(json.data[0].id).toBe('m1');
@@ -116,7 +116,7 @@ describe('AI 同域中转端点防护', () => {
         vi.stubGlobal('fetch', fetchMock);
         try {
             const target = 'https://api.example.com/v1/chat/completions';
-            const res = await onRequestPost({ request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, { method: 'POST', body: '{}' }) });
+            const res = await onRequestPost({ request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, { method: 'POST', body: '{}' }) });
             expect(res.status).toBe(401);
         } finally {
             vi.unstubAllGlobals();
@@ -138,7 +138,7 @@ describe('AI 同域中转端点防护', () => {
         try {
             const target = 'https://api.example.com/v1/chat/completions';
             const 处理中 = onRequestPost({
-                request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, {
+                request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
                     body: JSON.stringify({ model: 'slow-model', messages: [], stream: true })
@@ -177,7 +177,7 @@ describe('AI 同域中转端点防护', () => {
             const target = 'https://api.example.com/v1/chat/completions';
             let 已返回 = false;
             const 处理中 = onRequestPost({
-                request: makeRequest(`https://msjh.bacon159.pp.ua/api/ai-relay?target=${encodeURIComponent(target)}`, {
+                request: makeRequest(`https://msjh.loc.cc/api/ai-relay?target=${encodeURIComponent(target)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ model: 'slow-model', messages: [] })
