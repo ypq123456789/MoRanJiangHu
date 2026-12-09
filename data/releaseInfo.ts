@@ -18,8 +18,8 @@ export const RELEASE_INFO = {
                 "【提示词草稿更安心】编辑导演提示词时切换其他设置开关不会误应用未保存草稿；已保存内容在其他位置被更新时会提示冲突，可选择保留草稿或使用最新已保存内容。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "apkSize": 6445483,
-            "apkSha256": "1da14254c30ba6346e3948edcfb7fa9180c305e8d21b58c63735be734397e242"
+            "apkSize": 6445521,
+            "apkSha256": "7decc31bd7cfde87a0f0fa75c6b20243e8de76260a4ccfe66d5bf68e61b605a5"
         },
         {
             "versionName": "2.0.38",
@@ -2134,8 +2134,8 @@ export const RELEASE_INFO = {
     ],
     "notes": "【2.0 导演提示词自定义】游戏设置新增「导演叙事提示词」，开局与后续回合的叙事要求可分别编辑，微调开局故事与后续剧情走向；支持恢复默认、明确留空（不额外添加该项），未应用草稿会有提醒，应用后从下一次请求生效。\n【提示词草稿更安心】编辑导演提示词时切换其他设置开关不会误应用未保存草稿；已保存内容在其他位置被更新时会提示冲突，可选择保留草稿或使用最新已保存内容。\n官网：https://msjh.loc.cc/",
     "releasePublishedAt": "2026-12-09T17:32:15.871Z",
-    "apkSize": 6445483,
-    "apkSha256": "1da14254c30ba6346e3948edcfb7fa9180c305e8d21b58c63735be734397e242"
+    "apkSize": 6445521,
+    "apkSha256": "7decc31bd7cfde87a0f0fa75c6b20243e8de76260a4ccfe66d5bf68e61b605a5"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
