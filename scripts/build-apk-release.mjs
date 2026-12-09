@@ -38,6 +38,29 @@ const run = (cmd, args, label) => {
   }
 };
 
+// 跨平台目录镜像（Windows 用 robocopy /MIR；Linux/macOS 用 Node fs 实现等价语义）。
+const mirrorDir = (src, dest, exclude = []) => {
+  if (process.platform === 'win32') {
+    const args = [src, dest, '/MIR'];
+    if (exclude.length) args.push('/XF', ...exclude);
+    const rc = spawnSync('robocopy', args, {
+      cwd: rootDir, stdio: 'inherit', env: { ...process.env, MSYS2_ARG_CONV_EXCL: '*' },
+    });
+    if (rc.status !== undefined && rc.status > 3) {
+      console.error(`\n[FAIL] robocopy 退出码 ${rc.status}`);
+      process.exit(1);
+    }
+    return;
+  }
+  const srcAbs = path.resolve(rootDir, src);
+  const destAbs = path.resolve(rootDir, dest);
+  fs.rmSync(destAbs, { recursive: true, force: true });
+  fs.cpSync(srcAbs, destAbs, {
+    recursive: true,
+    filter: (s) => !exclude.includes(path.basename(s)),
+  });
+};
+
 // 1) 同步版本元数据（写 data/releaseInfo.ts + public/release-info.json，
 //    vite 会把 public/ 下的文件带进构建产物）
 run('npm', ['run', 'release:sync'], '同步版本元数据');
@@ -56,31 +79,14 @@ run(
 
 // 2b) 临时目录 → dist（/MIR，exit 3 = 有复制+删除，正常）
 console.log('\n=== 同步临时构建 → dist ===');
-const rcDist = spawnSync(
-  'robocopy',
-  [tmpWeb, 'dist', '/MIR'],
-  { cwd: rootDir, stdio: 'inherit', env: { ...process.env, MSYS2_ARG_CONV_EXCL: '*' } },
-);
-if (rcDist.status !== undefined && rcDist.status > 3) {
-  console.error(`\n[FAIL] robocopy(→dist) 退出码 ${rcDist.status}`);
-  process.exit(1);
-}
+mirrorDir(tmpWeb, 'dist');
 
 // 3) 同步到 android assets
 const target = path.join(rootDir, 'android', 'app', 'src', 'main', 'assets', 'public');
 const empty = path.join(rootDir, '.tmp-empty');
 fs.mkdirSync(empty, { recursive: true });
 console.log('\n=== 同步 dist → android assets ===');
-const rc = spawnSync('robocopy', ['dist', target, '/MIR', '/XF', 'cordova.js', 'cordova_plugins.js'], {
-  cwd: rootDir,
-  stdio: 'inherit',
-  env: { ...process.env, MSYS2_ARG_CONV_EXCL: '*' },
-});
-// robocopy: 0=无变化 1=已复制 2=有删除 3=已复制+删除(exit 3 正常)
-if (rc.status !== undefined && rc.status > 3) {
-  console.error(`\n[FAIL] robocopy 退出码 ${rc.status}`);
-  process.exit(1);
-}
+mirrorDir('dist', target, ['cordova.js', 'cordova_plugins.js']);
 
 // 4) 裁剪
 run('node', ['scripts/prune-apk-assets.mjs'], '裁剪非必需资源');
@@ -109,7 +115,7 @@ run('node', ['scripts/verify-apk-asset-paths.mjs', apk], '闸门一：APK 资源
 // 7) 闸门二：真机模拟渲染
 const extractDir = path.join(rootDir, '.tmp-apk-gate');
 fs.mkdirSync(extractDir, { recursive: true });
-const py = process.env.PYTHON_BIN || 'C:/Users/64855/.workbuddy/binaries/python/versions/3.13.12/python.exe';
+const py = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'C:/Users/64855/.workbuddy/binaries/python/versions/3.13.12/python.exe' : 'python3');
 const ex = spawnSync(py, ['-c', `
 import zipfile
 z = zipfile.ZipFile(r'''${apk.replace(/\\/g, '/')}''')

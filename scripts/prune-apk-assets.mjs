@@ -43,6 +43,14 @@ fs.mkdirSync(emptyDir, { recursive: true });
 
 const forceRemoveDir = (target) => {
   if (!fs.existsSync(target)) return;
+  if (process.platform !== 'win32') {
+    // Linux/macOS 没有本机删除守卫，直接递归删除并校验。
+    fs.rmSync(target, { recursive: true, force: true });
+    if (fs.existsSync(target)) {
+      throw new Error(`[prune] ${target} 删除后仍然存在，裁剪失败。`);
+    }
+    return;
+  }
   const r = spawnSync('robocopy', [emptyDir, target, '/MIR'], {
     cwd: rootDir,
     stdio: 'inherit',
