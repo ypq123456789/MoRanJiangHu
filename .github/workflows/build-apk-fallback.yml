@@ -60,6 +60,9 @@ jobs:
           printf '%s' "$MORAN_ENV_LOCAL" > .env.local
           chmod 600 android/app/moranjianghu-release.jks android/keystore.properties .env.local
 
+      - name: Install Playwright Chromium (black-screen gate)
+        run: npx playwright install --with-deps chromium
+
       - name: Capacitor sync (generates android plugin files not in git)
         run: |
           npm run build
