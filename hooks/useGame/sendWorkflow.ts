@@ -3928,10 +3928,15 @@ export const 执行主剧情发送工作流 = async (
                                 ...displaySnapshot,
                                 tavern_commands: Array.isArray(responseSnapshot.tavern_commands) ? [...responseSnapshot.tavern_commands] : []
                             };
+                            // 到期摘要过去只被 import、从未传入：进行中事件与后台 NPC 行动到期时
+                            // 世界演变模型看不到「该结算/续段了」的提示，于是只有待执行→进行中的
+                            // 导演确定性迁移在动（风云），群英和史册长期不变。这里补上真实输入。
+                            const dueAnalysis = 分析世界到期触发(stateSnapshot.世界, stateSnapshot.环境);
                             const result = await deps.执行世界演变更新({
                                 来源: "story_dynamic",
                                 playerInput: sendInput,
                                 动态世界线索: [],
+                                到期摘要: dueAnalysis.summaryHints,
                                 applyCommands: false,
                                 currentResponse: worldContextResponse,
                                 stateBase: stateSnapshot,

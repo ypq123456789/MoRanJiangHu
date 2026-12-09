@@ -25,6 +25,7 @@ import { 获取交易币制 } from '../plugins/tradeCurrency';
 import { 旁白有现场行动, 补录公开局外人物, 补录活跃NPC档案 } from '../../utils/publicOffscreenNpcs';
 import { 公开局外人物审计规则 } from '../../prompts/runtime/publicNpcAudit';
 import { normalizeNpcNameKey, textMentionsNpcName, 生成NPC稳定ID } from '../../utils/npcName';
+import { 维护到期世界池 } from './worldMaintenance';
 
 export interface DirectorPostTurnResult {
     nextState: StoryV2EngineState;
@@ -586,6 +587,20 @@ export const 执行导演后处理V2 = async (params: {
     }
     nextWorld.进行中事件 = newOngoingEvents.slice(-8);
     nextWorld.拍卖行待投放物品 = [];
+
+    // 5.4 到期世界池确定性维护（必须先于 5.5 的待执行->进行中升级）：
+    // 玩家反馈「只有风云会自动更新，群英和史册不动」。导演 5.5 只把待执行事件推到进行中，
+    // 进行中->已结算->江湖史册与活跃 NPC 到期都等模型自觉写命令，模型通常不写。
+    // 这里对「时间已到 / 已显式标记入史册」这类有硬证据的迁移做确定性兜底，
+    // 不凭空生成事件、不伪造 NPC 结算结果；世界演变模型仍然可以补充叙事细节。
+    // 放在 5.5 之前，避免把本回合刚升级为进行中的事件在同一回合又结算掉。
+    // 传 nextCanon 标准时间串，不传 nextEnv：环境对象的「时间」字段在
+    // 结构化时间规范化里不一定能被读出，会静默变成 0 变更。
+    const 维护结果 = 维护到期世界池(nextWorld, nextCanon);
+    if (维护结果.变更数量 > 0) {
+        Object.assign(nextWorld, 维护结果.world);
+        for (const line of 维护结果.迁移摘要) nextWorldEvents.push(`[${nextCanon}] ${line}`);
+    }
 
     // 5.5 Director-authored world events & heroine plan (2.0 取代旧队列 world/planning 阶段的产出职责)
     // 待执行事件到期规则（确定性迁移，不依赖模型自觉）：
