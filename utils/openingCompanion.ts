@@ -1,6 +1,7 @@
 import type { NPC结构, OpeningConfig, 角色数据结构 } from '../types';
 import { normalizeNpcNameKey } from './npcName';
 import { 计算角色战斗面板属性 } from './cultivationSystem';
+import { 构建默认亲密边界档案 } from './intimacyBoundary';
 
 const 规范化文本键 = normalizeNpcNameKey;
 
@@ -213,6 +214,14 @@ const 构建单个初始伙伴NPC = (
         DEBUFF: [],
         技艺: [],
         外貌描写: 清理标点文本(partner.外貌),
+        ...(partner.性别 !== '男' ? {
+            亲密边界档案: 构建默认亲密边界档案({
+                性格: partner.性格,
+                身份: relation,
+                简介: introParts.join(''),
+                关系状态: relation
+            })
+        } : {}),
         记忆: []
     };
 };

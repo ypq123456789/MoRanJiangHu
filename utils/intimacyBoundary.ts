@@ -183,6 +183,72 @@ export const 归一化ASD权重 = (
     return { 好感, 私密度, 欲望 };
 };
 
+export const 推断亲密边界原型 = (params?: {
+    边界原型?: string;
+    性格?: string;
+    身份?: string;
+    简介?: string;
+    关系状态?: string;
+}): 亲密边界原型定义 => {
+    const explicit = typeof params?.边界原型 === 'string' ? params.边界原型.trim() : '';
+    if (explicit && 亲密边界原型预设表[explicit]) {
+        return 亲密边界原型预设表[explicit];
+    }
+    const text = [params?.性格, params?.身份, params?.简介, params?.关系状态]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .filter(Boolean)
+        .join(' ');
+    if (/(?:青楼|风尘|放浪|合欢|妖女|魅魔|浪荡|风流|勾栏)/u.test(text)) {
+        return 亲密边界原型预设表.身心分离型;
+    }
+    if (/(?:保守|传统|端庄|矜持|贞洁|贞烈|闺秀|洁身|守礼)/u.test(text)) {
+        return 亲密边界原型预设表.传统保守型;
+    }
+    if (/(?:礼法|名声|清誉|门风|宗规|执法|长老|世家)/u.test(text)) {
+        return 亲密边界原型预设表.名声礼法型;
+    }
+    if (/(?:纯爱|痴情|专一|青梅|竹马|挚爱|倾心)/u.test(text)) {
+        return 亲密边界原型预设表.唯情纯爱型;
+    }
+    if (/(?:欲望|敏感|春情|媚骨|易动情|情欲)/u.test(text)) {
+        return 亲密边界原型预设表.欲望驱动型;
+    }
+    if (/(?:守贞|擦边|底线|最后防线)/u.test(text)) {
+        return 亲密边界原型预设表.擦边守贞型;
+    }
+    return 亲密边界原型预设表.标准渐进型;
+};
+
+export const 构建默认亲密边界档案 = (params?: {
+    边界原型?: string;
+    性格?: string;
+    身份?: string;
+    简介?: string;
+    关系状态?: string;
+    是否已失贞?: boolean;
+    已发生行为?: Set<string> | string[];
+}): Record<string, any> => {
+    const preset = 推断亲密边界原型(params);
+    const occurred = params?.已发生行为 instanceof Set
+        ? params.已发生行为
+        : new Set(Array.isArray(params?.已发生行为) ? params.已发生行为 : []);
+    return 按原型校准亲密边界档案(
+        {
+            边界原型: preset.名称,
+            ASD权重: { ...preset.默认权重 },
+            好感阈值: preset.默认好感阈值,
+            私密度阈值: preset.默认私密度阈值,
+            欲望阈值: preset.默认欲望阈值,
+            当前欲望值: Math.max(20, Math.min(45, preset.默认欲望阈值 - 10)),
+            ASD部位阈值: { ...preset.默认部位阈值 }
+        },
+        {
+            是否已失贞: params?.是否已失贞,
+            已发生行为: occurred
+        }
+    );
+};
+
 export const 按原型校准亲密边界档案 = (
     档案: any,
     context?: { 是否已失贞?: boolean; 已发生行为?: Set<string> }

@@ -749,7 +749,7 @@ const SocialModal: React.FC<Props> = ({
                     <button
                         type="button"
                         aria-label="查看首次亲密详情"
-                        className="cursor-help rounded border border-pink-500/30 px-1.5 py-0.5 text-[9px] text-pink-200/80 focus:outline-none focus-visible:ring-1 focus-visible:ring-pink-400"
+                        className="social-nsfw-detail-btn cursor-help rounded border border-pink-500/30 px-1 py-0.5 text-[9px] leading-none whitespace-nowrap text-pink-200/80 focus:outline-none focus-visible:ring-1 focus-visible:ring-pink-400"
                     >
                         详情
                     </button>
@@ -773,14 +773,17 @@ const SocialModal: React.FC<Props> = ({
                 </div>
                 {当前首次亲密记录.length > 0 && (
                     <div
-                        className="grid gap-1"
-                        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))' }}
+                        className="social-nsfw-records-grid grid gap-1"
+                        style={{
+                            ['--nsfw-count' as any]: Math.max(1, 当前首次亲密记录.length),
+                            gridTemplateColumns: `repeat(${Math.max(1, 当前首次亲密记录.length)}, minmax(0, 1fr))`
+                        }}
                     >
                         {当前首次亲密记录.map((record: any, recordIdx: number) => (
-                            <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 px-1.5 py-1.5 text-center min-w-0">
-                                <div className="text-xs font-bold text-pink-300 truncate">{record.类型}</div>
-                                <div className="mt-1 flex items-center justify-center gap-1">
-                                    <span className={`rounded border px-1 py-0.5 text-[9px] font-bold whitespace-nowrap ${record.是否已发生 ? 'border-pink-500/35 bg-pink-500/12 text-pink-700' : 'border-stone-300 bg-[#fff8ec] text-stone-700'}`}>
+                            <div key={record.类型} className="social-intimacy-record rounded border border-pink-900/25 bg-black/35 px-1 py-1 text-center min-w-0">
+                                <div className="social-nsfw-record-type text-[11px] font-bold text-pink-300 truncate">{record.类型}</div>
+                                <div className="mt-1 flex flex-wrap items-center justify-center gap-0.5">
+                                    <span className={`social-nsfw-status-badge rounded border px-1 py-0.5 text-[9px] font-bold leading-none whitespace-nowrap ${record.是否已发生 ? 'border-pink-500/35 bg-pink-500/12 text-pink-700' : 'border-stone-300 bg-[#fff8ec] text-stone-700'}`}>
                                         {record.是否已发生 ? '已发生' : '未发生'}
                                     </span>
                                     {record.是否已发生 && 详情提示(
@@ -825,9 +828,9 @@ const SocialModal: React.FC<Props> = ({
         />
     );
     const RelationTag: React.FC<{ label: string; value?: string; accent?: string }> = ({ label, value, accent = "text-cyan-300" }) => (
-        <div className="social-relation-tag bg-black/30 border border-gray-800 rounded p-3 h-full">
-            <div className="social-private-label text-[10px] text-gray-500 uppercase tracking-widest mb-2">{label}</div>
-            <div className={`social-private-value text-sm font-serif leading-relaxed ${accent}`}>{value?.trim() || "暂无记录"}</div>
+        <div className="social-relation-tag bg-black/30 border border-gray-800 rounded p-2.5">
+            <div className="social-private-label text-[10px] text-gray-500 uppercase tracking-wider mb-1">{label}</div>
+            <div className={`social-private-value text-xs font-serif leading-relaxed ${accent}`}>{value?.trim() || "暂无记录"}</div>
         </div>
     );
     const 读取数值 = (source: any, keys: string[], fallback = 0): number => {
@@ -1312,86 +1315,86 @@ const SocialModal: React.FC<Props> = ({
                                             </p>
                                         </div>
 
-                                        <div className="bg-black/40 p-5 border border-sky-900/30 rounded-xl relative overflow-hidden shadow-lg">
-                                            <h4 className="flex items-center gap-2 text-sky-300/90 font-serif font-bold mb-4 uppercase tracking-[0.2em] text-sm">
+                                        <div className="bg-black/40 p-4 border border-sky-900/30 rounded-xl relative overflow-hidden shadow-lg">
+                                            <h4 className="flex items-center gap-2 text-sky-300/90 font-serif font-bold mb-3 uppercase tracking-[0.2em] text-sm">
                                                 <span className="w-1.5 h-1.5 rotate-45 bg-sky-400/70"></span>
                                                 角色属性与随身状态
                                             </h4>
-                                            <div className="mb-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                                            <div className="social-stats-grid mb-3 grid gap-1">
                                                 {NPC基础属性.map(([label, value]) => (
-                                                    <div key={label} className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                                                        <div className="text-[10px] tracking-[0.18em] text-gray-500">{label}</div>
-                                                        <div className="mt-1 font-mono text-sm text-gray-100">{value}</div>
+                                                    <div key={label} className="social-stat-card min-w-0 rounded-lg border border-white/10 bg-black/35 px-1 py-1.5 text-center">
+                                                        <div className="social-stat-label truncate text-[10px] tracking-normal text-gray-500">{label}</div>
+                                                        <div className="social-stat-value mt-0.5 font-mono text-xs font-semibold tabular-nums text-gray-100 whitespace-nowrap truncate">{value}</div>
                                                     </div>
                                                 ))}
                                             </div>
-                                            <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                                                <div className="rounded-lg border border-amber-500/20 bg-amber-950/10 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-amber-300/80">出身背景</div>
+                                            <div className="social-bg-talent-grid mb-3 grid gap-2.5">
+                                                <div className="min-w-0 rounded-lg border border-amber-500/20 bg-amber-950/10 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.2em] text-amber-300/80">出身背景</div>
                                                     <div className="text-sm font-serif text-amber-100">{NPC出身背景?.名称 || '暂无记录'}</div>
                                                     <div className="mt-1 text-xs leading-5 text-gray-300">{NPC出身背景?.描述 || '尚未记录背景描述。'}</div>
-                                                    {NPC出身背景?.效果 && <div className="mt-2 rounded border border-amber-500/20 bg-black/25 px-2 py-1 text-[11px] leading-5 text-amber-100/85">{NPC出身背景.效果}</div>}
+                                                    {NPC出身背景?.效果 && <div className="mt-1.5 rounded border border-amber-500/20 bg-black/25 px-2 py-1 text-[11px] leading-5 text-amber-100/85">{NPC出身背景.效果}</div>}
                                                 </div>
-                                                <div className="rounded-lg border border-violet-500/20 bg-violet-950/10 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-violet-300/80">天赋背景</div>
+                                                <div className="min-w-0 rounded-lg border border-violet-500/20 bg-violet-950/10 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.2em] text-violet-300/80">天赋背景</div>
                                                     {NPC天赋列表.length > 0 ? (
-                                                        <div className="space-y-2">
+                                                        <div className="space-y-1.5">
                                                             {NPC天赋列表.map((talent: any, idx: number) => (
                                                                 <div key={`${talent.名称}-${idx}`} className="rounded border border-white/10 bg-black/25 px-2 py-1.5">
                                                                     <div className="text-xs font-bold text-violet-100">{talent.名称}</div>
-                                                                    <div className="mt-1 text-[11px] leading-5 text-gray-300">{talent.效果 || talent.描述 || '待记录'}</div>
+                                                                    <div className="mt-0.5 text-[11px] leading-5 text-gray-300">{talent.效果 || talent.描述 || '待记录'}</div>
                                                                 </div>
                                                             ))}
                                                         </div>
                                                     ) : <span className="text-xs text-gray-600">暂无天赋记录</span>}
                                                 </div>
                                             </div>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                <div className="rounded-lg border border-white/10 bg-black/30 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-wuxia-gold/70">装备</div>
+                                            <div className="social-loadout-grid grid gap-2.5">
+                                                <div className="min-w-0 rounded-lg border border-white/10 bg-black/30 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.18em] text-wuxia-gold/70">装备</div>
                                                     <div className="space-y-1 text-xs text-gray-300">
                                                         {Object.entries((currentNPC as any).当前装备 || {}).length > 0 ? Object.entries((currentNPC as any).当前装备 || {}).map(([key, value]) => (
-                                                            <div key={key} className="flex justify-between gap-3"><span className="text-gray-500">{key}</span><span>{解析装备引用展示名称(value, 读取NPC背包(currentNPC))}</span></div>
+                                                            <div key={key} className="flex justify-between gap-2 min-w-0"><span className="text-gray-500 shrink-0">{key}</span><span className="truncate text-right">{解析装备引用展示名称(value, 读取NPC背包(currentNPC))}</span></div>
                                                         )) : <span className="text-xs text-gray-600">暂无装备</span>}
                                                     </div>
                                                 </div>
-                                                <div className="rounded-lg border border-white/10 bg-black/30 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-wuxia-gold/70">背包</div>
-                                                    <div className="flex flex-wrap gap-1.5">
+                                                <div className="min-w-0 rounded-lg border border-white/10 bg-black/30 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.18em] text-wuxia-gold/70">背包</div>
+                                                    <div className="flex flex-wrap gap-1">
                                                         {读取NPC背包(currentNPC).length > 0 ? 读取NPC背包(currentNPC).map((item, idx) => (
-                                                            <span key={`${item.名称}-${idx}`} className="rounded border border-gray-700 bg-black/40 px-2 py-1 text-[10px] text-gray-300">
+                                                            <span key={`${item.名称}-${idx}`} className="rounded border border-gray-700 bg-black/40 px-1.5 py-0.5 text-[10px] text-gray-300 max-w-full truncate">
                                                                 {去除展示引用括号(item.名称)}{item.数量 && item.数量 > 1 ? ` x${item.数量}` : ''}
                                                             </span>
                                                         )) : <span className="text-xs text-gray-600">暂无物品</span>}
                                                     </div>
                                                 </div>
-                                                <div className="rounded-lg border border-white/10 bg-black/30 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-emerald-300/80">BUFF / DEBUFF</div>
-                                                    <div className="space-y-1.5 text-[10px]">
+                                                <div className="min-w-0 rounded-lg border border-white/10 bg-black/30 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.18em] text-emerald-300/80">BUFF / DEBUFF</div>
+                                                    <div className="space-y-1 text-[10px]">
                                                         {[...读取NPC状态(currentNPC, 'BUFF').map((item: any) => ({ ...item, tone: 'text-emerald-200' })), ...读取NPC状态(currentNPC, 'DEBUFF').map((item: any) => ({ ...item, tone: 'text-red-200' }))].map((item: any, idx) => (
                                                             <div key={`${item.名称}-${idx}`} className={`rounded border border-white/10 bg-black/35 px-2 py-1 ${item.tone}`}>{item.名称 || '未命名状态'} · {item.效果 || item.描述 || '待记录'}</div>
                                                         ))}
                                                         {读取NPC状态(currentNPC, 'BUFF').length + 读取NPC状态(currentNPC, 'DEBUFF').length <= 0 ? <span className="text-xs text-gray-600">暂无状态</span> : null}
                                                     </div>
                                                 </div>
-                                                <div className="rounded-lg border border-white/10 bg-black/30 p-3">
-                                                    <div className="mb-2 text-[10px] tracking-[0.2em] text-sky-300/80">技艺</div>
-                                                    <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="min-w-0 rounded-lg border border-white/10 bg-black/30 p-2.5">
+                                                    <div className="mb-1.5 text-[10px] tracking-[0.18em] text-sky-300/80">技艺</div>
+                                                    <div className="social-skills-grid grid gap-1">
                                                         {读取NPC技艺(currentNPC).length > 0 ? 读取NPC技艺(currentNPC).map((skill: any, idx) => (
-                                                            <div key={`${skill.名称}-${idx}`} className="rounded border border-sky-900/30 bg-sky-950/10 px-2 py-1">
-                                                                <div className="flex items-start justify-between gap-1">
-                                                                    <div className="min-w-0 text-[10px] text-sky-100">{skill.名称}</div>
+                                                            <div key={`${skill.名称}-${idx}`} className="social-skill-card min-w-0 rounded border border-sky-900/30 bg-sky-950/10 px-1 py-1">
+                                                                <div className="flex items-center justify-between gap-0.5">
+                                                                    <div className="social-skill-name min-w-0 text-[10px] leading-tight text-sky-100 truncate">{skill.名称}</div>
                                                                     {onLearnSkill && 可请求学艺(skill) && (
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => onLearnSkill(currentNPC, skill)}
-                                                                            className="shrink-0 rounded border border-sky-400/30 bg-sky-900/30 px-1.5 py-0.5 text-[9px] text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-800/45"
+                                                                            className="social-skill-learn-btn shrink-0 rounded border border-sky-400/30 bg-sky-900/30 px-1 py-0 text-[9px] leading-tight text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-800/45"
                                                                         >
                                                                             学艺
                                                                         </button>
                                                                     )}
                                                                 </div>
-                                                                <div className="text-[9px] text-gray-500">{skill.等级 || '未入门'} · {Number(skill.熟练度 || 0)}</div>
+                                                                <div className="social-skill-meta mt-0.5 text-[9px] leading-tight text-gray-500 truncate">{skill.等级 || '未入门'} · {Number(skill.熟练度 || 0)}</div>
                                                             </div>
                                                         )) : <span className="text-xs text-gray-600">暂无技艺</span>}
                                                     </div>
@@ -1399,7 +1402,7 @@ const SocialModal: React.FC<Props> = ({
                                             </div>
                                         </div>
 
-                                        {/* NPC Status Section: Location, Tasks, Intentions */}
+                                        {/* Compressed Bottom Row: Dynamic Status + Relationship Engine + Memory Lane */}
                                         {(() => {
                                             const npcLocation = 取首个非空文本((currentNPC as any).当前位置, (currentNPC as any).当前地点);
                                             const npcLocationPath = 取首个非空文本((currentNPC as any).位置路径);
@@ -1407,157 +1410,164 @@ const SocialModal: React.FC<Props> = ({
                                             const npcIntention = 取首个非空文本((currentNPC as any).行动意图);
                                             const npcPendingOrder = 取首个非空文本((currentNPC as any).待执行指令);
                                             const npcOrderSource = 取首个非空文本((currentNPC as any).指令来源);
-                                            const hasAnyStatus = npcLocation || npcLocationPath || npcTask || npcIntention || npcPendingOrder;
-                                            if (!hasAnyStatus) return null;
+                                            const hasAnyStatus = Boolean(npcLocation || npcLocationPath || npcTask || npcIntention || npcPendingOrder);
+                                            const visibleBottomCols = (hasAnyStatus ? 1 : 0) + (展示关系驱动面板 ? 1 : 0) + 1;
                                             return (
-                                                <div className="bg-amber-950/10 p-5 border border-amber-900/30 rounded-xl shadow-lg relative overflow-hidden">
-                                                    <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-900/50 via-amber-500/20 to-transparent"></div>
-                                                    <h4 className="flex items-center gap-2 text-amber-300/90 font-serif font-bold mb-4 uppercase tracking-[0.2em] text-sm">
-                                                        <span className="w-1.5 h-1.5 rotate-45 bg-amber-400/70"></span>
-                                                        动态状态
-                                                    </h4>
-                                                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                                        {npcLocation && (
-                                                            <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                                                                <div className="text-[10px] tracking-[0.18em] text-gray-500">当前位置</div>
-                                                                <div className="mt-1 text-sm text-amber-100">{npcLocation}</div>
+                                                <div
+                                                    className="social-bottom-panels-grid grid gap-3 items-stretch"
+                                                    style={{ ['--social-bottom-cols' as any]: visibleBottomCols }}
+                                                >
+                                                    {hasAnyStatus && (
+                                                        <div className="bg-amber-950/10 p-3.5 border border-amber-900/30 rounded-xl shadow-lg relative overflow-hidden min-w-0 flex flex-col">
+                                                            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-900/50 via-amber-500/20 to-transparent"></div>
+                                                            <h4 className="flex items-center gap-2 text-amber-300/90 font-serif font-bold mb-2.5 uppercase tracking-[0.16em] text-sm">
+                                                                <span className="w-1.5 h-1.5 rotate-45 bg-amber-400/70"></span>
+                                                                动态状态
+                                                            </h4>
+                                                            <div className="social-dynamic-status-grid grid gap-2">
+                                                                {npcLocation && (
+                                                                    <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5">
+                                                                        <div className="text-[10px] tracking-[0.12em] text-gray-500">当前位置</div>
+                                                                        <div className="mt-0.5 text-xs text-amber-100 break-words">{npcLocation}</div>
+                                                                    </div>
+                                                                )}
+                                                                {npcLocationPath && (
+                                                                    <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5">
+                                                                        <div className="text-[10px] tracking-[0.12em] text-gray-500">位置路径</div>
+                                                                        <div className="mt-0.5 text-xs text-amber-100 break-words">{npcLocationPath}</div>
+                                                                    </div>
+                                                                )}
+                                                                {npcTask && (
+                                                                    <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5">
+                                                                        <div className="text-[10px] tracking-[0.12em] text-gray-500">当前任务</div>
+                                                                        <div className="mt-0.5 text-xs text-emerald-100 break-words">{npcTask}</div>
+                                                                    </div>
+                                                                )}
+                                                                {npcIntention && (
+                                                                    <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5">
+                                                                        <div className="text-[10px] tracking-[0.12em] text-gray-500">行动意图</div>
+                                                                        <div className="mt-0.5 text-xs text-sky-100 break-words">{npcIntention}</div>
+                                                                    </div>
+                                                                )}
+                                                                {npcPendingOrder && (
+                                                                    <div className="min-w-0 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 sm:col-span-2">
+                                                                        <div className="text-[10px] tracking-[0.12em] text-gray-500">待执行指令</div>
+                                                                        <div className="mt-0.5 text-xs text-cyan-100 break-words">{npcPendingOrder}</div>
+                                                                        {npcOrderSource && <div className="mt-0.5 text-[9px] text-gray-500">来源：{npcOrderSource}</div>}
+                                                                    </div>
+                                                                )}
                                                             </div>
-                                                        )}
-                                                        {npcLocationPath && (
-                                                            <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                                                                <div className="text-[10px] tracking-[0.18em] text-gray-500">位置路径</div>
-                                                                <div className="mt-1 text-sm text-amber-100">{npcLocationPath}</div>
+                                                        </div>
+                                                    )}
+
+                                                    {展示关系驱动面板 && (
+                                                        <div className="bg-cyan-950/10 p-3.5 border border-cyan-900/40 rounded-xl shadow-lg relative overflow-hidden group min-w-0 flex flex-col">
+                                                            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-900/50 via-cyan-500/20 to-transparent"></div>
+                                                            <div className="flex items-center justify-between gap-2 mb-2.5 relative z-10">
+                                                                <h4 className="flex items-center gap-2 text-cyan-400/90 font-serif font-bold uppercase tracking-wider text-sm truncate">
+                                                                    <span className="w-1.5 h-1.5 bg-cyan-500/50 shrink-0"></span>
+                                                                    关系驱动面板
+                                                                </h4>
+                                                                <span className="text-[9px] text-cyan-500/50 tracking-wider border border-cyan-900/50 px-1.5 py-0.5 rounded font-mono shrink-0">DYNAMIC</span>
                                                             </div>
-                                                        )}
-                                                        {npcTask && (
-                                                            <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                                                                <div className="text-[10px] tracking-[0.18em] text-gray-500">当前任务</div>
-                                                                <div className="mt-1 text-sm text-emerald-100">{npcTask}</div>
+                                                            {展示女性扩展 && (
+                                                                <div className="social-relation-tags-grid grid gap-2 relative z-10">
+                                                                    <RelationTag label="核心性格特征" value={currentNPC.核心性格特征} accent="text-cyan-200" />
+                                                                    <RelationTag label="好感突破条件" value={currentNPC.好感度突破条件} accent="text-emerald-200" />
+                                                                    <RelationTag label="关系突破条件" value={currentNPC.关系突破条件} accent="text-amber-200" />
+                                                                </div>
+                                                            )}
+                                                            <div className="mt-2.5 p-2.5 border border-pink-900/30 bg-black/40 rounded-lg relative z-10 flex-1 min-h-0 flex flex-col">
+                                                                <div className="flex justify-between items-center mb-2 gap-2">
+                                                                    <div className="text-[10px] text-pink-400 uppercase tracking-wider flex items-center gap-1.5">
+                                                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3 h-3 shrink-0">
+                                                                            <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+                                                                        </svg>
+                                                                        关系网变量
+                                                                    </div>
+                                                                    <div className="text-[10px] text-gray-500 font-mono shrink-0">Count: {当前关系网.length}</div>
+                                                                </div>
+                                                                {当前关系网.length > 0 ? (
+                                                                    <div className="social-relation-edges-grid grid gap-2 max-h-44 overflow-y-auto custom-scrollbar pr-1">
+                                                                        {当前关系网.map((edge, idx) => (
+                                                                            <div key={`${edge.对象姓名}_${edge.关系}_${idx}`} className="bg-pink-950/10 border-l-2 border-pink-900/40 rounded-r p-2 hover:bg-pink-900/20 transition-colors">
+                                                                                <div className="flex justify-between items-start gap-1.5 mb-0.5">
+                                                                                    <div className="text-xs text-pink-100 font-bold truncate">
+                                                                                        <span className="text-pink-400/60 font-normal mr-1">对象:</span>{edge.对象姓名}
+                                                                                    </div>
+                                                                                    <div className="text-[10px] bg-pink-900/30 px-1.5 py-0.5 rounded text-pink-300 shrink-0">
+                                                                                        {edge.关系}
+                                                                                    </div>
+                                                                                </div>
+                                                                                {edge.备注 && (
+                                                                                    <div className="text-[10px] text-pink-200/60 mt-1 leading-relaxed border-t border-pink-900/20 pt-1">{edge.备注}</div>
+                                                                                )}
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                ) : (
+                                                                    <div className="flex flex-col items-center justify-center py-2.5 opacity-50">
+                                                                        <div className="text-[10px] font-mono text-pink-300">NO CONNECTIONS DETECTED</div>
+                                                                    </div>
+                                                                )}
                                                             </div>
-                                                        )}
-                                                        {npcIntention && (
-                                                            <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2">
-                                                                <div className="text-[10px] tracking-[0.18em] text-gray-500">行动意图</div>
-                                                                <div className="mt-1 text-sm text-sky-100">{npcIntention}</div>
-                                                            </div>
-                                                        )}
-                                                        {npcPendingOrder && (
-                                                            <div className="rounded-lg border border-white/10 bg-black/35 px-3 py-2 sm:col-span-2">
-                                                                <div className="text-[10px] tracking-[0.18em] text-gray-500">待执行指令</div>
-                                                                <div className="mt-1 text-sm text-cyan-100">{npcPendingOrder}</div>
-                                                                {npcOrderSource && <div className="mt-1 text-[9px] text-gray-500">来源：{npcOrderSource}</div>}
-                                                            </div>
-                                                        )}
+                                                        </div>
+                                                    )}
+
+                                                    {/* Memory Lane */}
+                                                    <div className="bg-black/40 p-3.5 border border-white/10 rounded-xl relative overflow-hidden shadow-lg min-w-0 flex flex-col">
+                                                        <h4 className="flex items-center gap-2 text-gray-400 font-serif font-bold mb-2.5 uppercase tracking-[0.16em] text-sm">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-gray-500 shrink-0">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                                                            </svg>
+                                                            共同记忆
+                                                        </h4>
+                                                        <div className="space-y-3 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+                                                            {当前记忆展示.总结记忆.length > 0 && (
+                                                                <div>
+                                                                    <div className="mb-2 text-[10px] uppercase tracking-[0.22em] text-wuxia-gold/70">总结记忆</div>
+                                                                    <div className="space-y-2">
+                                                                        {当前记忆展示.总结记忆.map((mem) => (
+                                                                            <div key={`summary-${mem.标签}`} className="rounded-xl border border-wuxia-gold/20 bg-wuxia-gold/5 p-2.5">
+                                                                                <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-wuxia-gold/80 font-mono">
+                                                                                    <span>{mem.标签}</span>
+                                                                                    <span>{mem.索引范围}</span>
+                                                                                    <span>{mem.时间}</span>
+                                                                                    <span className="text-gray-500">共 {mem.条数} 条</span>
+                                                                                </div>
+                                                                                <div className="mt-1.5 text-xs text-gray-300 leading-relaxed font-serif">{mem.内容}</div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                            {当前记忆展示.记忆.length > 0 && (
+                                                                <div>
+                                                                    <div className="mb-2 text-[10px] uppercase tracking-[0.22em] text-gray-500">原始记忆</div>
+                                                                    <div className="space-y-2.5 relative before:absolute before:inset-0 before:ml-[5px] before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-gray-800 before:to-transparent">
+                                                                        {当前记忆展示.记忆.slice().reverse().map((mem) => (
+                                                                            <div key={`memory-${mem.原始索引}`} className="relative flex items-start gap-2.5 group is-active">
+                                                                                <div className="mt-1.5 flex items-center justify-center w-3 h-3 rounded-full border border-gray-600 bg-gray-800 text-gray-500 shadow shrink-0 group-hover:border-wuxia-gold/50 group-hover:bg-wuxia-gold/20 transition-colors z-10"></div>
+                                                                                <div className="flex-1 min-w-0 p-2.5 rounded-lg border border-white/5 bg-black/50 shadow-sm group-hover:border-white/10 transition-colors">
+                                                                                    <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                                                                                        <div className="text-[9px] text-gray-500 font-mono tracking-wider">{mem.时间}</div>
+                                                                                        <div className="text-[9px] text-wuxia-gold/70 font-mono">{mem.标签}</div>
+                                                                                    </div>
+                                                                                    <div className="text-xs text-gray-300 leading-relaxed font-serif">{mem.内容}</div>
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                            {当前记忆展示.原始总数 === 0 && (
+                                                                <div className="text-center text-xs text-gray-600 py-5 uppercase tracking-widest font-mono">NO MEMORIES</div>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 </div>
                                             );
                                         })()}
-
-                                        {展示关系驱动面板 && (
-                                            <div className="bg-cyan-950/10 p-5 border border-cyan-900/40 rounded-xl shadow-lg relative overflow-hidden group">
-                                                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-900/50 via-cyan-500/20 to-transparent"></div>
-                                                <div className="flex items-center justify-between mb-4 relative z-10">
-                                                    <h4 className="flex items-center gap-2 text-cyan-400/90 font-serif font-bold uppercase tracking-widest text-sm">
-                                                        <span className="w-1.5 h-1.5 bg-cyan-500/50"></span>
-                                                        关系驱动面板
-                                                    </h4>
-                                                    <span className="text-[10px] text-cyan-500/50 tracking-widest border border-cyan-900/50 px-2 py-0.5 rounded font-mono">DYNAMIC VARIABLES</span>
-                                                </div>
-                                                {展示女性扩展 && (
-                                                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 relative z-10">
-                                                        <RelationTag label="核心性格特征" value={currentNPC.核心性格特征} accent="text-cyan-200" />
-                                                        <RelationTag label="好感突破条件" value={currentNPC.好感度突破条件} accent="text-emerald-200" />
-                                                        <RelationTag label="关系突破条件" value={currentNPC.关系突破条件} accent="text-amber-200" />
-                                                    </div>
-                                                )}
-                                                <div className="mt-4 p-4 border border-pink-900/30 bg-black/40 rounded-lg relative z-10">
-                                                    <div className="flex justify-between items-center mb-3">
-                                                        <div className="text-[10px] text-pink-400 uppercase tracking-widest flex items-center gap-1.5">
-                                                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3 h-3">
-                                                                <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
-                                                            </svg>
-                                                            关系网变量
-                                                        </div>
-                                                        <div className="text-[10px] text-gray-500 font-mono">Count: {当前关系网.length}</div>
-                                                    </div>
-                                                    {当前关系网.length > 0 ? (
-                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto custom-scrollbar pr-2">
-                                                            {当前关系网.map((edge, idx) => (
-                                                                <div key={`${edge.对象姓名}_${edge.关系}_${idx}`} className="bg-pink-950/10 border-l-2 border-pink-900/40 rounded-r p-2 hover:bg-pink-900/20 transition-colors">
-                                                                    <div className="flex justify-between items-start mb-1">
-                                                                        <div className="text-xs text-pink-100 font-bold">
-                                                                            <span className="text-pink-400/60 font-normal mr-1">对象:</span>{edge.对象姓名}
-                                                                        </div>
-                                                                        <div className="text-[10px] bg-pink-900/30 px-1.5 py-0.5 rounded text-pink-300">
-                                                                            {edge.关系}
-                                                                        </div>
-                                                                    </div>
-                                                                    {edge.备注 && (
-                                                                        <div className="text-[10px] text-pink-200/60 mt-1 leading-relaxed border-t border-pink-900/20 pt-1">{edge.备注}</div>
-                                                                    )}
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    ) : (
-                                                        <div className="flex flex-col items-center justify-center py-4 opacity-50">
-                                                            <div className="text-[10px] font-mono text-pink-300">NO CONNECTIONS DETECTED</div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Memory Lane */}
-                                        <div className="bg-black/40 p-5 border border-white/10 rounded-xl relative overflow-hidden shadow-lg">
-                                            <h4 className="flex items-center gap-2 text-gray-400 font-serif font-bold mb-4 uppercase tracking-[0.2em] text-sm">
-                                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-gray-500">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                                                </svg>
-                                                共同记忆
-                                            </h4>
-                                            <div className="space-y-5 max-h-96 overflow-y-auto custom-scrollbar pr-2">
-                                                {当前记忆展示.总结记忆.length > 0 && (
-                                                    <div>
-                                                        <div className="mb-3 text-[10px] uppercase tracking-[0.28em] text-wuxia-gold/70">总结记忆</div>
-                                                        <div className="space-y-3">
-                                                            {当前记忆展示.总结记忆.map((mem) => (
-                                                                <div key={`summary-${mem.标签}`} className="rounded-xl border border-wuxia-gold/20 bg-wuxia-gold/5 p-3">
-                                                                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-wuxia-gold/80 font-mono">
-                                                                        <span>{mem.标签}</span>
-                                                                        <span>{mem.索引范围}</span>
-                                                                        <span>{mem.时间}</span>
-                                                                        <span className="text-gray-500">共 {mem.条数} 条</span>
-                                                                    </div>
-                                                                    <div className="mt-2 text-xs text-gray-300 leading-relaxed font-serif">{mem.内容}</div>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                                {当前记忆展示.记忆.length > 0 && (
-                                                    <div>
-                                                        <div className="mb-3 text-[10px] uppercase tracking-[0.28em] text-gray-500">原始记忆</div>
-                                                        <div className="space-y-4 relative before:absolute before:inset-0 before:ml-[5px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-gray-800 before:to-transparent">
-                                                            {当前记忆展示.记忆.slice().reverse().map((mem) => (
-                                                                <div key={`memory-${mem.原始索引}`} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                                                                    <div className="flex items-center justify-center w-3 h-3 rounded-full border border-gray-600 bg-gray-800 text-gray-500 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 group-hover:border-wuxia-gold/50 group-hover:bg-wuxia-gold/20 transition-colors z-10"></div>
-                                                                    <div className="w-[calc(100%-2rem)] md:w-[calc(50%-1.5rem)] p-3 rounded-lg border border-white/5 bg-black/50 shadow-sm group-hover:border-white/10 transition-colors">
-                                                                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                                                            <div className="text-[9px] text-gray-500 font-mono tracking-wider">{mem.时间}</div>
-                                                                            <div className="text-[9px] text-wuxia-gold/70 font-mono">{mem.标签}</div>
-                                                                        </div>
-                                                                        <div className="text-xs text-gray-300 leading-relaxed font-serif">{mem.内容}</div>
-                                                                    </div>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                                {当前记忆展示.原始总数 === 0 && (
-                                                    <div className="text-center text-xs text-gray-600 py-6 uppercase tracking-widest font-mono">NO MEMORIES</div>
-                                                )}
-                                            </div>
-                                        </div>
                                         </div>
                                     )}
 

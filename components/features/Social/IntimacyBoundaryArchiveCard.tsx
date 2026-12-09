@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { 按原型校准亲密边界档案, 评估亲密边界判定 } from '../../../utils/intimacyBoundary';
+import { 按原型校准亲密边界档案, 构建默认亲密边界档案, 评估亲密边界判定 } from '../../../utils/intimacyBoundary';
 
 export interface 亲密边界目标选项 {
     name: string;
@@ -131,6 +131,16 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
         setSelectedTarget('__player__');
     }, [npcKey]);
 
+    const 是否缺失原始档案 = !archive || typeof archive !== 'object' || Object.keys(archive).length === 0;
+    const 基础档案 = useMemo(() => (
+        是否缺失原始档案
+            ? 构建默认亲密边界档案({
+                是否已失贞: hasBrokenVirginity,
+                已发生行为: occurredActs
+            })
+            : (archive as Record<string, any>)
+    ), [是否缺失原始档案, archive, hasBrokenVirginity, occurredActs]);
+
     const 可选他人列表 = useMemo(() => {
         const map = new Map<string, 亲密边界目标选项>();
         presentOtherTargets.forEach((t) => {
@@ -138,8 +148,8 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
             const label = typeof t?.label === 'string' && t.label.trim() ? t.label.trim() : name;
             if (name) map.set(name, { name, label, isPresent: t.isPresent !== false });
         });
-        const othersMap = archive?.对他人边界 && typeof archive.对他人边界 === 'object' && !Array.isArray(archive.对他人边界)
-            ? archive.对他人边界 as Record<string, any>
+        const othersMap = 基础档案?.对他人边界 && typeof 基础档案.对他人边界 === 'object' && !Array.isArray(基础档案.对他人边界)
+            ? 基础档案.对他人边界 as Record<string, any>
             : {};
         Object.keys(othersMap).forEach((rawName) => {
             const name = rawName.trim();
@@ -148,15 +158,13 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
             }
         });
         return Array.from(map.values());
-    }, [presentOtherTargets, archive]);
-
-    if (!archive || typeof archive !== 'object') return null;
+    }, [presentOtherTargets, 基础档案]);
 
     const selectedTargetOption = 可选他人列表.find((t) => t.name === selectedTarget);
     const 是否查看他人 = selectedTarget !== '__player__' && Boolean(selectedTargetOption);
     const selectedTargetLabel = selectedTargetOption?.label || selectedTarget;
-    const 他人独立档案 = 是否查看他人 && archive.对他人边界 && typeof archive.对他人边界 === 'object'
-        ? (archive.对他人边界 as Record<string, any>)[selectedTarget]
+    const 他人独立档案 = 是否查看他人 && 基础档案.对他人边界 && typeof 基础档案.对他人边界 === 'object'
+        ? (基础档案.对他人边界 as Record<string, any>)[selectedTarget]
         : null;
     const 有他人独立档案 = Boolean(他人独立档案 && typeof 他人独立档案 === 'object');
 
@@ -177,12 +185,12 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
     const 生效档案 = 是否查看他人
         ? (有他人独立档案
             ? (() => {
-                const sameProto = !他人独立档案.边界原型 || 他人独立档案.边界原型 === archive.边界原型;
+                const sameProto = !他人独立档案.边界原型 || 他人独立档案.边界原型 === 基础档案.边界原型;
                 const baseThresholds = 他人独立档案.ASD部位阈值
-                    || (sameProto ? archive.ASD部位阈值 : undefined);
+                    || (sameProto ? 基础档案.ASD部位阈值 : undefined);
                 return 按原型校准亲密边界档案(
                     {
-                        ...archive,
+                        ...基础档案,
                         ...他人独立档案,
                         ASD部位阈值: baseThresholds
                     },
@@ -193,10 +201,10 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                 );
             })()
             : {
-                ...archive,
+                ...基础档案,
                 当前欲望值: 10
             })
-        : archive;
+        : 基础档案;
 
     const 生效好感 = 是否查看他人
         ? (Number.isFinite(Number(他人独立档案?.好感度)) ? Number(他人独立档案.好感度) : 0)
@@ -235,6 +243,14 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                     >
                         {evalResult.边界原型}
                     </span>
+                    {是否缺失原始档案 && (
+                        <span
+                            title="该角色尚未写入独立亲密边界档案，当前以默认原型与实时状态基线推演"
+                            className={`cursor-help rounded border border-amber-600/35 bg-amber-950/25 text-amber-200/90 ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
+                        >
+                            基线推演
+                        </span>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {可选他人列表.length > 0 && (
@@ -419,7 +435,7 @@ export const IntimacyBoundaryArchiveCard: React.FC<IntimacyBoundaryArchiveCardPr
                             }`}
                         >
                             <div className={compact ? 'text-[11px] font-bold truncate' : 'text-xs font-bold truncate'}>{item.部位}</div>
-                            <div className={`mt-0.5 font-mono leading-tight whitespace-nowrap ${compact ? 'text-[9px]' : 'text-[9px]'} text-gray-400`}>
+                            <div className={`social-asd-ladder-meta mt-0.5 font-mono leading-tight whitespace-nowrap ${compact ? 'text-[9px]' : 'text-[9px]'} text-gray-400`}>
                                 <span>阈值{item.阈值}</span>
                                 {!evalResult.是否自愿 ? (
                                     <span className="ml-0.5 text-red-400">(绕过)</span>

@@ -10,6 +10,8 @@ import MobileSect from '../components/features/Sect/MobileSect';
 import { 识别组织题材风格 } from '../utils/sectLibrary';
 import { 构建功法法门参数视图, 获取功法数值悬浮说明 } from '../utils/cultivationSystem';
 import { 规范化社交列表, 设置默认技艺运行时配置 } from '../hooks/useGame/stateTransforms';
+import { 构建初始伙伴NPC } from '../utils/openingCompanion';
+import { IntimacyBoundaryArchiveCard } from '../components/features/Social/IntimacyBoundaryArchiveCard';
 
 afterEach(() => {
     cleanup();
@@ -297,5 +299,56 @@ describe('SectModal theme detection (仙侠 vs 末日), pyramid member matching,
 
         expect(screen.getByRole('button', { name: '已入门派' })).toBeTruthy();
         expect(screen.queryByRole('button', { name: /营地/ })).toBeNull();
+    });
+
+    it('SocialModal keeps ASD card visible when 亲密边界档案 is missing and renders compressed grid classes', () => {
+        const companion = 构建初始伙伴NPC({
+            初始伙伴: {
+                enabled: true,
+                姓名: '俞月荷',
+                性别: '女',
+                年龄: 18,
+                性格: '青梅旧识，稳重体贴'
+            }
+        } as any);
+        expect(companion?.亲密边界档案).toBeTruthy();
+
+        const { container, unmount } = render(
+            <SocialModal
+                socialList={[{
+                    id: 'npc_yuehe_status',
+                    姓名: '俞月荷',
+                    性别: '女',
+                    年龄: 18,
+                    是否主要角色: true,
+                    当前位置: '城西驿道',
+                    位置路径: '江南道 > 青石镇 > 城西驿道',
+                    记忆: [{ 时间: '第一日', 内容: '结伴同行。' }]
+                }] as any}
+                nsfwEnabled
+                onClose={vi.fn()}
+            />
+        );
+
+        // 11 项属性一行容器、4 列随身状态容器、3 列底部信息容器
+        expect(container.querySelector('.social-stats-grid')).toBeTruthy();
+        expect(container.querySelector('.social-loadout-grid')).toBeTruthy();
+        const bottomGrid = container.querySelector('.social-bottom-panels-grid') as HTMLElement | null;
+        expect(bottomGrid).toBeTruthy();
+        expect(bottomGrid?.style.getPropertyValue('--social-bottom-cols')).toBe('3');
+
+        // 切换到香闺密档：NSFW 经历档案单行容器 & ASD 系统不消失
+        fireEvent.click(screen.getByRole('tab', { name: '香闺密档' }));
+        const nsfwGrid = container.querySelector('.social-nsfw-records-grid') as HTMLElement | null;
+        expect(nsfwGrid).toBeTruthy();
+        expect(nsfwGrid?.style.gridTemplateColumns).toBe('repeat(10, minmax(0, 1fr))');
+        expect(screen.getByText('亲密边界档案')).toBeTruthy();
+        expect(screen.getByText('ASD 反荡妇机制')).toBeTruthy();
+        expect(screen.getByText('基线推演')).toBeTruthy();
+        unmount();
+
+        // 即使直接传 archive={null} 给 IntimacyBoundaryArchiveCard，仍显示基线推演 ASD 系统
+        render(<IntimacyBoundaryArchiveCard archive={null} favorability={60} placePrivacy={90} />);
+        expect(screen.getByText('基线推演')).toBeTruthy();
     });
 });

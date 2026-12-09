@@ -34,7 +34,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import type { 境界配置 } from '../../utils/realmConfig';
 import { NPC调试日志已启用 } from '../../utils/debugFlags';
 import { 整理NPC简介文本 } from '../../utils/npcBioText';
-import { 夹紧百分比数值, 归一化ASD权重, 按原型校准亲密边界档案 } from '../../utils/intimacyBoundary';
+import { 夹紧百分比数值, 归一化ASD权重, 按原型校准亲密边界档案, 构建默认亲密边界档案 } from '../../utils/intimacyBoundary';
 
 const 深拷贝 = <T,>(data: T): T => JSON.parse(JSON.stringify(data)) as T;
 
@@ -4846,7 +4846,19 @@ const 标准化单个NPC = (
             ? 合并失贞档案(原始失贞档案, 男娘肛交失贞档案)
             : undefined;
     const { 已发生行为: 已发生行为集合 } = 提取对象已发生亲密行为(首次亲密记录);
-    const syncedBoundary = 同步亲密边界ASD阈值(npc?.亲密边界档案, {
+    const 原始亲密边界 = (npc?.亲密边界档案 && typeof npc.亲密边界档案 === 'object' && !Array.isArray(npc.亲密边界档案) && Object.keys(npc.亲密边界档案).length > 0)
+        ? npc.亲密边界档案
+        : ((推断性别 === '女' || 推断性别 === '扶她' || 推断性别 === '男娘') && npc?.是否主要角色 === true
+            ? 构建默认亲密边界档案({
+                性格: 核心性格特征,
+                身份: 推断身份,
+                简介: 推断简介,
+                关系状态: 推断关系状态,
+                是否已失贞: Boolean(失贞档案?.是否失贞),
+                已发生行为: 已发生行为集合
+            })
+            : npc?.亲密边界档案);
+    const syncedBoundary = 同步亲密边界ASD阈值(原始亲密边界, {
         首次亲密记录,
         跳过对他人校准: options?.skipBoundaryPrototypeCalibration === true
     });

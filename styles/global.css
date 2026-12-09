@@ -600,12 +600,12 @@ html[data-theme="day"] .release-notes-panel [class*="text-gray-500"] {
   font-style: normal !important;
 }
 
-.fixed[class*="z-[200]"] .text-\[8px\],
-.fixed[class*="z-[200]"] .text-\[9px\],
-.fixed[class*="z-[200]"] .text-\[10px\],
-.desktop-right-detail-modal .fixed > div .text-\[8px\],
-.desktop-right-detail-modal .fixed > div .text-\[9px\],
-.desktop-right-detail-modal .fixed > div .text-\[10px\] {
+.fixed[class*="z-[200]"] .text-\[8px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.fixed[class*="z-[200]"] .text-\[9px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.fixed[class*="z-[200]"] .text-\[10px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.desktop-right-detail-modal .fixed > div .text-\[8px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.desktop-right-detail-modal .fixed > div .text-\[9px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.desktop-right-detail-modal .fixed > div .text-\[10px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name) {
   font-size: 0.75rem !important;
   line-height: 1.45 !important;
 }
@@ -634,14 +634,146 @@ html[data-theme="day"] .release-notes-panel [class*="text-gray-500"] {
   font-style: normal !important;
 }
 
-.social-modal-body .text-\[8px\],
-.social-modal-body .text-\[9px\],
-.social-modal-body .text-\[10px\] {
+.social-modal-body .text-\[8px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.social-modal-body .text-\[9px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name),
+.social-modal-body .text-\[10px\]:not(.social-nsfw-status-badge):not(.social-nsfw-detail-btn):not(.social-asd-ladder-meta):not(.social-stat-label):not(.social-skill-learn-btn):not(.social-skill-meta):not(.social-skill-name) {
   font-size: 0.75rem !important;
   line-height: 1.45 !important;
 }
 
-.social-modal-body .text-\[11px\],
+.social-nsfw-records-grid .social-nsfw-status-badge,
+.social-nsfw-records-grid .social-nsfw-detail-btn,
+.social-asd-ladder-meta,
+.social-skills-grid .social-skill-learn-btn,
+.social-skills-grid .social-skill-meta {
+  font-size: 0.625rem !important;
+  line-height: 1.15 !important;
+}
+
+.social-skills-grid .social-skill-learn-btn {
+  padding: 0.0625rem 0.25rem !important;
+}
+
+.social-skills-grid .social-skill-name {
+  font-size: 0.625rem !important;
+  line-height: 1.2 !important;
+}
+
+.social-stats-grid .social-stat-label {
+  font-size: 0.6875rem !important;
+  line-height: 1.2 !important;
+}
+
+.social-detail-pane {
+  container-type: inline-size;
+  container-name: social-detail;
+}
+
+/* 道友录压缩布局：在宽屏/默认桌面弹窗下自适应单行展示，窄容器再优雅折行 */
+.social-nsfw-records-grid {
+  grid-template-columns: repeat(var(--nsfw-count, 10), minmax(0, 1fr));
+}
+
+.social-stats-grid {
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+}
+
+.social-bg-talent-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.social-loadout-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.55fr);
+}
+
+.social-skills-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.social-bottom-panels-grid {
+  grid-template-columns: repeat(var(--social-bottom-cols, 3), minmax(0, 1fr));
+}
+
+.social-dynamic-status-grid,
+.social-relation-tags-grid,
+.social-relation-edges-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container social-detail (max-width: 479px) {
+  .social-nsfw-records-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+  .social-bg-talent-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container social-detail (max-width: 720px) {
+  .social-stats-grid {
+    gap: 0.25rem;
+  }
+  .social-stats-grid .social-stat-card {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+  }
+  .social-stats-grid .social-stat-value {
+    font-size: 0.6875rem;
+  }
+}
+
+@container social-detail (max-width: 559px) {
+  .social-stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr));
+  }
+}
+
+@container social-detail (max-width: 599px) {
+  .social-loadout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container social-detail (max-width: 379px) {
+  .social-loadout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .social-skills-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container social-detail (max-width: 659px) {
+  .social-bottom-panels-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container social-detail (min-width: 1020px) {
+  .social-dynamic-status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .social-nsfw-records-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+  .social-stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr));
+  }
+  .social-bg-talent-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .social-loadout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .social-bottom-panels-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.social-modal-body .text-\[11px\]:not(.social-skill-name),
 .social-modal-body .text-xs {
   font-size: 0.8125rem !important;
   line-height: 1.5 !important;
@@ -2651,22 +2783,22 @@ html[data-theme="day"] .right-panel-bottom-fade {
     padding-right: 0.75rem !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div .w-\[300px\] {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div .w-\[300px\] {
     width: clamp(260px, 30%, 340px) !important;
     max-height: none !important;
     border-right-width: 1px !important;
     border-bottom-width: 0 !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div .w-\[340px\] {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div .w-\[340px\] {
     width: 100% !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div > .flex-1.flex.overflow-hidden.relative {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div > .flex-1.flex.overflow-hidden.relative {
     flex-direction: row !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div > .flex-1.flex.overflow-hidden.relative > .w-0 {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div > .flex-1.flex.overflow-hidden.relative > .w-0 {
     width: auto !important;
     min-width: 0 !important;
     min-height: 0 !important;
@@ -2751,11 +2883,11 @@ html[data-theme="day"] .right-panel-bottom-fade {
     flex-direction: column !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div [class*="grid-cols-3"] {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div [class*="grid-cols-3"] {
     grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)) !important;
   }
 
-  .desktop-right-detail-modal--social .fixed > div [class*="grid-cols-2"] {
+  .desktop-right-detail-modal--social:not(.desktop-right-detail-modal--fullscreen) .fixed > div [class*="grid-cols-2"] {
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)) !important;
   }
 
