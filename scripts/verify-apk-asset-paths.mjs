@@ -20,7 +20,7 @@ if (!fs.existsSync(APK)) {
 
 // 用 python 解压（Node 无内置 zip 读取）。
 // ⚠️ 必须用 stdio:'inherit'——本机 spawnSync 默认管道会 EBUSY（垫片也救不了 execFileSync）。
-const PY = process.env.PYTHON_BIN || 'C:/Users/64855/.workbuddy/binaries/python/versions/3.13.12/python.exe';
+const PY = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'C:/Users/64855/.workbuddy/binaries/python/versions/3.13.12/python.exe' : 'python3');
 const script = `
 import zipfile, re, sys, json
 z = zipfile.ZipFile(r'''${APK.replace(/\\/g, '/')}''')
