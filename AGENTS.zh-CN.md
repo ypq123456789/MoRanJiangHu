@@ -568,6 +568,7 @@
 
 - GitHub Actions 的自动 CI 已经关闭。除非用户明确要求恢复自动 CI，否则 workflow 文件只保留 `workflow_dispatch` 手动触发。
 - 后续正常发布新版本不要依赖 GitHub Actions，应从本机执行发布命令。
+- 例外（用户决定，2026-12-10）：本机电脑关机/不可用时，可手动触发 `Build APK (Fallback)` workflow（`.github/workflows/build-apk-fallback.yml`），用存放在 GitHub Secrets 的签名凭据在 GitHub Actions 上构建签名 APK。它只产出 artifact；清单/部署/Discord 步骤仍由发布者在自己的环境执行并按常规验证。正常发布仍优先本机。
 - 执行 Cloudflare 部署时，先清空代理环境变量，并使用明确的命令超时，继续遵守现有发布覆盖验证规则。
 - 推送到 `main` 现在只作为源码备份步骤，不再视为部署机制。
 

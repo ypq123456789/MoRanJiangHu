@@ -1,0 +1,72 @@
+name: Build APK (Fallback)
+
+# 兜底构建：仅当发布者电脑关机/不可用、无法在本机发布时手动触发。
+# 正常发布仍在本机完成（见 AGENTS.md），不要把本 workflow 当作常规发版路径。
+# 签名与构建变量来自 GitHub Secrets（MORAN_KEYSTORE_BASE64 / MORAN_KEYSTORE_PROPERTIES / MORAN_ENV_LOCAL），
+# 产物为 workflow artifact，由发布者下载后继续清单/部署/Discord 步骤；本 workflow 不发布、不部署。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-fallback-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore signing and build secrets
+        env:
+          MORAN_KEYSTORE_BASE64: ${{ secrets.MORAN_KEYSTORE_BASE64 }}
+          MORAN_KEYSTORE_PROPERTIES: ${{ secrets.MORAN_KEYSTORE_PROPERTIES }}
+          MORAN_ENV_LOCAL: ${{ secrets.MORAN_ENV_LOCAL }}
+        run: |
+          test -n "$MORAN_KEYSTORE_BASE64" || { echo "Missing secret MORAN_KEYSTORE_BASE64"; exit 1; }
+          test -n "$MORAN_KEYSTORE_PROPERTIES" || { echo "Missing secret MORAN_KEYSTORE_PROPERTIES"; exit 1; }
+          test -n "$MORAN_ENV_LOCAL" || { echo "Missing secret MORAN_ENV_LOCAL"; exit 1; }
+          printf '%s' "$MORAN_KEYSTORE_BASE64" | base64 -d > android/app/moranjianghu-release.jks
+          printf '%s' "$MORAN_KEYSTORE_PROPERTIES" > android/keystore.properties
+          printf '%s' "$MORAN_ENV_LOCAL" > .env.local
+          chmod 600 android/app/moranjianghu-release.jks android/keystore.properties .env.local
+
+      - name: Build release APK (with gates)
+        run: npm run apk:build:release
+
+      - name: Verify signature and checksum
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | grep -i "SHA-256 digest"
+          sha256sum "$APK" | tee apk-sha256.txt
+          ls -l "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: moranjianghu-release-apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            apk-sha256.txt
+          retention-days: 7
+          if-no-files-found: error

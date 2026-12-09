@@ -576,6 +576,7 @@ If the task is "confirm this UI works" and the opening flow depends on external 
 
 - GitHub Actions automatic CI is disabled. The workflow files should keep only `workflow_dispatch` manual triggers unless the user explicitly asks to re-enable automatic CI.
 - Do not rely on GitHub Actions for normal releases. Future release publishing should be performed from the local machine.
+- Exception (user decision, 2026-12-10): when the local machine is off/unavailable, the manually-triggered `Build APK (Fallback)` workflow (`.github/workflows/build-apk-fallback.yml`) may build the signed release APK on GitHub Actions using signing secrets stored in GitHub Secrets. It only produces an artifact; manifest/deploy/Discord steps still run from the publisher's environment with the usual verification. Normal releases still prefer the local machine.
 - For Cloudflare deploys, clear proxy environment variables first and use explicit command timeouts, following the existing release deployment coverage rules.
 - Pushing to `main` is now only a source backup step; it should not be treated as the deployment mechanism.
 
