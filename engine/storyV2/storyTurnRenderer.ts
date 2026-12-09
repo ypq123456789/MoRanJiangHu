@@ -12,6 +12,7 @@ import { 默认提示词 } from '../../prompts/index';
 import { 构建开局配置提示词 } from '../../prompts/runtime/openingConfig';
 import { 构建字数要求提示词 } from '../../prompts/runtime/protocolDirectives';
 import { 构建真实世界模式提示词 } from '../../prompts/runtime/realWorldMode';
+import { 构建V2阶段叙事提示词 } from '../../prompts/runtime/storyV2Narrative';
 import { 构建剧情风格助手提示词 } from '../../prompts/runtime/storyStyles';
 import { 规范化文本补全消息链, 请求模型文本, type 通用消息, type 通用Token用量 } from '../../services/ai/chatCompletionClient';
 import { StoryResponseParseError, parseStoryRawText } from '../../services/ai/storyResponseParser';
@@ -250,6 +251,8 @@ export const 渲染开局回合V2 = async (
     const gameConfig = 净化2_0酒馆预设(config.gameConfig);
     const requireActionOptions = gameConfig.启用行动选项 !== false;
     const storyContract = 构建V2演出协议(requireActionOptions);
+    // 在发起请求前解析一次；酒馆末尾覆盖消息与自动重试复用同一份阶段文本。
+    const narrativePrompt = 构建V2阶段叙事提示词(gameConfig, 'opening');
     const { directorBible: _omitBible, ...safeState } = state;
     const presentNpcNames = (state.社交 || []).filter((n) => n?.是否在场 !== false).map((n) => n?.姓名).filter(Boolean);
     const firstEnabledPartner = 读取伙伴列表(openingConfig)[0]?.name;
@@ -304,7 +307,8 @@ export const 渲染开局回合V2 = async (
                 briefOutput.directorBriefText,
                 briefOutput.knowledgeIsolationText,
                 openingConfigPrompt,
-                storyContract
+                storyContract,
+                narrativePrompt
             ].filter(Boolean),
             openingConfig,
             强制剧情COT提示词ID: 'core_cot'
@@ -334,6 +338,7 @@ export const 渲染开局回合V2 = async (
         briefOutput.directorBriefText,
         briefOutput.knowledgeIsolationText,
         storyContract,
+        narrativePrompt,
         v2StyleReminder,
         `目标字数：正文约 ${gameConfig.字数要求 || 1500} 字。`
     ].filter(Boolean).join('\n\n');
@@ -364,6 +369,7 @@ export const 渲染开局回合V2 = async (
                 briefOutput.directorBriefText,
                 briefOutput.knowledgeIsolationText,
                 storyContract,
+                narrativePrompt,
                 v2StyleReminder
             ].filter(Boolean).join('\n\n')
         });
@@ -446,6 +452,7 @@ export const 渲染主剧情回合V2 = async (
     const { apiConfig, openingConfig } = config;
     const gameConfig = 净化2_0酒馆预设(config.gameConfig);
     const requireActionOptions = gameConfig.启用行动选项 !== false;
+    const narrativePrompt = 构建V2阶段叙事提示词(gameConfig, 'main');
     const storyContract = [
         构建V2演出协议(requireActionOptions),
         playerInput.split('\n').some(line => line.trimStart().startsWith(门派研习标记))
@@ -538,6 +545,7 @@ export const 渲染主剧情回合V2 = async (
                 briefOutput.directorBriefText,
                 briefOutput.knowledgeIsolationText,
                 storyContract,
+                narrativePrompt,
                 v2TurnStyleReminder,
                 `目标篇幅：正文严格控制在本轮约 ${gameConfig.字数要求 || 1600} 字（误差控制在 ±20% 内）。`
             ].filter(Boolean).join('\n\n')

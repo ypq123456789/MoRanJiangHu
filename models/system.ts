@@ -1275,6 +1275,13 @@ export interface 游玩请求超时设置结构 {
     流式空闲超时秒: number;
 }
 
+export interface 导演提示词配置结构 {
+    /** undefined：沿用原版；空字符串：不额外注入此阶段的叙事要求，固定提示词仍保留。 */
+    开局叙事要求?: string;
+    /** undefined：沿用原版；空字符串：不额外注入此阶段的叙事要求，固定提示词仍保留。 */
+    后续回合叙事要求?: string;
+}
+
 export interface 游戏设置结构 {
     字数要求: number; // Minimum logs body length
     字数不足处理方式?: '重新生成' | '仅提示'; // Whether short body should trigger regeneration or only a warning
@@ -1303,6 +1310,8 @@ export interface 游戏设置结构 {
     启用回合结束自动存档: boolean; // Auto save after each completed story turn
     启用正文后暂停后续步骤?: boolean; // 正文（含文章优化）完成后暂停变量/世界/规划/地图，等玩家确认正文后再一键继续；默认关闭（保持原有全自动体验）
     启用2_0剧情引擎?: boolean; // Enable 2.0 Causal Director Story Engine (default enabled when wired)
+    /** 仅 V2 正文演出使用；只附加用户自定义文本，不改写原版固定提示词；缺失或留空不额外注入。 */
+    导演提示词配置?: 导演提示词配置结构;
     启用情境交易插件?: boolean; // Enable bottom-left contextual trade plugin (default: true)
     启用战术交锋插件?: boolean; // Enable bottom-left transparent tactical clash plugin (default: true)
     启用回合提示音?: boolean; // Play a short notification sound when a turn completes (default: true)

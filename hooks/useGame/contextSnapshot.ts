@@ -2,6 +2,7 @@ import type { OpeningConfig, 聊天记录结构, 记忆系统结构, 角色数�
 import { 获取剧情回忆接口配置, 获取主剧情接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
 import { 构建主剧情世界书作用域 } from '../../utils/worldbook';
+import { 构建V2阶段叙事提示词 } from '../../prompts/runtime/storyV2Narrative';
 import { 规范化记忆配置, 规范化记忆系统 } from './memoryUtils';
 import { 构建主剧情请求参数, type 主剧情系统上下文 } from './mainStoryRequest';
 import { 剧情回忆检索COT提示词, 剧情回忆检索输出格式提示词, 构建剧情回忆检索用户提示词 } from '../../prompts/runtime/recall';
@@ -210,6 +211,7 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
     if (isStoryV2Active && v2BriefOutput) {
         const requireActionOptions = effectiveGameConfig.启用行动选项 !== false;
         const v2Contract = 构建V2演出协议(requireActionOptions);
+        const narrativePrompt = 构建V2阶段叙事提示词(effectiveGameConfig, 'main');
         const v2StyleReminder = 构建V2文风与对白兜底提醒(effectiveGameConfig, builtContext.contextPieces.文风提示词);
         messageEntries.push({
             id: 'v2_director_contract',
@@ -221,6 +223,7 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
                 v2BriefOutput.directorBriefText,
                 v2BriefOutput.knowledgeIsolationText,
                 v2Contract,
+                narrativePrompt,
                 v2StyleReminder,
                 `目标篇幅：正文严格控制在本轮约 ${effectiveGameConfig.字数要求 || 1600} 字（误差控制在 ±20% 内）。`
             ].filter(Boolean).join('\n\n')

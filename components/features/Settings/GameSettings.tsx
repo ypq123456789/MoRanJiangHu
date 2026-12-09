@@ -6,6 +6,7 @@ import ToggleSwitch from '../../ui/ToggleSwitch';
 import { normalizeCanonicalGameTime } from '../../../hooks/useGame/timeUtils';
 import { 规范化游玩请求超时设置, 游玩请求超时上限秒, 游玩请求超时下限秒 } from '../../../utils/gameRequestTimeouts';
 import { 计算当前阈值文本, 默认游戏设置, 规范化叙事平静值配置 } from '../../../utils/gameSettings';
+import V2DirectorPromptSettings, { useV2DirectorPromptDrafts } from './V2DirectorPromptSettings';
 
 const 叙事平静值配置回退: 叙事平静值配置结构 = 规范化叙事平静值配置(
     默认游戏设置.叙事平静值配置,
@@ -91,6 +92,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
         }
     };
     const [form, setForm] = useState<游戏设置结构>(settings);
+    const directorPromptEditor = useV2DirectorPromptDrafts(settings);
     const [wordCountDraft, setWordCountDraft] = useState(() => String(settings.字数要求 ?? ''));
     const [initialTimeDraft, setInitialTimeDraft] = useState('');
     const [repairMessage, setRepairMessage] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -190,14 +192,23 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
         };
     }, [openMenu]);
 
+    const 使用导演提示词配置 = (base: 游戏设置结构, config: 游戏设置结构['导演提示词配置']) => {
+        const next = { ...base };
+        if (config) next.导演提示词配置 = config;
+        else delete next.导演提示词配置;
+        return next;
+    };
     const handleSave = () => {
-        onSave(form);
+        const next = 使用导演提示词配置(form, directorPromptEditor.draftConfig);
+        onSave(next);
+        setForm(next);
+        directorPromptEditor.markApplied(next.导演提示词配置);
         setShowSuccess(true);
         setTimeout(() => setShowSuccess(false), 2000);
     };
 
     const 实时应用更新 = (patch: Partial<游戏设置结构>) => {
-        const next = { ...form, ...patch };
+        const next = 使用导演提示词配置({ ...form, ...patch }, directorPromptEditor.savedConfig);
         setForm(next);
         onSave(next);
     };
@@ -1030,6 +1041,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
                         ariaLabel="切换 2.0 导演剧情引擎"
                     />
                 </div>
+                <V2DirectorPromptSettings editor={directorPromptEditor} enabled={form.启用2_0剧情引擎 !== false} onApply={handleSave} />
                 <div className="flex items-center justify-between gap-4">
                     <div>
                         <div className="text-sm text-wuxia-cyan font-bold">情境交易插件（左下角可选）</div>
@@ -1195,11 +1207,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
                         const nextValue = e.target.value;
                         setForm(prev => ({ ...prev, 额外提示词: nextValue }));
                     }}
-                    onBlur={(e) => {
-                        const next = { ...form, 额外提示词: e.currentTarget.value };
-                        setForm(next);
-                        onSave(next);
-                    }}
+                    onBlur={(e) => 实时应用更新({ 额外提示词: e.currentTarget.value })}
                     className="w-full h-32 bg-black/50 border-2 border-transparent focus:border-wuxia-gold p-3 text-white outline-none rounded-md transition-all resize-none custom-scrollbar"
                     placeholder="在此输入需要追加到 Prompt 最后的特殊指令，例如：'严禁使用现代词汇'..."
                 />
