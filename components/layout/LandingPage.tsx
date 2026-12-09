@@ -817,7 +817,7 @@ const LandingPage: React.FC<Props> = ({
                     <div className="lp-edition">
                         <div className="lp-edition-head">
                             <span className="lp-edition-seal">✦ bacon159 二创版本</span>
-                            <span className="lp-edition-co">共创者：Ling、NullUserSIe、( ఠൠఠ )、倒挂的梦、Jiang-Xiaoxing</span>
+                            <span className="lp-edition-co">共创者：Ling、NullUserSIe、( ఠൠఠ )、倒挂的梦、Jiang-Xiaoxing、CambriaDev</span>
                         </div>
                         <div className="lp-edition-desc">
                             本版本的部分功能、设置项和本地数据结构可能与原版或其他二创版本不同，跨版本导入存档/设置前请务必备份；不同版本之间可能不兼容。

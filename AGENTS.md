@@ -20,6 +20,12 @@
 - Prefer plain-language benefit statements over internal implementation detail.
 - After publishing a new version, customer-facing changelog text must include the primary website domain: `https://msjh.loc.cc/`.
 
+## Co-creator Credit Rule
+
+- Whenever a contributor's PR is accepted and merged, add that contributor (GitHub username, unless they prefer another display name) to the co-creator list on the landing page (`@components/layout/LandingPage.tsx`, the `lp-edition-co` line) **before** publishing the release that includes their work. Do not publish first and credit later.
+- If the contributor is already listed, do not duplicate them.
+- Mention the new co-creator credit in the release report to the user.
+
 ## Discord Release Notification Rule
 
 - After publishing a new version, post the release notes to the Discord announcement channel with `npm run notify:discord`.
