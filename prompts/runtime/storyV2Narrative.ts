@@ -33,15 +33,6 @@ export const 规范化导演提示词配置 = (raw: unknown): 导演提示词配
 
 export type V2叙事阶段 = 'opening' | 'main';
 
-export const 读取V2叙事要求 = (
-    config: Pick<游戏设置结构, '导演提示词配置'> | null | undefined,
-    stage: V2叙事阶段
-): string => {
-    const overrides = 规范化导演提示词配置(config?.导演提示词配置);
-    const field = stage === 'opening' ? '开局叙事要求' : '后续回合叙事要求';
-    return overrides?.[field] ?? (stage === 'opening' ? 默认V2开局叙事要求 : 默认V2后续回合叙事要求);
-};
-
 export const 构建V2阶段叙事提示词 = (
     config: Pick<游戏设置结构, '导演提示词配置'> | null | undefined,
     stage: V2叙事阶段
