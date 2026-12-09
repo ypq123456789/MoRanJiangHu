@@ -3210,6 +3210,36 @@ html[data-theme="day"] .moran-map-surface {
   --mm-legend-block: #d9bd8e;
 }
 
+/* 导演提示词编辑器：白天主题使用纸面与深色文字，长文本保持容器内滚动。 */
+.v2-director-prompt-input {
+  max-height: 28rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+html[data-theme="day"] .v2-director-prompts {
+  background: #fffaf0 !important;
+  border-color: #b39362 !important;
+  color: #402b19 !important;
+}
+html[data-theme="day"] .v2-director-prompts .v2-director-prompt-input {
+  background: #fffef9 !important;
+  border-color: #9d7d4a !important;
+  color: #332516 !important;
+}
+html[data-theme="day"] .v2-director-prompts .v2-director-prompt-input:focus {
+  border-color: #80551f !important;
+  box-shadow: 0 0 0 1px #80551f;
+}
+html[data-theme="day"] .v2-director-prompts .v2-director-prompt-button {
+  color: #704617 !important;
+  border-color: #9d7d4a !important;
+}
+html[data-theme="day"] .v2-director-prompts .v2-director-prompt-notice {
+  background: #fff0cf !important;
+  border-color: #aa7423 !important;
+  color: #704112 !important;
+}
+
 /* 道友录真实姓名的剧透打码：独立 class，避开 social-private-value 在白天被强制 filter:none 的规则 */
 .npc-real-name-mosaic {
   filter: blur(5px) !important;

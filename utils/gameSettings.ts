@@ -1,5 +1,6 @@
 import { 游戏设置结构, 叙事平静值配置结构 } from '../types';
 import { 默认额外系统提示词, 旧版默认额外系统提示词 } from '../prompts/runtime/defaults';
+import { 规范化导演提示词配置 } from '../prompts/runtime/storyV2Narrative';
 import { 获取酒馆预设顺序, 规范化酒馆预设 } from './tavernPreset';
 import { 默认游玩请求超时设置, 规范化游玩请求超时设置 } from './gameRequestTimeouts';
 
@@ -429,6 +430,8 @@ export const 规范化游戏设置 = (
         启用回合结束自动存档: 读取布尔((source as any).启用回合结束自动存档, fallback.启用回合结束自动存档 !== false),
         启用正文后暂停后续步骤: 读取布尔((source as any).启用正文后暂停后续步骤, fallback.启用正文后暂停后续步骤 === true),
         启用2_0剧情引擎: 读取布尔((source as any).启用2_0剧情引擎, fallback.启用2_0剧情引擎 !== false),
+        // 只读取当前覆盖值，避免“恢复默认”或旧档缺字段时从 fallback 重新带回旧覆盖。
+        导演提示词配置: 规范化导演提示词配置(source.导演提示词配置),
         启用情境交易插件: 读取布尔((source as any).启用情境交易插件, fallback.启用情境交易插件 !== false),
         启用战术交锋插件: 读取布尔((source as any).启用战术交锋插件, fallback.启用战术交锋插件 !== false),
         启用繁体模式: 读取布尔(source.启用繁体模式, fallback.启用繁体模式 === true),
