@@ -12,7 +12,7 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.40",
             "versionCode": 759,
-            "releasePublishedAt": "2026-12-10T01:23:34.616170Z",
+            "releasePublishedAt": "2026-12-10T01:27:26.784403Z",
             "releaseNotes": [
                 "【群英真正动起来】后台人物的行动到期后会自动进入下一段行程，不再停在「待结算」不动；旧存档里卡住的人物也会恢复推进，势力群英界面每回合都能看到变化。",
                 "【后台行程更连贯】人物上一段行动会被保留承接，赶路、修炼、打探、清点等行程会自然续上下一段；没有结束时间的后台行动也会自动补齐时间窗。",
@@ -27,7 +27,9 @@ export const RELEASE_INFO = {
                 "【群英真正动起来】后台人物的行动到期后会自动进入下一段行程，不再停在「待结算」不动；旧存档里卡住的人物也会恢复推进，势力群英界面每回合都能看到变化。",
                 "【后台行程更连贯】人物上一段行动会被保留承接，赶路、修炼、打探、清点等行程会自然续上下一段；没有结束时间的后台行动也会自动补齐时间窗。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSize": 6440075,
+            "apkSha256": "e10c4be2be9c2d3daf50320363ec501bb5410209742ae6c69d4009d94ceb0cbc"
         },
         {
             "versionName": "2.0.39",
@@ -2153,7 +2155,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【群英真正动起来】后台人物的行动到期后会自动进入下一段行程，不再停在「待结算」不动；旧存档里卡住的人物也会恢复推进，势力群英界面每回合都能看到变化。\n【后台行程更连贯】人物上一段行动会被保留承接，赶路、修炼、打探、清点等行程会自然续上下一段；没有结束时间的后台行动也会自动补齐时间窗。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-10T01:23:34.616170Z"
+    "releasePublishedAt": "2026-12-10T01:27:26.784403Z",
+    "apkSize": 6440075,
+    "apkSha256": "e10c4be2be9c2d3daf50320363ec501bb5410209742ae6c69d4009d94ceb0cbc"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
