@@ -11,7 +11,7 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.42",
             "versionCode": 761,
-            "releasePublishedAt": "2026-12-10T15:52:11.820588Z",
+            "releasePublishedAt": "2026-12-10T15:55:38.546087Z",
             "releaseNotes": [
                 "【修复回合世界也会推进】不用 2.0 导演时，正文解析失败后点「自动修复并应用」或重新解析回合，世界此前不会更新（群英/风云/史册停在回合前）；现在修复应用后也会补跑动态世界演变和事件到期结算，世界照常推进。",
                 "官网：https://msjh.loc.cc/"
@@ -26,8 +26,8 @@ export const RELEASE_INFO = {
                 "【群英行程承接更稳】人物上一段行动与行程段数不再被系统清理掉，势力群英的后台行程能连贯承接。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "apkSize": 6440974,
-            "apkSha256": "630d6c273f5a15f68b36d3b70cf23c305c0aaa86c8d8630d1abc95a390254012"
+            "apkSize": 6441589,
+            "apkSha256": "32d0f06cfddaabeb8e575e9232ed2e029da03a35dfd9886c5563fad45ca463a2"
         },
         {
             "versionName": "2.0.41",
@@ -2196,9 +2196,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【修复回合世界也会推进】不用 2.0 导演时，正文解析失败后点「自动修复并应用」或重新解析回合，世界此前不会更新（群英/风云/史册停在回合前）；现在修复应用后也会补跑动态世界演变和事件到期结算，世界照常推进。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-10T15:52:11.820588Z",
-    "apkSize": 6440974,
-    "apkSha256": "630d6c273f5a15f68b36d3b70cf23c305c0aaa86c8d8630d1abc95a390254012"
+    "releasePublishedAt": "2026-12-10T15:55:38.546087Z",
+    "apkSize": 6441589,
+    "apkSha256": "32d0f06cfddaabeb8e575e9232ed2e029da03a35dfd9886c5563fad45ca463a2"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
