@@ -1,5 +1,5 @@
 import type { 世界数据结构 } from '../../types';
-import { normalizeCanonicalGameTime, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
+import { normalizeCanonicalGameTime, 标准时间串转结构化, 结构化时间转标准串 } from '../../hooks/useGame/timeUtils';
 
 /**
  * 世界池的确定性兜底维护（不依赖模型自觉写命令）。
@@ -12,7 +12,11 @@ import { normalizeCanonicalGameTime, 结构化时间转标准串 } from '../../h
  * 这里只做有明确时间/显式标记证据的确定性推进，不凭空生成事件或 NPC：
  *   1) 进行中事件 `预计结束时间` 已到 -> 已结算（结果吸收当前进展，长期影响来自已产生影响）；
  *   2) 已结算事件 `是否进入史册=true` 且长期影响成立 -> 江湖史册；
- *   3) 活跃 NPC `行动结束时间` 已到 -> 状态标为「待结算」，等模型在下一轮给出真实结果。
+ *   3) 活跃 NPC `行动结束时间` 已到（含旧存档里卡死的「待结算」）-> 确定性续段：
+ *      上一段行动记入 `上一段行动`，按行动类型生成下一段 `当前行动` 并给出新的
+ *      开始/结束时间，状态回到「行动中」。只续行动本身，不伪造境界/装备结算结果；
+ *      世界演变模型仍可在此基础上改写出更具体的下一段。无结束时间的 NPC 补一个
+ *      结束时间，避免永远判定不了到期、长期不动。
  */
 
 const 取时间排序值 = (raw: unknown): number | null => {
@@ -37,6 +41,55 @@ const 取文本 = (value: unknown): string => typeof value === 'string' ? value.
 const 取文本数组 = (value: unknown): string[] => Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
     : [];
+
+const 推进标准时间分钟 = (canonical: string, addMinutes: number): string => {
+    const t = 标准时间串转结构化(canonical);
+    if (!t || !Number.isFinite(addMinutes) || addMinutes <= 0) return canonical;
+    let totalMin = t.分 + Math.round(addMinutes);
+    let totalHour = t.时 + Math.floor(totalMin / 60);
+    totalMin = ((totalMin % 60) + 60) % 60;
+    let day = t.日 + Math.floor(totalHour / 24);
+    totalHour = ((totalHour % 24) + 24) % 24;
+    let month = t.月;
+    let year = t.年;
+    while (day > 30) { day -= 30; month += 1; }
+    while (month > 12) { month -= 12; year += 1; }
+    return 结构化时间转标准串({ 年: year, 月: month, 日: day, 时: totalHour, 分: totalMin }) || canonical;
+};
+
+/**
+ * 按上一段行动的类型生成下一段行动（确定性模板，不依赖模型）。
+ * 只承接已有目标/地点/势力，不引入新人物、新势力或重大结果；
+ * 世界演变模型可以在同一回合把这段改写得更具体。
+ */
+const 生成下一段行动 = (npc: any): string => {
+    const 上一段 = 取文本(npc?.当前行动);
+    const 地点 = 取文本(npc?.当前位置);
+    const 势力 = 取文本(npc?.所属势力);
+    const 在地点 = 地点 ? `在${地点}` : '';
+    if (/(赶路|赴|前往|启程|赶往|奔赴|回程|返回)/.test(上一段)) {
+        return `${在地点 || '抵达后'}落脚，打探近来江湖风声并整理行装`.replace(/^抵达后/, '抵达目的地后');
+    }
+    if (/(修炼|闭关|参悟|打坐|练功|突破)/.test(上一段)) {
+        return `${在地点}巩固修为，试演新近所得并调息恢复`;
+    }
+    if (/(催债|清点|盘点|查账|征收|收账)/.test(上一段)) {
+        return `带着清点结果${势力 ? `回${势力}` : '回去'}复命，顺路留意沿途动静`;
+    }
+    if (/(打探|探查|调查|盯梢|跟踪|潜伏|探听)/.test(上一段)) {
+        return `整理打探所得，${势力 ? `向${势力}递送消息` : '择机递送消息'}并继续留意后续变化`;
+    }
+    if (/(疗伤|养伤|休养|调养)/.test(上一段)) {
+        return `${在地点}继续调养，伤势稍稳后活动筋骨、打听外界消息`;
+    }
+    if (/(拜访|赴约|会面|谈判|商议)/.test(上一段)) {
+        return `会面之后${在地点}暂留，消化所得消息并安排下一步行程`;
+    }
+    if (上一段) {
+        return `围绕「${上一段}」的后续继续推进，${在地点 ? `${在地点}留意` : '留意'}局势变化并择机行动`;
+    }
+    return `${在地点 || '在江湖中'}留意风声，寻找下一步行动的时机`;
+};
 
 export type 世界维护结果 = {
     world: 世界数据结构;
@@ -115,16 +168,41 @@ export const 维护到期世界池 = (world: 世界数据结构, 当前时间: u
         保留已结算.push(evt);
     }
 
-    // 3) 活跃 NPC 行动到期 -> 状态标为待结算（不生成境界/装备结果，等模型给真实证据）
-    let npc到期数 = 0;
+    // 3) 活跃 NPC 行动到期 -> 确定性续段（不伪造境界/装备结算结果）。
+    // 旧逻辑只标「待结算」等模型结算，模型不写就永久卡死、群英看起来不动；
+    // 现在到期即生成下一段行动并刷新时间窗，模型可在同回合改写得更具体。
+    // [打断]当前在场 / 已故等状态不自动续段；无结束时间的补一个结束时间。
+    const nowCanon = 结算时间;
     const 维护后活跃NPC = 活跃NPC.map((npc: any) => {
-        const endSort = 取时间排序值(npc?.行动结束时间);
         const 当前状态 = 取文本(npc?.当前状态);
-        if (endSort === null || endSort > nowSort || 当前状态.includes('待结算')) return npc;
-        npc到期数 += 1;
+        if (/(打断|当前在场|已故|身亡|死亡|退场)/.test(当前状态)) return npc;
         const 姓名 = 取文本(npc?.姓名) || '后台人物';
-        迁移摘要.push(`${姓名}后台行动到期，等待结算`);
-        return { ...npc, 当前状态: '待结算' };
+        const endSort = 取时间排序值(npc?.行动结束时间);
+        if (endSort === null) {
+            if (!取文本(npc?.当前行动) || !nowCanon) return npc;
+            迁移摘要.push(`${姓名}后台行动补齐结束时间`);
+            return {
+                ...npc,
+                行动开始时间: 取文本(npc?.行动开始时间) || nowCanon,
+                行动结束时间: 推进标准时间分钟(nowCanon, 720)
+            };
+        }
+        if (endSort > nowSort) return npc;
+        const startSort = 取时间排序值(npc?.行动开始时间);
+        const 上一段时长 = startSort !== null && endSort > startSort ? endSort - startSort : 720;
+        const 下一段时长 = Math.min(4320, Math.max(120, 上一段时长));
+        const 下一段行动 = 生成下一段行动(npc);
+        迁移摘要.push(`${姓名}后台行动到期，已自动续段：${下一段行动}`);
+        const { settlement: _旧结算, ...其余 } = npc || {};
+        return {
+            ...其余,
+            上一段行动: 取文本(npc?.当前行动),
+            当前行动: 下一段行动,
+            当前状态: '行动中',
+            行动开始时间: nowCanon,
+            行动结束时间: 推进标准时间分钟(nowCanon, 下一段时长),
+            行动段数: (Number.isFinite(Number(npc?.行动段数)) ? Number(npc.行动段数) : 1) + 1
+        };
     });
 
     const 变更数量 = 迁移摘要.length;

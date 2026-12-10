@@ -69,28 +69,63 @@ describe('到期世界池确定性维护（群英/史册自动推进）', () => 
         expect(result.world.活跃NPC列表[0].当前状态).toBe('正在赶路');
     });
 
-    it('活跃 NPC 行动到期后标为待结算，但不伪造境界/装备结算', () => {
+    it('活跃 NPC 行动到期后确定性续段，不再卡在待结算，也不伪造境界/装备结算', () => {
         const world = 构造世界();
         world.活跃NPC列表 = [
             {
                 姓名: '谢如烟',
+                所属势力: '听雨楼',
+                当前位置: '坊市',
                 当前状态: '催债中',
                 当前行动: '在坊市清点打手',
+                行动开始时间: '3027:09:11:08:00',
                 行动结束时间: '3027:09:12:08:00'
             } as any,
             {
+                // 旧存档里卡死的待结算也要被续段救活
                 姓名: '沈清璃',
                 当前状态: '待结算',
                 当前行动: '赴青石镇',
+                行动开始时间: '3027:09:10:08:00',
+                行动结束时间: '3027:09:11:08:00'
+            } as any,
+            {
+                姓名: '在场之人',
+                当前状态: '[打断]当前在场',
+                当前行动: '与主角对峙',
                 行动结束时间: '3027:09:11:08:00'
             } as any
         ];
         const result = 维护到期世界池(world, '3027:09:13:08:00');
-        expect(result.world.活跃NPC列表[0].当前状态).toBe('待结算');
-        expect(result.world.活跃NPC列表[0].当前行动).toBe('在坊市清点打手');
-        expect((result.world.活跃NPC列表[0] as any).settlement).toBeUndefined();
-        expect(result.world.活跃NPC列表[1].当前状态).toBe('待结算');
-        expect(result.迁移摘要).toContain('谢如烟后台行动到期，等待结算');
+        const [谢, 沈, 在场] = result.world.活跃NPC列表 as any[];
+        expect(谢.当前状态).toBe('行动中');
+        expect(谢.上一段行动).toBe('在坊市清点打手');
+        expect(谢.当前行动).toContain('复命');
+        expect(谢.行动开始时间).toBe('3027:09:13:08:00');
+        // 上一段时长 24h，下一段沿用
+        expect(谢.行动结束时间).toBe('3027:09:14:08:00');
+        expect(谢.行动段数).toBe(2);
+        expect(谢.settlement).toBeUndefined();
+        expect(沈.当前状态).toBe('行动中');
+        expect(沈.上一段行动).toBe('赴青石镇');
+        expect(沈.当前行动).toContain('落脚');
+        expect(在场.当前状态).toBe('[打断]当前在场');
+        expect(result.迁移摘要.some((s) => s.includes('谢如烟后台行动到期，已自动续段'))).toBe(true);
+        expect(result.迁移摘要.some((s) => s.includes('沈清璃后台行动到期，已自动续段'))).toBe(true);
+    });
+
+    it('活跃 NPC 没有行动结束时间时补齐时间窗，之后能正常到期续段', () => {
+        const world = 构造世界();
+        world.活跃NPC列表 = [{
+            姓名: '无名客',
+            当前状态: '潜伏中',
+            当前行动: '在客栈盯梢'
+        } as any];
+        const first = 维护到期世界池(world, '3027:09:13:08:00');
+        expect(first.world.活跃NPC列表[0].行动结束时间).toBe('3027:09:13:20:00');
+        const second = 维护到期世界池(first.world, '3027:09:14:08:00');
+        expect(second.world.活跃NPC列表[0].当前状态).toBe('行动中');
+        expect(second.world.活跃NPC列表[0].上一段行动).toBe('在客栈盯梢');
     });
 
     it('同一结算事件只归档一次，标题同名不会重复入史册', () => {

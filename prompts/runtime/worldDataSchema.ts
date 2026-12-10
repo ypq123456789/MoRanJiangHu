@@ -59,6 +59,8 @@ export const 世界变量结构参考提示词 = `
   当前行动:string,
   行动开始时间:string(YYYY:MM:DD:HH:MM),
   行动结束时间:string(YYYY:MM:DD:HH:MM),
+  上一段行动?:string, // 系统确定性续段时保留的上一段行动
+  行动段数?:number, // 已自动续段的段数；到期未被模型改写的 NPC 会被系统自动续段，不要再写「待结算」卡住它
   settlement?:{
     status:"pending"|"success"|"failed"|"interrupted",
     reason:string,
