@@ -2539,6 +2539,7 @@ export const 规范化世界状态 = (raw?: any): 世界数据结构 => {
         活跃NPC列表: Array.isArray(world?.活跃NPC列表)
             ? world.活跃NPC列表
                 .map((item: any) => ({
+                    ...(取文本(item?.npcId) ? { npcId: 取文本(item?.npcId) } : {}),
                     姓名: 取文本(item?.姓名),
                     所属势力: 取文本(item?.所属势力),
                     当前位置: 取文本(item?.当前位置),
@@ -2546,7 +2547,11 @@ export const 规范化世界状态 = (raw?: any): 世界数据结构 => {
                     当前状态: 取文本(item?.当前状态),
                     当前行动: 取文本(item?.当前行动),
                     行动开始时间: 取文本(item?.行动开始时间),
-                    行动结束时间: 取文本(item?.行动结束时间)
+                    行动结束时间: 取文本(item?.行动结束时间),
+                    // 确定性续段字段：规范化时必须保留，否则每回合被剥掉、群英承接断裂
+                    ...(取文本(item?.上一段行动) ? { 上一段行动: 取文本(item?.上一段行动) } : {}),
+                    ...(Number.isFinite(Number(item?.行动段数)) && Number(item?.行动段数) > 0 ? { 行动段数: Number(item.行动段数) } : {}),
+                    ...(item?.settlement && typeof item.settlement === 'object' ? { settlement: item.settlement } : {})
                 }))
                 .filter((item) => item.姓名 || item.当前状态 || item.当前行动)
             : [],

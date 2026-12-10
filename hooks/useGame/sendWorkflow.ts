@@ -33,6 +33,7 @@ import { 提取剧情回忆标签 } from './memoryRecall';
 import { 执行剧情回忆检索 } from './recallWorkflow';
 import { 构建主剧情请求参数, type 主剧情系统上下文 } from './mainStoryRequest';
 import { 环境时间转标准串 } from './timeUtils';
+import { 维护到期世界池 } from '../../engine/storyV2/worldMaintenance';
 import { formatHistoryToScript } from './historyUtils';
 import { 酒馆预设模式可用 } from './promptRuntime';
 import { 构建场外对话记录块 } from './roleChatWorkflow';
@@ -4327,6 +4328,14 @@ export const 执行主剧情发送工作流 = async (
                     () => deps.processResponseCommands(截取续跑增量命令(finalParsedResponse), mainCommandBaseState),
                     { commandCount: 获取响应命令数量(finalParsedResponse) }
                 );
+                // 经典流（不用 2.0 导演）此前不跑确定性世界池维护：世界演变模型即使回复，
+                // 只要没写出可执行命令，群英/事件/史册就纹丝不动。与导演流对齐：
+                // 最终状态落地后按当前游戏时间做到期结算/续段/归档，并写回世界状态。
+                const 经典流维护 = 维护到期世界池(finalState.世界, 环境时间转标准串(finalState.环境) || currentGameTime);
+                if (经典流维护.变更数量 > 0) {
+                    finalState = { ...finalState, 世界: 经典流维护.world };
+                    deps.设置世界?.(finalState.世界);
+                }
                 const repairedV1Turn = 自动补齐无房场所状态({
                     world: finalState.世界,
                     env: finalState.环境,

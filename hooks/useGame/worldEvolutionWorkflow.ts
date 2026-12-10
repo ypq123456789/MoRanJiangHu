@@ -577,7 +577,9 @@ export const 执行世界演变更新工作流 = async (
                     ? (params?.applyCommands === false
                         ? `世界演变完成：已生成${executableCommands.length}条命令`
                         : `世界演变完成：已应用${executableCommands.length}条命令`)
-                    : '世界演变检查完成：本回合无需更新';
+                    : rawText
+                        ? '世界演变完成：已收到模型回复，但未解析到可执行命令（世界未更新）'
+                        : '世界演变检查完成：本回合无需更新';
 
         // 记录“游戏内时间”，而不是现实时间。
         const canonicalGameTime = 环境时间转标准串(worldEnv) || envCanonical || null;

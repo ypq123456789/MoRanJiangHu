@@ -185,3 +185,30 @@ describe('到期世界池确定性维护（群英/史册自动推进）', () => 
         expect(result.world.进行中事件).toHaveLength(1);
     });
 });
+
+import { 规范化世界状态 } from '../hooks/useGame/storyState';
+
+describe('规范化世界状态保留群英续段字段', () => {
+    it('上一段行动/行动段数/npcId/settlement 不被规范化剥掉', () => {
+        const normalized = 规范化世界状态({
+            活跃NPC列表: [{
+                npcId: 'npc-1',
+                姓名: '谢如烟',
+                所属势力: '听雨楼',
+                当前位置: '坊市',
+                当前状态: '行动中',
+                当前行动: '回听雨楼复命',
+                行动开始时间: '3027:09:13:08:00',
+                行动结束时间: '3027:09:14:08:00',
+                上一段行动: '在坊市清点打手',
+                行动段数: 2,
+                settlement: { status: 'pending', reason: '待结算' }
+            }]
+        });
+        const npc = normalized.活跃NPC列表[0] as any;
+        expect(npc.npcId).toBe('npc-1');
+        expect(npc.上一段行动).toBe('在坊市清点打手');
+        expect(npc.行动段数).toBe(2);
+        expect(npc.settlement).toEqual({ status: 'pending', reason: '待结算' });
+    });
+});
