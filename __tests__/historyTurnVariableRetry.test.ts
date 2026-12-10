@@ -352,4 +352,29 @@ describe('history turn variable retry', () => {
         expect(progress.at(-1)?.phase).toBe('done');
         expect(progress.at(-1)?.commandTexts?.[0]).toContain('世界.传闻');
     });
+
+    it('经典流修复重解析补跑动态世界并合并世界命令', async () => {
+        const snapshot = createSnapshot() as any;
+        const setWorld = vi.fn();
+        const save = vi.fn(async () => {});
+        const worldEvolution = vi.fn(async () => ({
+            ok: true, phase: 'done', commands: [{ type: 'world_marker' }], updates: [], rawText: '', statusText: ''
+        }));
+        const deps = createBaseDeps({
+            获取最新快照: () => snapshot,
+            规范化游戏设置: () => ({ 启用2_0剧情引擎: false }),
+            世界演变功能已开启: () => true,
+            执行世界演变更新: worldEvolution,
+            设置世界: setWorld,
+            performAutoSave: save,
+            processResponseCommands: (response: any, baseState: any) => ({
+                ...baseState,
+                世界: { ...(baseState.世界 || {}), 江湖史册: (response.tavern_commands || []).map(() => ({ 标题: '修复回合世界推进', 归档内容: ['动态世界已补跑'] })) }
+            })
+        });
+        const result = await 创建历史回合工作流(deps as any).handleRecoverFromParseErrorRaw('<正文>修复正文</正文>', true);
+        expect(result).toBeNull();
+        expect(worldEvolution).toHaveBeenCalledTimes(1);
+        expect(setWorld.mock.calls.at(-1)?.[0]?.江湖史册?.[0]?.标题).toBe('修复回合世界推进');
+    });
 });

@@ -15,6 +15,7 @@ import type {
     叙事状态结构
 } from '../../types';
 import { 执行导演后处理V2 } from '../../engine/storyV2/directorPostTurn';
+import { 维护到期世界池 } from '../../engine/storyV2/worldMaintenance';
 import { 获取主剧情接口配置, 获取变量计算接口配置, 获取规划分析接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
 import { 规范化环境信息, 规范化角色物品容器映射 } from './stateTransforms';
 import { 规范化世界状态, 规范化剧情状态, 规范化剧情规划状态 } from './storyState';
@@ -384,6 +385,55 @@ export const 创建历史回合工作流 = (deps: 历史回合工作流依赖) =
                     directorWarning = '正文已更新，导演圣经和世界事件未更新。请在连接恢复后再次选择“保存并重解析”。';
                     console.warn(directorWarning, directorError);
                 }
+            }
+        }
+        // 经典流（不用 2.0 导演）重解析此前不跑动态世界：正文世界命令已被分流净化，
+        // 修复应用后群英/风云/史册原样停在回合前。与正常发送流程对齐：
+        // 补跑动态世界阶段合并命令，再做确定性世界池维护。
+        const isClassicFlow = runtimeGameConfigForReparse.启用2_0剧情引擎 === false;
+        if (isClassicFlow && worldEvolutionEnabled && deps.执行世界演变更新 && !options?.skipVariableModelCalibration) {
+            try {
+                const worldResult = await deps.执行世界演变更新({
+                    来源: 'story_dynamic',
+                    playerInput: replayPlayerInput,
+                    动态世界线索: [],
+                    applyCommands: false,
+                    currentResponse: effectiveParsed,
+                    stateBase: {
+                        角色: deps.深拷贝(patchedState.角色),
+                        环境: deps.深拷贝(patchedState.环境),
+                        社交: deps.深拷贝(patchedState.社交),
+                        世界: deps.深拷贝(patchedState.世界),
+                        战斗: deps.深拷贝((patchedState as any).战斗),
+                        玩家门派: deps.深拷贝(patchedState.玩家门派),
+                        任务列表: deps.深拷贝(patchedState.任务列表),
+                        约定列表: deps.深拷贝(patchedState.约定列表),
+                        剧情: deps.深拷贝(patchedState.剧情),
+                        女主剧情规划: deps.深拷贝(patchedState.女主剧情规划)
+                    }
+                });
+                if (!stillCurrent()) return;
+                if (worldResult.commands.length > 0) {
+                    const merged = deps.processResponseCommands(
+                        { ...effectiveParsed, tavern_commands: [...(effectiveParsed.tavern_commands || []), ...worldResult.commands] },
+                        deps.深拷贝(baseState),
+                        { applyState: false }
+                    );
+                    patchedState.世界 = 规范化世界状态(merged.世界);
+                    effectiveParsed = {
+                        ...effectiveParsed,
+                        tavern_commands: [...(effectiveParsed.tavern_commands || []), ...worldResult.commands]
+                    };
+                }
+            } catch (worldError) {
+                if (!stillCurrent()) return;
+                console.warn('经典流重解析动态世界更新失败，世界状态保持回合前', worldError);
+            }
+        }
+        if (isClassicFlow) {
+            const 维护 = 维护到期世界池(patchedState.世界, deps.环境时间转标准串(patchedState.环境) || nextGameTime);
+            if (维护.变更数量 > 0) {
+                patchedState.世界 = 规范化世界状态(维护.world);
             }
         }
         if (!stillCurrent()) return;
