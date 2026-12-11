@@ -11,7 +11,7 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.44",
             "versionCode": 763,
-            "releasePublishedAt": "2026-12-11T08:30:39.745071Z",
+            "releasePublishedAt": "2026-12-11T08:35:12.777548Z",
             "releaseNotes": [
                 "【修复撤销修改】修复 v2.0.43 新增的「撤销修改」点击必失败的问题，现在可正常逐次撤销最近回合内的变量修改。",
                 "官网：https://msjh.loc.cc/"
@@ -22,8 +22,8 @@ export const RELEASE_INFO = {
                 "【撤销修改】可逐次撤销最近一个已完成回合内的变量修改，不调用 AI。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "apkSize": 6466096,
-            "apkSha256": "b4e69f41fc61ac620e37219c7e8df9c1e2107482c0af4d083037dbb9bcaf8fd1"
+            "apkSize": 6465738,
+            "apkSha256": "ce20636f8e05bccfbad3937261792e533c97e3d9cd4660202c7f6bc2941b8018"
         },
         {
             "versionName": "2.0.43",
@@ -2231,9 +2231,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【修复撤销修改】修复 v2.0.43 新增的「撤销修改」点击必失败的问题，现在可正常逐次撤销最近回合内的变量修改。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-11T08:30:39.745071Z",
-    "apkSize": 6441589,
-    "apkSha256": "32d0f06cfddaabeb8e575e9232ed2e029da03a35dfd9886c5563fad45ca463a2"
+    "releasePublishedAt": "2026-12-11T08:35:12.777548Z",
+    "apkSize": 6465738,
+    "apkSha256": "ce20636f8e05bccfbad3937261792e533c97e3d9cd4660202c7f6bc2941b8018"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
