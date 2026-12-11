@@ -134,6 +134,26 @@ const 构建值撤销 = (before: unknown, after: unknown, path: string): Restore
             };
         }
     }
+    if (Array.isArray(before) && Array.isArray(after) && after.length > before.length) {
+        const beforeIds = before.map(条目标识);
+        const added = after.filter(item => !beforeIds.includes(条目标识(item)));
+        const addedIds = added.map(条目标识);
+        if (added.length === after.length - before.length
+            && addedIds.every(id => typeof id === 'string' || typeof id === 'number')
+            && new Set(addedIds).size === addedIds.length) {
+            const expectedAdded = added.map(item => 复制撤销值(item));
+            return live => {
+                if (!Array.isArray(live)) throw conflict();
+                const remaining = [...live];
+                for (let i = 0; i < addedIds.length; i++) {
+                    const at = remaining.findIndex(item => Object.is(条目标识(item), addedIds[i]));
+                    if (at < 0 || !变量值相同(remaining[at], expectedAdded[i])) throw conflict();
+                    remaining.splice(at, 1);
+                }
+                return remaining;
+            };
+        }
+    }
     if (变量值相同(before, after)) return;
     // 列表结构变化或条目不具备稳定标识时，把列表作为一个整体，拒绝猜测新的索引。
     const oldValue = 复制撤销值(before);

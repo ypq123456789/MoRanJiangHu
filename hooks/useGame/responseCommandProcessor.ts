@@ -174,6 +174,7 @@ const 解析标准时间分值 = (raw?: string): number | null => {
     const hour = Number(match[4]);
     const minute = Number(match[5]);
     if (![year, month, day, hour, minute].every(Number.isFinite)) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
     const dayValue = (Math.trunc(year) * 12 + Math.max(0, Math.trunc(month) - 1)) * 31 + Math.max(0, Math.trunc(day) - 1);
     return ((dayValue * 24) + Math.trunc(hour)) * 60 + Math.trunc(minute);
 };
@@ -2116,6 +2117,11 @@ export const 执行响应命令处理 = (
                     战斗: battleBuffer, 玩家门派: sectBuffer, 任务列表: tasksBuffer, 约定列表: agreementsBuffer }, executableCmd.key);
                 if (!numberLike(executableCmd.value) || (current != null && !numberLike(current))) {
                     rejectCommand('加减命令需要可计算的数值和数值字段，不能把无效值自动当成 0。', 'typeError'); return;
+                }
+                const arithmeticResult = (current == null ? 0 : Number(current))
+                    + (executableCmd.action === 'add' ? Number(executableCmd.value) : -Number(executableCmd.value));
+                if (!Number.isFinite(arithmeticResult)) {
+                    rejectCommand('加减结果超出可计算范围，不能写入无穷大。', 'typeError'); return;
                 }
             }
             let result: ReturnType<typeof applyStateCommand>;

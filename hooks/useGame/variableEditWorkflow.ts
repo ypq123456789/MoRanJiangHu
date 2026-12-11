@@ -105,18 +105,49 @@ export const 执行当前变量修改 = async (input: string, options: VariableE
                 if (accepted !== commands.length) {
                     throw new 变量修改未应用('部分命令未通过程序校验，未修改任何变量。请尝试更具体的要求。');
                 }
-                const changes = 提取实际变量改动(live.state, next);
+                // 门派重要成员的社交联动纳入同一次编辑与撤销，避免 effect 事后补建、撤销后残留 NPC。
+                const sect: any = (next as any).玩家门派;
+                const members: any[] = Array.isArray(sect?.重要成员) ? sect.重要成员 : [];
+                const social: any[] = Array.isArray((next as any).社交) ? [...(next as any).社交] : [];
+                const knownNames = new Set(social.map((npc: any) => String(npc?.姓名 || '').trim()).filter(Boolean));
+                let socialChanged = false;
+                members.forEach((member: any, index: number) => {
+                    const name = typeof member?.姓名 === 'string' ? member.姓名.trim() : '';
+                    if (!name || member?.是否玩家本人 === true || knownNames.has(name)) return;
+                    social.push({
+                        id: typeof member?.ID === 'string' && member.ID.trim() ? member.ID.trim()
+                            : typeof member?.id === 'string' && member.id.trim() ? member.id.trim()
+                            : `sect_member_${sect?.ID || 'unknown'}_${index}`,
+                        姓名: name,
+                        性别: typeof member?.性别 === 'string' ? member.性别 : '未知',
+                        境界: typeof member?.境界 === 'string' && member.境界.trim() ? member.境界.trim() : '未知境界',
+                        身份: typeof member?.身份 === 'string' && member.身份.trim() ? member.身份.trim() : `${sect?.名称 || '门派'}成员`,
+                        是否在场: member?.是否在场 === true,
+                        是否队友: false,
+                        是否主要角色: false,
+                        是否玩家本人: false,
+                        好感度: Number.isFinite(Number(member?.好感度)) ? Number(member.好感度) : 0,
+                        简介: typeof member?.简介 === 'string' && member.简介.trim() ? member.简介.trim() : `${sect?.名称 || '门派'}名录中的成员。`,
+                        天赋列表: Array.isArray(member?.天赋列表) ? member.天赋列表 : [],
+                        记忆: Array.isArray(member?.记忆) ? member.记忆 : [],
+                        来源: '玩家门派.重要成员'
+                    });
+                    knownNames.add(name);
+                    socialChanged = true;
+                });
+                const nextWithSocial = socialChanged ? { ...next, 社交: social } : next;
+                const changes = 提取实际变量改动(live.state, nextWithSocial);
                 if (!changes.length) return { changes, saved: false };
-                const patch = 构建变量撤销补丁(live.state, next);
+                const patch = 构建变量撤销补丁(live.state, nextWithSocial);
                 // 只在「修改变量」真实提交后记一笔。普通生成、续跑、无变化和失败没有撤销记录。
-                deps.commit(next, changes);
+                deps.commit(nextWithSocial, changes);
                 const scope = { session, generation, turn };
                 if (!同一修改范围(deps.undoHistory.scope, scope)) {
                     清空变量修改撤销历史(deps.undoHistory);
                     deps.undoHistory.scope = scope;
                 }
                 deps.undoHistory.steps.push(patch);
-                try { return { changes, saved: Boolean(await deps.save(next, live.history)) }; }
+                try { return { changes, saved: Boolean(await deps.save(nextWithSocial, live.history)) }; }
                 catch { return { changes, saved: false }; }
             }
         });
@@ -142,7 +173,7 @@ export const 撤销最近一次变量修改 = async (options: VariableEditOption
         const next = patch(live.state);
         const changes = 提取实际变量改动(live.state, next);
         if (!changes.length) return '未找到可恢复的变量值，本次未撤销。';
-        deps.commit(next, changes);
+        deps.commit(nextWithSocial, changes);
         journal.steps.pop();
         let saved = false;
         try { saved = Boolean(await deps.save(next, live.history)); }

@@ -64,7 +64,7 @@ const 提取命令中的任务奖励占位 = (commands: TavernCommand[]) => {
         const rawKey = typeof cmd?.key === 'string' ? cmd.key : '';
         const normalizedKey = normalizeStateCommandKey(rawKey).replace(/^gameState\./, '');
         if (!/^任务列表(?:$|\[|\.)/.test(normalizedKey)) return;
-        if (/奖励描述$/.test(normalizedKey)) {
+        if (/奖励描述(?:\[\d+\])?$/.test(normalizedKey)) {
             collectReward(cmd.value, normalizedKey, index);
             return;
         }

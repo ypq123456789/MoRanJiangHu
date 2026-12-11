@@ -77,7 +77,7 @@ export const calculateVariableReviewCapacity = (params: {
         countOpenAIChatMessagesTokens(params.messages, 'gpt-4', options)
     ) * 1.15);
     const maxOutputTokens = Math.max(1, Math.floor(params.maxOutputTokens));
-    const safetyReserveTokens = Math.max(8192, Math.ceil(contextWindowTokens * 0.04));
+    const safetyReserveTokens = Math.min(8192, Math.max(256, Math.ceil(contextWindowTokens * 0.04)));
     const inputBudgetTokens = Math.min(contextWindowTokens - maxOutputTokens - safetyReserveTokens,
         !manual && metadata?.inputTokenLimit !== undefined ? metadata.inputTokenLimit - safetyReserveTokens : Infinity);
     const remainingTokens = inputBudgetTokens - estimatedInputTokens;

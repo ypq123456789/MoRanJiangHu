@@ -809,6 +809,9 @@ export const 执行变量模型校准工作流 = async (
         const existingKeys = new Set(baseCommands.map(序列化命令去重键));
         const originalCommands = Array.isArray(result.commands) ? result.commands : [];
         const inspected = openingRepair ? inspectOpeningVariableReply(result.rawText, originalCommands, result.openingRequest?.end) : null;
+        if (openingRepair && !inspected) {
+            throw new 开局变量补写失败('开局变量回复无法逐项核对命令边界，本批命令未写入，请重试变量生成。');
+        }
         const slots: Array<{ command: TavernCommand; issue?: OpeningVariableRepairIssue }> = inspected ?? originalCommands.map(command => ({ command }));
         const allEntries = slots.map(({ command, issue }, index) => ({
             command: 归一化亲密边界档案命令键(command, params.baseState), index, issue
@@ -824,7 +827,7 @@ export const 执行变量模型校准工作流 = async (
         const rejectedReports: string[] = [];
         for (const entry of allEntries) {
             const { command, index } = entry;
-            const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState);
+            const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState, Boolean(openingRepair));
             if (validation) {
                 addIssue(issues, index, { ...validation, source: 'basic' });
                 rejectedReports.push(`已拦截未登记变量命令：${command.action} ${normalizeStateCommandKey(command.key)}（${validation.reason}）`);
@@ -887,6 +890,7 @@ export const 执行变量模型校准工作流 = async (
                 merge: (repairs, summary) => {
                     const failedAgain = new Map<number, OpeningVariableRepairIssue[]>();
                     const keys = new Set([...baseCommands, ...accepted.map(entry => entry.command)].map(序列化命令去重键));
+                    const writeOwners = new Map<string, number>();
                     const merged = [...accepted];
                     for (const [index, replacements] of [...repairs].sort(([left], [right]) => left - right)) {
                         for (const command of replacements) {
@@ -900,6 +904,13 @@ export const 执行变量模型校准工作流 = async (
                                 addIssue(failedAgain, index, { code: 'safety', reason: '补写命令与已保留或其他补写命令重复，不要重复结算。', source: 'execution' });
                                 continue;
                             }
+                            const writeKey = `${command.action}:${normalizeStateCommandKey(command.key)}`;
+                            const owner = writeOwners.get(writeKey);
+                            if (owner !== undefined && owner !== index && command.action === 'set') {
+                                addIssue(failedAgain, index, { code: 'safety', reason: '与其他补写槽写入同一字段冲突，请只保留一处修正。', source: 'execution' });
+                                continue;
+                            }
+                            writeOwners.set(writeKey, index);
                             keys.add(key);
                             merged.push({ index, command });
                         }

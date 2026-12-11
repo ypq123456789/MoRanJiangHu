@@ -1075,6 +1075,12 @@ export const generateVariableCalibrationUpdate = async (
         if (commandsBlock[1].trim() && commandsBlock[1].trim() !== '[]' && commands.length === 0) {
             throw new Error('变量更新命令无法解析');
         }
+        // 逐行核对覆盖率：任一非空行无法解析为命令时拒绝整次修改，避免部分应用。
+        const commandLines = commandsBlock[1].split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+        if (!commandsBlock[1].trim().startsWith('[') && (commandLines.length > 1 || (commandLines.length === 1 && commandLines[0] !== '[]'))) {
+            const unparsed = commandLines.filter(line => 解析命令块(line).length === 0);
+            if (unparsed.length) throw new Error('变量更新命令存在无法解析的行，未应用任何修改');
+        }
         return { commands, reports: [], rawText };
     }
 

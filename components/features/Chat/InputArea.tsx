@@ -784,7 +784,7 @@ const InputArea: React.FC<Props> = ({
         if (kind === 'retry' && (!canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration)) return;
         const isManual = kind !== 'retry';
         const isUndo = kind === 'undo';
-        const previousEditReply = isUndo && isVariableEditProgress ? variableGenerationProgress?.rawText : undefined;
+        const previousEditReply = undefined;
         const retry = Symbol();
         variableRetryRef.current = retry;
         setVariableRetryPending(true);
@@ -1042,7 +1042,7 @@ const InputArea: React.FC<Props> = ({
     ];
     const isOpeningQueue = Boolean(openingVariableGenerationProgress) || openingProgressItems.some(Boolean);
     const openingDisplayItems = [...openingProgressItems,
-        isVariableEditProgress ? effectiveVariableGenerationProgress : openingVariableGenerationProgress];
+        openingVariableGenerationProgress];
     const openingQueueHasError = openingDisplayItems.some((item) => item?.phase === 'error');
     const openingQueueRunning = openingDisplayItems.some((item) => 队列阶段运行中(item?.phase));
     const openingFinalProgress = openingQueueHasError

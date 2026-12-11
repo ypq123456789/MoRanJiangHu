@@ -201,16 +201,19 @@ export const 创建开局变量补写执行器 = (input: {
             } catch (error) {
                 仍在当前开局();
                 if (error instanceof 补写等待超时) throw new 开局变量补写失败('开局变量补写超时，已保留本次缓存。');
-                if (!compact && 是否续接上下文被拒绝(error)) {
-                    preferCompact = true;
-                    throw new 开局变量补写失败('接口拒绝完整上下文，重试将使用精简上下文补写。');
+                if (是否续接上下文被拒绝(error)) {
+                    if (!compact) preferCompact = true;
+                    if (batch.length > 1) batchLimit = Math.max(1, Math.floor(batch.length / 2));
+                    throw new 开局变量补写失败(batch.length > 1
+                        ? '接口拒绝当前请求大小，重试将缩小批次补写。'
+                        : '接口拒绝单条补写请求且无法继续拆分，已保留本次缓存。');
                 }
                 throw new 开局变量补写失败('开局变量补写请求失败，已保留本次缓存。');
             }
             仍在当前开局();
             if (result.end?.usage) {
                 const { promptTokens, cachedTokens, completionTokens } = result.end.usage;
-                recordDiagnosticLog('info', ['开局变量补写用量', { usedCompact: compact, promptTokens, cachedTokens, completionTokens }]);
+                try { recordDiagnosticLog('info', ['开局变量补写用量', { usedCompact: compact, promptTokens, cachedTokens, completionTokens }]); } catch { /* 诊断日志失败不丢弃补写结果 */ }
             }
             if (openingVariableReplyWasInterrupted(result.end)) {
                 if (batch.length > 1) batchLimit = Math.max(1, Math.floor(batch.length / 2));
