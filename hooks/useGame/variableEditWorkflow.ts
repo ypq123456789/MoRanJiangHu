@@ -173,7 +173,7 @@ export const 撤销最近一次变量修改 = async (options: VariableEditOption
         const next = patch(live.state);
         const changes = 提取实际变量改动(live.state, next);
         if (!changes.length) return '未找到可恢复的变量值，本次未撤销。';
-        deps.commit(nextWithSocial, changes);
+        deps.commit(next, changes);
         journal.steps.pop();
         let saved = false;
         try { saved = Boolean(await deps.save(next, live.history)); }
