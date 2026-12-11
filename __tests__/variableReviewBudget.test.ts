@@ -19,8 +19,8 @@ describe('变量审查模型感知容量', () => {
     });
     it('手动指定优先于metadata；自动模式尊重单独输入上限', () => {
         const args = { messages: [], model: 'test', maxOutputTokens: 16000, metadata: { contextWindowTokens: 200000, inputTokenLimit: 64000 } };
-        expect(calculateVariableReviewCapacity(args).inputBudgetTokens).toBe(64000 - 8192);
-        expect(calculateVariableReviewCapacity({ ...args, contextWindowTokens: 400000 })).toMatchObject({ source: 'manual', inputBudgetTokens: 400000 - 16000 - 16000 });
+        expect(calculateVariableReviewCapacity(args).inputBudgetTokens).toBe(64000 - 8000); // 安全余量=min(8192, max(256, 窗口4%))，200000窗口→8000
+        expect(calculateVariableReviewCapacity({ ...args, contextWindowTokens: 400000 })).toMatchObject({ source: 'manual', inputBudgetTokens: 400000 - 16000 - 8192 });
     });
     it('输出预算增大，会等量减少可用输入；Prompt增加会增加估算', () => {
         const a = calculateVariableReviewCapacity({ messages, model: 'test', maxOutputTokens: 8192, contextWindowTokens: 400000 });
@@ -33,7 +33,7 @@ describe('变量审查模型感知容量', () => {
         const estimate = (text: string) => calculateVariableReviewCapacity({ messages: [{ role: 'user', content: text }], model: 'test', maxOutputTokens: 8192 });
         expect(estimate('中文'.repeat(100)).estimatedInputTokens).toBeGreaterThan(estimate('ab'.repeat(100)).estimatedInputTokens);
         expect(estimate('{"a":1}'.repeat(30)).estimatedInputTokens).toBeGreaterThan(0);
-        expect(estimate('')).toMatchObject({ safetyReserveTokens: 8192 });
+        expect(estimate('')).toMatchObject({ safetyReserveTokens: 5120 }); // 默认128000窗口→4%=5120
     });
     it('metadata只接收可靠的整数容量字段，不把max_tokens或label当上下文', () => {
         expect(readReviewModelCapacity({ context_length: 200000, top_provider: { context_length: 128000 }, max_input_tokens: 64000 })).toEqual({ contextWindowTokens: 128000, inputTokenLimit: 64000 });
