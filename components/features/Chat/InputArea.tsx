@@ -6,6 +6,10 @@ import { formatGenerationErrorForDisplay } from '../../../utils/generationErrorD
 import { 门派研习标记 } from '../../../utils/sectLibrary';
 import { 检测移动目的地冲突 } from '../../../utils/travelConflict';
 import type { InteractionHubTab } from './InteractionHubModal';
+import VariableEditRequestDialog from './VariableEditRequestDialog';
+import type { VariableEditOptions } from '../../../hooks/useGame/variableEditWorkflow';
+import type { VariableEditChange } from '../../../hooks/useGame/variableEditState';
+import { stripVariableReviewNonBusiness } from '../../../hooks/useGame/variableReviewSnapshot';
 
 type QuickRestartMode = 'world_only' | 'opening_only' | 'all';
 
@@ -74,6 +78,7 @@ type VariableGenerationProgress = {
     text?: string;
     rawText?: string;
     commandTexts?: string[];
+    changes?: VariableEditChange[];
     channelName?: string;
     modelName?: string;
     startedAt?: number;
@@ -94,6 +99,7 @@ type MapUpdateProgress = {
 };
 
 type QueueProgressPayload = {
+    changes?: VariableEditChange[];
     phase?: string;
     text?: string;
     rawText?: string;
@@ -137,6 +143,14 @@ const 合并队列命令展示 = (commandTexts: string[]): string => (
         ? commandTexts.join('\n')
         : ''
 );
+
+const 格式化变量改动值 = (value: unknown): string => {
+    if (value === undefined) return '未设置';
+    if (value === null) return '空值';
+    if (typeof value === 'boolean') return value ? '是' : '否';
+    if (typeof value === 'string') return value || '（空文本）';
+    return JSON.stringify(stripVariableReviewNonBusiness(value));
+};
 
 const 格式化队列耗时 = (elapsedMs?: number): string => {
     if (typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs) || elapsedMs < 0) return '';
@@ -191,6 +205,8 @@ interface Props {
     onRetryLatestVariableGeneration?: (options?: {
         onVariableGenerationProgress?: (progress: VariableGenerationProgress) => void;
     }) => Promise<string | null> | string | null;
+    onEditLatestVariables?: (request: string, options?: VariableEditOptions) => Promise<string | null> | string | null;
+    onUndoLatestVariableEdit?: (options?: VariableEditOptions) => Promise<string | null> | string | null;
     onRetryLatestStage?: (
         stageId: 'polish' | 'world' | 'planning' | 'map',
         options?: {
@@ -226,6 +242,8 @@ interface Props {
     canReroll?: boolean;
     reRollCount?: number;
     canRetryLatestVariableGeneration?: boolean;
+    canEditLatestVariables?: boolean;
+    variableEditUndoCount?: number;
     canQuickRestart?: boolean;
     options?: unknown[]; // Quick actions from the last turn
     externalDraft?: { text: string; token: number } | null;
@@ -248,6 +266,8 @@ const InputArea: React.FC<Props> = ({
     onCancelVariableGeneration,
     variableQueueGeneration = 0,
     onRetryLatestVariableGeneration,
+    onEditLatestVariables,
+    onUndoLatestVariableEdit,
     onRetryLatestStage,
     onRegenerate,
     onRecoverParseErrorRaw,
@@ -269,6 +289,8 @@ const InputArea: React.FC<Props> = ({
     canReroll = true,
     reRollCount = 0,
     canRetryLatestVariableGeneration = false,
+    canEditLatestVariables = false,
+    variableEditUndoCount = 0,
     canQuickRestart = false,
     options = [],
     externalDraft = null,
@@ -302,11 +324,10 @@ const InputArea: React.FC<Props> = ({
     const [variableGenerationProgress, setVariableGenerationProgress] = useState<VariableGenerationProgress | null>(null);
     const variableRetryRef = useRef<symbol | null>(null);
     const [variableRetryPending, setVariableRetryPending] = useState(false);
-    useLayoutEffect(() => {
-        setVariableRetryPending(false);
-        setVariableGenerationProgress(null);
-        return () => { variableRetryRef.current = null; };
-    }, [variableQueueGeneration]);
+    const [variableEditTrigger, setVariableEditTrigger] = useState<HTMLButtonElement | null>(null);
+    const [manualVariableOperation, setManualVariableOperation] = useState<'edit' | 'undo' | null>(null);
+    const isVariableEditProgress = manualVariableOperation !== null;
+    const isVariableUndoProgress = manualVariableOperation === 'undo';
     const [mapUpdateProgress, setMapUpdateProgress] = useState<MapUpdateProgress | null>(null);
     const [expandedRawStageId, setExpandedRawStageId] = useState<string | null>(null);
     const [mainStoryElapsed, setMainStoryElapsed] = useState(0);
@@ -332,6 +353,10 @@ const InputArea: React.FC<Props> = ({
     }, [isStreamingDefault]);
     const [expandedCommandStageId, setExpandedCommandStageId] = useState<string | null>(null);
     const [queueCollapsed, setQueueCollapsed] = useState(true);
+    const queueToggleRef = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+        if (isVariableEditProgress && variableRetryPending) queueToggleRef.current?.focus({ preventScroll: true });
+    }, [isVariableEditProgress, variableRetryPending]);
     const [desktopOptionsCollapsed, setDesktopOptionsCollapsed] = useState<boolean>(() => {
         try {
             return localStorage.getItem('moran.desktopActionOptions.collapsed.v1') === '1';
@@ -382,11 +407,19 @@ const InputArea: React.FC<Props> = ({
             // 隐私模式等写入失败时仅本次会话不再显示
         }
     };
-    const [errorModal, setErrorModal] = useState<{ open: boolean; title: string; content: string }>({
+    const [errorModal, setErrorModal] = useState<{ open: boolean; title: string; content: string; fromVariableEdit?: boolean }>({
         open: false,
         title: '',
         content: ''
     });
+    useLayoutEffect(() => {
+        setVariableRetryPending(false);
+        setVariableGenerationProgress(null);
+        setVariableEditTrigger(null);
+        setManualVariableOperation(null);
+        setErrorModal(current => current.fromVariableEdit ? { open: false, title: '', content: '' } : current);
+        return () => { variableRetryRef.current = null; };
+    }, [variableQueueGeneration]);
     const [parseRepairModal, setParseRepairModal] = useState<{
         open: boolean;
         title: string;
@@ -744,30 +777,53 @@ const InputArea: React.FC<Props> = ({
         关闭重roll提示();
     };
 
-    const handleRetryVariableGeneration = async () => {
-        if (busy || variableRetryRef.current || !canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration) return;
+    const handleVariableOperation = async (kind: 'retry' | 'edit' | 'undo', request?: string) => {
+        if (busy || variableRetryRef.current) return;
+        if (kind === 'edit' && (!request || !canEditCurrentVariables)) return;
+        if (kind === 'undo' && !canUndoCurrentVariables) return;
+        if (kind === 'retry' && (!canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration)) return;
+        const isManual = kind !== 'retry';
+        const isUndo = kind === 'undo';
+        const previousEditReply = isUndo && isVariableEditProgress ? variableGenerationProgress?.rawText : undefined;
         const retry = Symbol();
         variableRetryRef.current = retry;
         setVariableRetryPending(true);
+        setManualVariableOperation(kind === 'retry' ? null : kind);
         setQueueCollapsed(false);
+        if (kind === 'edit') setVariableEditTrigger(null);
+        if (isManual || isVariableEditProgress) {
+            setExpandedRawStageId(null);
+            setExpandedCommandStageId(null);
+        }
         let hasErrorProgress = false;
         const onProgress = (progress: VariableGenerationProgress) => {
             if (variableRetryRef.current !== retry) return;
             hasErrorProgress = progress.phase === 'error';
-            if (!isOpeningQueue) 记录并设置队列进度('variable.manual-retry', progress, setVariableGenerationProgress);
+            if (isManual && progress.phase === 'done' && progress.changes?.length) setExpandedCommandStageId('variable');
+            const visible = isUndo ? { ...progress, modelName: '不调用 AI', rawText: progress.phase === 'start' ? undefined : previousEditReply } : progress;
+            if (isManual || !isOpeningQueue) 记录并设置队列进度(`variable.${kind === 'retry' ? 'manual-retry' : kind}`, visible, setVariableGenerationProgress);
         };
-        onProgress({ phase: 'start', text: '正在基于当前正文继续变量生成...' });
+        onProgress({ phase: 'start', text: kind === 'edit' ? '正在准备修改当前变量...'
+            : isUndo ? '正在撤销最近一次变量修改...' : '正在基于当前正文继续变量生成...' });
         let errorMessage = '';
+        const errorTitle = kind === 'edit' ? '修改变量失败' : isUndo ? '撤销修改失败' : '继续变量生成失败';
         try {
-            const result = await onRetryLatestVariableGeneration({ onVariableGenerationProgress: onProgress });
+            const options = { onVariableGenerationProgress: onProgress };
+            const result = kind === 'edit' ? await onEditLatestVariables?.(request!, options)
+                : isUndo ? await onUndoLatestVariableEdit?.(options) : await onRetryLatestVariableGeneration?.(options);
             if (typeof result === 'string') errorMessage = result.trim();
         } catch (error) {
-            errorMessage = error instanceof Error ? error.message : '变量生成失败';
+            errorMessage = error instanceof Error ? error.message : errorTitle;
         } finally {
             if (variableRetryRef.current === retry) {
                 if (errorMessage) {
                     if (!hasErrorProgress) onProgress({ phase: 'error', text: errorMessage });
-                    setErrorModal({ open: true, title: '继续变量生成失败', content: formatGenerationErrorForDisplay(errorMessage) });
+                    setErrorModal({
+                        open: true,
+                        title: errorTitle,
+                        content: formatGenerationErrorForDisplay(errorMessage),
+                        fromVariableEdit: isManual
+                    });
                 }
                 variableRetryRef.current = null;
                 setVariableRetryPending(false);
@@ -953,6 +1009,24 @@ const InputArea: React.FC<Props> = ({
         .filter(item => item.length > 0 && !isProtocolTagOption(item));
 
     const busy = loading || isPreparing || variableGenerationRunning || postStoryQueueRunning || variableRetryPending;
+    const hasPendingPostStoryQueue = Boolean(pendingPostStoryQueue?.阶段摘要.length);
+    const canEditCurrentVariables = !busy && !hasPendingPostStoryQueue
+        && canEditLatestVariables && Boolean(onEditLatestVariables);
+    const canUndoCurrentVariables = !busy && !hasPendingPostStoryQueue && variableEditUndoCount > 0 && Boolean(onUndoLatestVariableEdit);
+    const variableUndoButton = variableEditUndoCount > 0 && onUndoLatestVariableEdit ? (
+        <button type="button" aria-label="撤销修改" disabled={!canUndoCurrentVariables}
+            title={`撤销最近一次「修改变量」；本回合还可撤销 ${variableEditUndoCount} 次`}
+            onClick={() => { void handleVariableOperation('undo'); }}
+            className="min-h-11 shrink-0 whitespace-nowrap rounded-md border border-wuxia-cyan/40 bg-wuxia-cyan/10 px-2.5 py-1 text-xs text-wuxia-cyan hover:bg-wuxia-cyan/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-cyan disabled:opacity-50 md:min-h-0">
+            撤销修改 <span aria-hidden="true">（{variableEditUndoCount}）</span>
+        </button>
+    ) : null;
+    const variableEditHint = hasPendingPostStoryQueue
+        ? '请先处理本回合待确认的后续步骤'
+        : canEditLatestVariables ? '按要求修改当前已结算的变量' : '完成剧情回合后可修改当前变量';
+    const openVariableEditDialog = (event: React.MouseEvent<HTMLButtonElement>) => {
+        if (canEditCurrentVariables && !variableRetryRef.current) setVariableEditTrigger(event.currentTarget);
+    };
     const recallRunning = isPreparing && !loading;
     const effectivePolishProgress = polishProgress || openingPolishProgress;
     const effectiveVariableGenerationProgress = variableGenerationProgress || openingVariableGenerationProgress;
@@ -962,16 +1036,15 @@ const InputArea: React.FC<Props> = ({
     const openingProgressItems = [
         openingDirectorProgress,
         openingPolishProgress,
-        openingVariableGenerationProgress,
         openingWorldEvolutionProgress,
         openingPlanningProgress,
         openingMapUpdateProgress
     ];
-    const isOpeningQueue = openingProgressItems.some(Boolean);
-    const openingQueueHasError = openingProgressItems
-        .some((item) => item?.phase === 'error');
-    const openingQueueRunning = openingProgressItems
-        .some((item) => 队列阶段运行中(item?.phase));
+    const isOpeningQueue = Boolean(openingVariableGenerationProgress) || openingProgressItems.some(Boolean);
+    const openingDisplayItems = [...openingProgressItems,
+        isVariableEditProgress ? effectiveVariableGenerationProgress : openingVariableGenerationProgress];
+    const openingQueueHasError = openingDisplayItems.some((item) => item?.phase === 'error');
+    const openingQueueRunning = openingDisplayItems.some((item) => 队列阶段运行中(item?.phase));
     const openingFinalProgress = openingQueueHasError
         ? null
         : (openingQueueRunning
@@ -984,12 +1057,17 @@ const InputArea: React.FC<Props> = ({
         channelName: mainStoryModelInfo?.channelName || '未配置渠道',
         modelName: mainStoryModelInfo?.modelName || '未选择模型'
     };
+    const variableStage = {
+        id: 'variable',
+        label: isVariableUndoProgress ? '撤销修改' : isVariableEditProgress ? '修改变量' : (isOpeningQueue ? '开局变量生成' : '变量生成'),
+        progress: isOpeningQueue && !isVariableEditProgress ? openingVariableGenerationProgress : effectiveVariableGenerationProgress
+    };
     const pipelineStages: { id: string; label: string; progress: QueueProgressPayload | null }[] = (isOpeningQueue ? [
         { id: 'opening-input', label: '玩家建档输入', progress: openingLocalProgress },
         { id: 'opening-story', label: '开局主剧情', progress: openingStoryProgress },
         { id: 'opening-polish', label: '开局文章优化', progress: openingPolishProgress },
         ...(openingDirectorProgress ? [{ id: 'opening-director', label: '开局导演推演', progress: openingDirectorProgress }] : []),
-        { id: 'variable', label: '开局变量生成', progress: openingVariableGenerationProgress },
+        variableStage,
         { id: 'world', label: '开局动态世界', progress: openingWorldEvolutionProgress },
         { id: 'planning', label: '开局规划分析', progress: openingPlanningProgress },
         { id: 'opening-map', label: '开局地图更新', progress: openingMapUpdateProgress },
@@ -997,14 +1075,15 @@ const InputArea: React.FC<Props> = ({
     ] : [
         { id: 'polish', label: '文章优化', progress: effectivePolishProgress },
         ...(directorProgress ? [{ id: 'director', label: '2.0 导演推演', progress: directorProgress }] : []),
-        { id: 'variable', label: '变量生成', progress: effectiveVariableGenerationProgress },
+        variableStage,
         { id: 'world', label: '动态世界', progress: effectiveWorldEvolutionProgress },
         { id: 'planning', label: '规划分析', progress: effectivePlanningProgress },
         { id: 'map', label: '地图更新', progress: effectiveMapUpdateProgress }
     ]);
     const queueVisible = pipelineStages.some((stage) => Boolean(stage.progress));
     const currentRunningStage = pipelineStages.find((stage) => 队列阶段运行中(stage.progress?.phase));
-    const latestFinishedStage = [...pipelineStages].reverse().find((stage) => stage.progress && !队列阶段运行中(stage.progress.phase));
+    const latestFinishedStage = (isVariableEditProgress && !队列阶段运行中(variableStage.progress?.phase) ? variableStage : null)
+        ?? [...pipelineStages].reverse().find((stage) => stage.progress && !队列阶段运行中(stage.progress.phase));
     const failedStage = pipelineStages.find(stage => stage.progress?.phase === 'error');
     const queueRunning = Boolean(currentRunningStage);
     const queueBadgeClass = queueRunning
@@ -1057,7 +1136,7 @@ const InputArea: React.FC<Props> = ({
     ]);
 
     useEffect(() => {
-        if (!queueVisible || queueRunning) return;
+        if (!queueVisible || queueRunning || variableEditTrigger || isVariableEditProgress) return;
         const hasQueueError = pipelineStages.some((stage) => stage.progress?.phase === 'error');
         if (hasQueueError) return;
         const timerId = window.setTimeout(() => {
@@ -1069,6 +1148,8 @@ const InputArea: React.FC<Props> = ({
     }, [
         queueVisible,
         queueRunning,
+        variableEditTrigger,
+        isVariableEditProgress,
         polishProgress?.phase,
         openingPolishProgress?.phase,
         effectiveVariableGenerationProgress?.phase,
@@ -1106,6 +1187,7 @@ const InputArea: React.FC<Props> = ({
                         {!queueCollapsed && (
                             <div className="flex justify-center">
                                 <button
+                                    ref={queueToggleRef}
                                     type="button"
                                     onClick={() => setQueueCollapsed(true)}
                                     className={`h-8 min-w-[8rem] sm:min-w-[15rem] max-w-full rounded-full border px-4 text-sm tracking-[0.08em] transition hover:bg-neutral-950 ${queueBadgeClass}`}
@@ -1128,13 +1210,15 @@ const InputArea: React.FC<Props> = ({
                                 >
                                     <span className="inline-flex min-w-0 items-center justify-center gap-2">
                                         {queueRunning && <RunningSpinner />}
-                                        <span className="min-w-0 truncate">{queueRunning ? `${currentRunningStage?.label || '队列'}运行中` : '队列'}</span>
+                                        <span className="min-w-0 truncate">{queueRunning ? `${currentRunningStage?.label || '队列'}运行中`
+                                            : isVariableEditProgress && variableStage.progress?.changes?.length
+                                                ? `${isVariableUndoProgress ? '已恢复' : '已修改'} ${variableStage.progress.changes.length} 项变量` : '队列'}</span>
                                         {failedStage && <span className="hidden md:inline text-wuxia-gold">{failedStage.label}失败</span>}
                                     </span>
                                 </button>
                             </div>
                         ) : (
-                            <div className="flex gap-2">
+                            <div className="flex flex-col gap-2 md:flex-row">
                             <div className="flex-1 min-w-0 rounded-lg border border-wuxia-gold/25 bg-neutral-950/95 p-3 space-y-2 max-h-[32svh] sm:max-h-[40vh] md:max-h-[58vh] overflow-y-auto overscroll-contain no-scrollbar">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                                     <div className="text-wuxia-gold">{isOpeningQueue ? '开局初始化队列' : '独立更新阶段队列'}</div>
@@ -1171,6 +1255,7 @@ const InputArea: React.FC<Props> = ({
                                         const rawExpanded = expandedRawStageId === stage.id;
                                         const commandExpanded = expandedCommandStageId === stage.id;
                                         const isVariableStage = stage.id === 'variable';
+                                        const hasChanges = Boolean(progress?.changes?.length);
                                         const hidesModel = 队列阶段不调用AI(stage.progress);
                                         const elapsedText = 格式化队列耗时(stage.progress?.elapsedMs);
                                         const hasVisibleProgressText = Boolean(
@@ -1191,8 +1276,8 @@ const InputArea: React.FC<Props> = ({
                                             : null;
                                         return (
                                             <div key={stage.id} className="rounded border border-gray-800/80 bg-neutral-950 p-2">
-                                                <div className="flex items-center justify-between gap-3">
-                                                    <div className="flex items-center gap-2 min-w-0">
+                                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                                                         <span className="text-gray-500 text-xs">{index + 1}.</span>
                                                         {isRunningStage ? (
                                                             <RunningSpinner small />
@@ -1219,7 +1304,7 @@ const InputArea: React.FC<Props> = ({
                                                             ) : null;
                                                         })()}
                                                     </div>
-                                                    <div className="flex items-center gap-2">
+                                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                                                         {isVariableStage && isRunningStage && variableGenerationRunning && onCancelVariableGeneration && (
                                                             <button
                                                                 type="button"
@@ -1238,17 +1323,30 @@ const InputArea: React.FC<Props> = ({
                                                                     } else if (rerunAction === 'reroll') {
                                                                         void handleReroll();
                                                                     } else if (rerunAction === 'retry-variable') {
-                                                                        void handleRetryVariableGeneration();
+                                                                        void handleVariableOperation('retry');
                                                                     } else if (rerunAction === 'retry-stage' && (stage.id === 'polish' || stage.id === 'world' || stage.id === 'planning' || stage.id === 'map')) {
                                                                         void handleRetryStage(stage.id);
                                                                     }
                                                                 }}
-                                                                className="shrink-0 text-xs px-2 py-1 border border-cyan-400/40 text-cyan-100 rounded hover:bg-cyan-500/10 [html[data-theme=day]_&]:border-cyan-700 [html[data-theme=day]_&]:text-cyan-900"
+                                                                className="shrink-0 whitespace-nowrap rounded border border-cyan-400/40 px-2 py-1 text-xs text-cyan-100 hover:bg-cyan-500/10 [html[data-theme=day]_&]:border-cyan-700 [html[data-theme=day]_&]:text-cyan-900"
                                                             >
                                                                 {rerunAction === 'retry-variable' ? '变量续跑' : rerunAction === 'quick-opening-all' ? '重跑世界观+开局' : '重新生成'}
                                                             </button>
                                                         )}
-                                                        {commandTexts.length > 0 && (
+                                                        {isVariableStage && !isRunningStage && !variableGenerationRunning && onEditLatestVariables && (
+                                                            <button
+                                                                type="button"
+                                                                aria-haspopup="dialog"
+                                                                title={variableEditHint}
+                                                                onClick={openVariableEditDialog}
+                                                                disabled={!canEditCurrentVariables}
+                                                                className="min-h-11 shrink-0 whitespace-nowrap rounded border border-wuxia-gold/45 bg-wuxia-gold/10 px-2.5 py-1 text-xs text-wuxia-gold hover:bg-wuxia-gold/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-cyan disabled:opacity-50 md:min-h-0"
+                                                            >
+                                                                修改变量
+                                                            </button>
+                                                        )}
+                                                        {isVariableStage && variableUndoButton}
+                                                        {(commandTexts.length > 0 || hasChanges) && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => {
@@ -1257,7 +1355,7 @@ const InputArea: React.FC<Props> = ({
                                                                 }}
                                                                 className="text-xs px-2 py-1 border border-gray-700 text-gray-300 rounded hover:border-wuxia-gold/40 hover:text-white"
                                                             >
-                                                                {commandExpanded ? '收起命令' : '查看命令'}
+                                                                {hasChanges ? (commandExpanded ? '收起改动' : '查看改动') : (commandExpanded ? '收起命令' : '查看命令')}
                                                             </button>
                                                         )}
                                                         {rawText && (
@@ -1276,6 +1374,7 @@ const InputArea: React.FC<Props> = ({
                                                                     setExpandedRawStageId(rawExpanded ? null : stage.id);
                                                                     if (!rawExpanded) setExpandedCommandStageId(null);
                                                                 }}
+                                                                aria-expanded={rawExpanded}
                                                                 className="text-xs px-2 py-1 border border-gray-700 text-gray-300 rounded hover:border-wuxia-gold/40 hover:text-white"
                                                             >
                                                                 {rawExpanded ? '收起原始回复' : '查看原始回复'}
@@ -1284,7 +1383,7 @@ const InputArea: React.FC<Props> = ({
                                                     </div>
                                                 </div>
                                                 {hasVisibleProgressText && (
-                                                    <pre className="mt-2 text-sm whitespace-pre-wrap text-gray-300 leading-relaxed max-h-24 sm:max-h-32 overflow-y-auto no-scrollbar">
+                                                    <pre role={isVariableEditProgress && isVariableStage ? 'status' : undefined} className="mt-2 text-sm whitespace-pre-wrap text-gray-300 leading-relaxed max-h-24 sm:max-h-32 overflow-y-auto no-scrollbar [overflow-wrap:anywhere]">
                                                         {progressText}
                                                     </pre>
                                                 )}
@@ -1322,24 +1421,47 @@ const InputArea: React.FC<Props> = ({
                                 const stage = pipelineStages.find((s) => s.id === expandedId);
                                 if (!stage) return null;
                                 const isCommand = Boolean(expandedCommandStageId);
+                                const changes = isCommand ? stage.progress?.changes : undefined;
+                                if (changes?.length) return (
+                                    <section aria-label="实际变量改动" className="min-w-0 w-full shrink-0 rounded-lg border border-wuxia-gold/25 bg-ink-gray p-3 max-h-[28svh] sm:max-h-[40vh] md:max-h-[58vh] md:w-80 md:max-w-[40%] overflow-y-auto overscroll-contain text-paper-white">
+                                        <h3 className="text-sm text-wuxia-gold font-bold mb-2">{stage.label} — 实际变更</h3>
+                                        <ul className="space-y-2 text-sm [overflow-wrap:anywhere]">
+                                            {changes.map(({ path, before, after }, index) => (
+                                                <li key={`${path}-${index}`} className="border-b border-wuxia-gold/25 pb-2 last:border-0 last:pb-0">
+                                                    <div className="font-medium">{path}</div>
+                                                    <div className="mt-1 whitespace-pre-wrap text-xs leading-relaxed">修改前：{格式化变量改动值(before)}</div>
+                                                    <div className="whitespace-pre-wrap text-xs leading-relaxed">修改后：{格式化变量改动值(after)}</div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </section>
+                                );
+                                if (isCommand && !stage.progress?.commandTexts?.length) return null;
                                 const commandTexts = Array.isArray((stage.progress as any)?.commandTexts) ? (stage.progress as any).commandTexts : [];
                                 const rawText = stage.progress?.rawText || '';
+                                if (!isCommand && !rawText) return null;
+                                const isEditRaw = isVariableEditProgress && stage.id === 'variable' && !isCommand;
+                                const detailLabel = isEditRaw ? '修改变量' : stage.label;
                                 const commandDisplayText = commandTexts.join('\n');
                                 return (
-                                    <div className="w-80 shrink-0 rounded-lg border border-wuxia-gold/25 bg-neutral-950/95 p-3 max-h-[32svh] sm:max-h-[40vh] md:max-h-[58vh] overflow-y-auto overscroll-contain no-scrollbar space-y-2">
+                                    <section aria-label={`${detailLabel}${isCommand ? '命令列表' : '原始回复'}`} tabIndex={isEditRaw ? 0 : undefined}
+                                        className={`min-w-0 w-full shrink-0 rounded-lg border border-wuxia-gold/25 p-3 max-h-[32svh] sm:max-h-[40vh] md:max-h-[58vh] md:w-80 md:max-w-[40%] overflow-y-auto overscroll-contain no-scrollbar space-y-2 ${isEditRaw ? 'bg-ink-gray text-paper-white' : 'bg-neutral-950/95'}`}>
                                         <div className="text-xs text-wuxia-gold font-bold mb-1">
-                                            {stage.label} — {isCommand ? '命令列表' : '原始回复'}
+                                            {detailLabel} — {isCommand ? '命令列表' : '原始回复'}
                                         </div>
+                                        {isEditRaw && <p className="text-xs">{isVariableUndoProgress
+                                            ? '这是最近一次 AI 修改的原始回答；撤销不请求 AI。'
+                                            : '这是 AI 的原始回答，不代表命令已写入游戏。'}</p>}
                                         {isCommand ? (
-                                            <pre className="text-[11px] whitespace-pre-wrap text-sky-100 leading-relaxed">
+                                            <pre className="text-[11px] whitespace-pre-wrap text-sky-100 leading-relaxed [overflow-wrap:anywhere]">
                                                 {commandDisplayText}
                                             </pre>
                                         ) : (
-                                            <pre className="text-[11px] whitespace-pre-wrap text-emerald-200 leading-[1.8]">
+                                            <pre className={`text-[11px] whitespace-pre-wrap leading-[1.8] [overflow-wrap:anywhere] ${isEditRaw ? 'text-paper-white' : 'text-emerald-200'}`}>
                                                 {rawText}
                                             </pre>
                                         )}
-                                    </div>
+                                    </section>
                                 );
                             })()}
                             </div>
@@ -1706,7 +1828,7 @@ const InputArea: React.FC<Props> = ({
                         <span>回档</span>
                     </button>
                     <button
-                        onClick={() => { void handleRetryVariableGeneration(); }}
+                        onClick={() => { void handleVariableOperation('retry'); }}
                         disabled={busy || !canRetryLatestVariableGeneration || !onRetryLatestVariableGeneration}
                         className="min-h-11 md:min-h-0 gap-1.5 px-2 text-xs rounded-md flex items-center justify-center text-cyan-300 hover:text-cyan-100 hover:bg-cyan-900/20 transition-all disabled:opacity-30"
                         title={canRetryLatestVariableGeneration ? "基于当前正文继续变量生成" : "当前没有可继续变量生成的最新回合"}
@@ -1717,6 +1839,20 @@ const InputArea: React.FC<Props> = ({
                         </svg>
                         <span>变量续跑</span>
                     </button>
+                    <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        title={variableEditHint}
+                        onClick={openVariableEditDialog}
+                        disabled={!canEditCurrentVariables}
+                        className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs text-wuxia-gold transition hover:bg-wuxia-gold/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-wuxia-cyan disabled:opacity-50 md:min-h-0"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="m14.5 6.5 3 3m-11 8 1-4 9-9a2.12 2.12 0 0 1 3 3l-9 9-4 1Z" />
+                        </svg>
+                        <span>修改变量</span>
+                    </button>
+                    {variableUndoButton}
                     {normalizedOptions.length > 0 && desktopOptionsCollapsed && (
                         <button
                             type="button"
@@ -1824,6 +1960,15 @@ const InputArea: React.FC<Props> = ({
 
             </div>
 
+            {variableEditTrigger && typeof document !== 'undefined' && (
+                <VariableEditRequestDialog
+                    trigger={variableEditTrigger}
+                    canSubmit={canEditCurrentVariables}
+                    onClose={() => setVariableEditTrigger(null)}
+                    onConfirm={request => { void handleVariableOperation('edit', request); }}
+                />
+            )}
+
             {parseRepairModal.open && typeof document !== 'undefined' && createPortal((
                 <div
                     className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
@@ -1919,6 +2064,7 @@ const InputArea: React.FC<Props> = ({
                         <div className="pt-4 flex justify-end">
                             <button
                                 type="button"
+                                autoFocus={errorModal.fromVariableEdit}
                                 onClick={() => setErrorModal(prev => ({ ...prev, open: false }))}
                                 className="px-6 py-2 text-xs font-bold bg-wuxia-gold text-ink-black rounded hover:bg-white transition-colors"
                             >

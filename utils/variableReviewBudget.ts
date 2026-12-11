@@ -62,6 +62,7 @@ export const calculateVariableReviewCapacity = (params: {
     contextWindowTokens?: number;
     metadata?: ReviewModelCapacity;
     absoluteCharacterCap?: number;
+    cacheTokenEstimates?: boolean;
 }): VariableReviewCapacity => {
     const characters = params.messages.reduce((n, m) => n + (m.content?.length || 0), 0);
     if (characters > (params.absoluteCharacterCap ?? REVIEW_ABSOLUTE_CHARACTER_CAP)) throw new VariableReviewCapacityError('变量审查上下文过大：超过工程字符安全上限，未发起请求。');
@@ -70,7 +71,11 @@ export const calculateVariableReviewCapacity = (params: {
     const contextWindowTokens = manual ?? metadata?.contextWindowTokens ?? metadata?.inputTokenLimit ?? DEFAULT_REVIEW_CONTEXT_WINDOW;
     const source = manual ? 'manual' : metadata?.contextWindowTokens ? 'metadata-context' : metadata?.inputTokenLimit ? 'metadata-input' : 'fallback';
     // 复用现有密度估算，取两种编码口径的较大值，再加15%估算余量。
-    const estimatedInputTokens = Math.ceil(Math.max(countOpenAIChatMessagesTokens(params.messages, params.model), countOpenAIChatMessagesTokens(params.messages, 'gpt-4')) * 1.15);
+    const options = { cache: params.cacheTokenEstimates };
+    const estimatedInputTokens = Math.ceil(Math.max(
+        countOpenAIChatMessagesTokens(params.messages, params.model, options),
+        countOpenAIChatMessagesTokens(params.messages, 'gpt-4', options)
+    ) * 1.15);
     const maxOutputTokens = Math.max(1, Math.floor(params.maxOutputTokens));
     const safetyReserveTokens = Math.max(8192, Math.ceil(contextWindowTokens * 0.04));
     const inputBudgetTokens = Math.min(contextWindowTokens - maxOutputTokens - safetyReserveTokens,

@@ -1,4 +1,5 @@
 import type { 接口设置结构 } from '../types';
+import type { 当前可用接口结构 } from '../utils/apiConfig';
 import * as db from './dbService';
 import { 获取OpenAI兼容模型元数据 } from '../utils/openAIModelListFetcher';
 import { VARIABLE_REVIEW_SETTINGS_KEY, normalizeVariableReviewSettings, resolveVariableReviewApi, normalizeVariableReviewModelOptions, type VariableReviewSettings, type VariableReviewConfiguration } from '../utils/variableReviewSettings';
@@ -9,7 +10,9 @@ export const createVariableReviewConfigurationActions = (getApi: () => 接口设
     let writes: Promise<unknown> = Promise.resolve();
     // 仅运行期缓存，按实际连接（含凭据）隔离；密钥不进入metadata或持久化索引。
     const modelLists = new Map<string, ReturnType<typeof normalizeVariableReviewModelOptions>>();
-    const connectionKey = (connection: ReturnType<typeof resolveVariableReviewApi>) => JSON.stringify([connection.id, connection.供应商, connection.baseUrl, connection.apiKey]);
+    const connectionKey = (connection: 当前可用接口结构) => JSON.stringify([
+        connection.id, connection.供应商, connection.baseUrl, connection.apiKey, connection.协议覆盖 ?? '', connection.自定义请求头?.trim() || ''
+    ]);
     const cachedModels = (settings: VariableReviewSettings) => {
         try { return modelLists.get(connectionKey(resolveVariableReviewApi(settings, getApi(), true))); }
         catch { return undefined; }
@@ -24,6 +27,10 @@ export const createVariableReviewConfigurationActions = (getApi: () => 接口设
         peekSettings: (): VariableReviewSettings => {
             if (!current) throw new Error('变量审查设置尚未加载，请稍候。');
             return { ...current };
+        },
+        getCachedVariableModelMetadata: (connection: 当前可用接口结构) => {
+            const model = modelLists.get(connectionKey(connection))?.find(item => item.id === connection.model);
+            return model ? { ...model } : undefined;
         },
         getVariableReviewModelMetadata: (settings: VariableReviewSettings) => {
             const model = cachedModels(settings)?.find(item => item.id === settings.model);

@@ -42,6 +42,7 @@ import {
 } from '../types';
 import { 规范化导演圣经 } from '../models/directorBible';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { 创建变量修改撤销历史, 清空变量修改撤销历史, 读取变量修改撤销次数, 撤销最近一次变量修改, 执行当前变量修改, 选取变量修改回合, type VariableEditOptions } from './useGame/variableEditWorkflow';
 import { createVariableReviewActions, findVariableReviewBeforeTurn, type VariableReviewActions } from './useGame/variableReviewActions';
 import type { VariableReviewInput } from './useGame/variableReviewWorkflow';
 import { createVariableReviewConfigurationActions } from '../services/variableReviewSettingsService';
@@ -72,7 +73,7 @@ import { 执行角色对话 as 执行角色对话工作流, 计算角色对话�
 import { 执行角色群聊 as 执行角色群聊工作流 } from './useGame/groupRoleChatWorkflow';
 import { 写入群聊摘要 } from './useGame/groupChatTranscriptBudget';
 import { 构建上下文快照数据 } from './useGame/contextSnapshot';
-import { 执行响应命令处理 } from './useGame/responseCommandProcessor';
+import { 执行响应命令处理, type 响应命令处理状态 } from './useGame/responseCommandProcessor';
 import { 创建会话生命周期工作流 } from './useGame/sessionLifecycleWorkflow';
 import {
     构建系统提示词 as 构建系统提示词工作流,
@@ -680,8 +681,10 @@ export const useGame = () => {
     const [开局规划进度, set开局规划进度] = useState<开局独立阶段进度 | null>(null);
     const [开局地图更新进度, set开局地图更新进度] = useState<开局独立阶段进度 | null>(null);
     const 变量队列代次Ref = useRef(0);
+    const 变量修改撤销历史Ref = useRef(创建变量修改撤销历史());
     const 清空开局阶段进度 = () => {
         变量队列代次Ref.current += 1;
+        清空变量修改撤销历史(变量修改撤销历史Ref.current);
         set开局主剧情进度(null);
         set开局导演进度(null);
         set开局文章优化进度(null);
@@ -3509,6 +3512,8 @@ export const useGame = () => {
         options?: {
             applyState?: boolean;
             heroinePlanEnabled?: boolean;
+            executionMode?: NonNullable<Parameters<typeof 执行响应命令处理>[4]>['executionMode'];
+            onCommandDiagnostic?: NonNullable<Parameters<typeof 执行响应命令处理>[4]>['onCommandDiagnostic'];
             /** 开局首轮初始化专用：装备引用缺失物品时补建最小可用物品，避免装备凭空消失。 */
             补建缺失装备引用?: boolean;
         }
@@ -3881,6 +3886,7 @@ export const useGame = () => {
 
     const {
         后台执行变量校准: 后台执行变量生成,
+        后台执行变量修改,
         执行变量校准并合并响应: 执行变量生成并合并响应,
         执行重解析变量校准: 执行重解析变量生成
     } = 创建变量生成协调器({
@@ -4008,21 +4014,10 @@ export const useGame = () => {
     const 待继续后续步骤执行Ref = useRef<{ 执行: () => Promise<void>; 放弃?: () => void } | null>(null);
     // 暂停续跑要读「玩家点击继续那一刻」的最新状态，而不是发送回合时的闭包快照。
     // 每次渲染同步一次引用（不深拷贝），续跑时再拷贝，避免暂停期间的改动被旧快照覆盖。
-    const 最新回合基线Ref = useRef<null | {
-        角色: 角色数据结构;
-        环境: any;
-        社交: any[];
-        世界: any;
-        战斗: any;
-        玩家门派: any;
-        任务列表: any[];
-        约定列表: any[];
-        剧情: 剧情系统结构;
-        剧情规划?: 剧情规划结构;
-        女主剧情规划?: 女主剧情规划结构;
+    const 最新回合基线Ref = useRef<null | (响应命令处理状态 & {
         导演圣经?: DirectorWorldBible;
         历史记录: 聊天记录结构[];
-    }>(null);
+    })>(null);
     最新回合基线Ref.current = {
         角色,
         环境,
@@ -4521,6 +4516,7 @@ export const useGame = () => {
         设置开局导演进度: set开局导演进度,
         设置开局文章优化进度: set开局文章优化进度,
         设置开局变量生成进度: set开局变量生成进度,
+        读取开局变量模型容量: api => variableReviewActionsRef.current?.getCachedVariableModelMetadata(api),
         设置开局世界演变进度: set开局世界演变进度,
         设置开局规划进度: set开局规划进度,
         设置开局地图更新进度: set开局地图更新进度,
@@ -4721,7 +4717,67 @@ export const useGame = () => {
     };
     const variableReviewBridgeRef = useRef(variableReviewBridge);
     variableReviewBridgeRef.current = variableReviewBridge;
-    const variableReviewActionsRef = useRef<VariableReviewActions | null>(null);
+    const commitVariableBusinessState = (next: 响应命令处理状态, changes: { path: string }[]) => {
+        const bridge = variableReviewBridgeRef.current;
+        const changedRoots = new Set(changes.map(change => change.path.split(/[.\[]/)[0]));
+        Object.entries(bridge.setters).forEach(([root, setter]) => {
+            if (changedRoots.has(root)) (setter as (value: any) => void)(next[root as keyof typeof next]);
+        });
+        bridge.input = { ...bridge.input, currentState: next };
+    };
+    const saveVariableBusinessState = async (next: 响应命令处理状态, history: 聊天记录结构[]) => {
+        // 显式传入全部业务域，避免React状态尚未刷新时保存旧闭包中的值。
+        const saved = await variableReviewBridgeRef.current.performAutoSave({
+            role: next.角色, env: next.环境, social: next.社交, world: next.世界, battle: next.战斗,
+            sect: next.玩家门派, tasks: next.任务列表, agreements: next.约定列表,
+            story: next.剧情, storyPlan: next.剧情规划, heroinePlan: next.女主剧情规划,
+            fandomStoryPlan: next.同人剧情规划, fandomHeroinePlan: next.同人女主剧情规划,
+            history, force: true
+        });
+        if (!saved) throw new Error('存档入口未返回已保存的存档');
+        return saved;
+    };
+    const 构建当前变量操作依赖 = () => ({
+        getCurrent: () => {
+            const live = variableReviewBridgeRef.current.input;
+            return { state: { ...live.currentState, 社交: 社交Ref.current }, history: live.history };
+        },
+        getSession: () => 会话代次Ref.current,
+        getGeneration: () => 变量队列代次Ref.current,
+        busy: variableReviewBridgeRef.current.input.turnInProgress || Boolean(variableGenerationAbortControllerRef.current),
+        pending: Boolean(待继续后续步骤执行Ref.current),
+        undoHistory: 变量修改撤销历史Ref.current,
+        commit: commitVariableBusinessState,
+        save: saveVariableBusinessState
+    });
+    const handleEditLatestVariables = (request: string, options?: VariableEditOptions) => {
+        const api = 获取变量计算接口配置(apiConfig);
+        return 执行当前变量修改(request, options, {
+            ...构建当前变量操作依赖(),
+            channelName: api?.名称 || api?.供应商,
+            modelName: api?.model,
+            requestEdit: 后台执行变量修改,
+            preview: (response, base, onCommandDiagnostic) => processResponseCommands(response, base, {
+                executionMode: 'edit-preview', applyState: false, onCommandDiagnostic
+            })
+        });
+    };
+    const handleUndoLatestVariableEdit = (options?: VariableEditOptions) => (
+        撤销最近一次变量修改(options, 构建当前变量操作依赖())
+    );
+    const latestVariableEditTurn = 选取变量修改回合(历史记录);
+    const variableEditUndoCount = 读取变量修改撤销次数(变量修改撤销历史Ref.current, {
+        turn: latestVariableEditTurn, session: 会话代次Ref.current, generation: 变量队列代次Ref.current
+    });
+    useEffect(() => {
+        const journal = 变量修改撤销历史Ref.current;
+        // 普通续跑落地会替换已完成回合，不沿用旧撤销，哪怕碰巧结算成相同值。
+        if (journal.scope && !读取变量修改撤销次数(journal, {
+            turn: 选取变量修改回合(variableReviewBridgeRef.current.input.history),
+            session: 会话代次Ref.current, generation: 变量队列代次Ref.current
+        })) 清空变量修改撤销历史(journal);
+    }, [latestVariableEditTurn]);
+    const variableReviewActionsRef = useRef<(VariableReviewActions & Pick<ReturnType<typeof createVariableReviewConfigurationActions>, 'getCachedVariableModelMetadata'>) | null>(null);
     if (!variableReviewActionsRef.current) {
         const configuration = createVariableReviewConfigurationActions(() => variableReviewBridgeRef.current.dependencies.apiConfig);
         variableReviewActionsRef.current = { ...createVariableReviewActions({
@@ -4734,26 +4790,8 @@ export const useGame = () => {
             getDependencies: () => ({ ...variableReviewBridgeRef.current.dependencies, reviewSettings: configuration.peekSettings() }),
             saveSettings: configuration.saveVariableReviewSettings,
             getModelMetadata: configuration.getVariableReviewModelMetadata,
-            commitState: (next, changes) => {
-                const bridge = variableReviewBridgeRef.current;
-                const changedRoots = new Set(changes.map(change => change.path.split(/[.\[]/)[0]));
-                Object.entries(bridge.setters).forEach(([root, setter]) => {
-                    if (changedRoots.has(root)) (setter as (value: any) => void)(next[root as keyof typeof next]);
-                });
-                bridge.input = { ...bridge.input, currentState: next };
-            },
-            saveState: async (next, history) => {
-                // 显式传入全部业务域，避免React状态尚未刷新时保存旧闭包中的值。
-                const saved = await variableReviewBridgeRef.current.performAutoSave({
-                    role: next.角色, env: next.环境, social: next.社交, world: next.世界, battle: next.战斗,
-                    sect: next.玩家门派, tasks: next.任务列表, agreements: next.约定列表,
-                    story: next.剧情, storyPlan: next.剧情规划, heroinePlan: next.女主剧情规划,
-                    fandomStoryPlan: next.同人剧情规划, fandomHeroinePlan: next.同人女主剧情规划,
-                    history, force: true
-                });
-                if (!saved) throw new Error('存档入口未返回已保存的存档');
-                return saved;
-            }
+            commitState: commitVariableBusinessState,
+            saveState: saveVariableBusinessState
         }), ...configuration };
     }
     const variableReviewRevision = useMemo(() => ({}), [角色, 环境, 社交, 世界, 战斗, 玩家门派, 任务列表, 约定列表, 剧情, 剧情规划, 女主剧情规划, 同人剧情规划, 同人女主剧情规划, 记忆系统, 历史记录, loading, 变量生成中, 后台队列处理中, 世界演变更新中, view, 可重Roll计数]);
@@ -4860,6 +4898,8 @@ export const useGame = () => {
             reRollCount: 可重Roll计数,
             rerollableUserIndexes: 可重跑回合索引,
             canRetryLatestVariableGeneration: 可重Roll计数 > 0 && 最新AI回合可继续变量生成,
+            canEditLatestVariables: Boolean(latestVariableEditTurn),
+            variableEditUndoCount,
             variableQueueGeneration: 变量队列代次Ref.current,
             canQuickRestart: Boolean(最近开局配置),
             worldEvolutionEnabled: 已进入主剧情回合() && apiConfig?.功能模型占位?.世界演变功能启用 !== false && 接口配置是否可用(获取世界演变接口配置(apiConfig)),
@@ -4926,6 +4966,8 @@ export const useGame = () => {
                 return 准备编辑重跑回合(userIndex, playerInput);
             },
             handleRetryLatestVariableGeneration,
+            handleEditLatestVariables,
+            handleUndoLatestVariableEdit,
             handleRetryLatestStage,
             handlePolishTurn,
             handleRoleChatSend: 执行角色对话请求,

@@ -16,7 +16,10 @@ import {
     构建变量模型任务提示词,
     构建变量模型输出格式提示词,
     构建变量模型用户附加规则提示词,
-    构建变量模型COT伪装提示词
+    构建变量模型COT伪装提示词,
+    构建变量修改任务指引,
+    构建变量修改任务提示词,
+    开局变量补写条件协议
 } from '../../prompts/runtime/variableModel';
 import { 构建统一规划分析系统提示词, 构建统一规划分析用户提示词 } from '../../prompts/runtime/planningAnalysis';
 import {
@@ -51,6 +54,7 @@ import {
     type 通用消息,
     type 通用流式结束信息,
     type 通用Token用量,
+    type 文本补全续接快照,
     规范化文本补全消息链,
     请求模型文本,
     替换COT伪装身份占位
@@ -96,6 +100,8 @@ export interface VariableCalibrationResult {
     reports: string[];
     rawText: string;
     reviewStatus?: 'noChanges' | 'insufficientEvidence' | 'changesProposed';
+    /** 仅本次开局校验用的请求信息，不进入回合结果。 */
+    openingRequest?: { prefix?: 文本补全续接快照; end?: 通用流式结束信息 };
 }
 
 export interface PlanningAnalysisResult {
@@ -987,6 +993,10 @@ export const generateVariableCalibrationUpdate = async (
         stateJson: string;
         response: GameResponse;
         taskMode?: 'generate' | 'review';
+        captureOpeningRequest?: boolean;
+        variableEditRequest?: string;
+        /** 本次变量修改收到的模型正文，供队列临时查看。 */
+        onEditReply?: (rawText: string) => void;
         reviewContext?: VariableReviewTaskContext;
         /**
          * Variable rules / formulas / structure prompt set for the variable-generation model.
@@ -1032,7 +1042,8 @@ export const generateVariableCalibrationUpdate = async (
     /** 省次数模式：主剧情一次请求已经带回本阶段的原始输出，直接解析，不再单独发请求。 */
     prefetchedRawText?: string
 ): Promise<VariableCalibrationResult> => {
-    const 使用预取结果 = typeof prefetchedRawText === 'string';
+    const variableEditRequest = params.variableEditRequest?.trim();
+    const 使用预取结果 = !variableEditRequest && typeof prefetchedRawText === 'string';
     if (!使用预取结果 && !apiConfig.apiKey) throw new Error('Missing API Key');
     if (params.taskMode === 'review') {
         if (!params.reviewContext) throw new Error('变量审查缺少审查上下文');
@@ -1041,6 +1052,30 @@ export const generateVariableCalibrationUpdate = async (
             streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
         });
         return parseVariableReviewResponse(rawText);
+    }
+    if (variableEditRequest) {
+        // 独立任务消息，不混入开局/整回合生成职责、COT、旧变量规划或预取结果。
+        const context = 构建变量修改任务提示词(params.stateJson, params.response, [
+            params.calibrationRulesContext, extraPrompt
+        ].filter(Boolean).join('\n\n'));
+        const messages = 规范化文本补全消息链([
+            { role: 'system', content: 构建变量修改任务指引() },
+            { role: gptMode ? 'user' : 'assistant', content: context },
+            { role: 'user', content: `【玩家本次变量修正要求】\n${variableEditRequest}` }
+        ], { 保留System: true, 合并同角色: false });
+        const rawText = await 请求模型文本(apiConfig, messages, {
+            temperature: 0.2, signal, errorDetailLimit: 0, omitProviderErrorFromLogs: true,
+            streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
+        });
+        if (!signal?.aborted) params.onEditReply?.(rawText);
+        const source = 提取首尾思考区段(rawText);
+        const commandsBlock = (source.matched ? source.textWithoutThinking : rawText).match(/<命令>([\s\S]*?)<\/命令>\s*$/u);
+        if (!commandsBlock) throw new Error('变量更新响应缺少完整命令区块');
+        const commands = 解析命令块(commandsBlock[1].trim());
+        if (commandsBlock[1].trim() && commandsBlock[1].trim() !== '[]' && commands.length === 0) {
+            throw new Error('变量更新命令无法解析');
+        }
+        return { commands, reports: [], rawText };
     }
 
     const systemPrompt = 获取内置提示词槽位内容({
@@ -1112,23 +1147,34 @@ export const generateVariableCalibrationUpdate = async (
             ? [{ role: 'system' as const, content: `【附加变量规则】\n${userPromptExtraRules}` }]
             : []),
         { role: 'system', content: `【变量生成COT】\n${variableCotPrompt}` },
-        { role: 'system', content: 构建变量模型输出格式提示词() },
+        { role: 'system', content: params.captureOpeningRequest
+            ? `${构建变量模型输出格式提示词()}\n\n${开局变量补写条件协议}`
+            : 构建变量模型输出格式提示词() },
         { role: gptMode ? 'user' : 'assistant', content: taskPrompt },
         ...(!gptMode ? [构建独立任务触发消息('开始任务', false)] : []),
         { role: 'assistant', content: 构建变量模型COT伪装提示词() || 默认COT伪装历史消息提示词.trim() }
     ], { 保留System: true, 合并同角色: false });
 
+    const openingRequest: VariableCalibrationResult['openingRequest'] = params.captureOpeningRequest ? {} : undefined;
+    const stream = Boolean(onStreamDelta || onStreamEnd);
     const rawText = 使用预取结果
         ? String(prefetchedRawText)
         : await 请求模型文本(apiConfig, messages, {
             temperature: 0.2,
             signal,
             errorDetailLimit: Number.POSITIVE_INFINITY,
-            streamOptions: onStreamDelta || onStreamEnd
+            ...(openingRequest ? {
+                onContinuationPrefix: (prefix: 文本补全续接快照) => { openingRequest.prefix = prefix; },
+                reportActualFinishReason: true
+            } : {}),
+            streamOptions: stream || openingRequest
                 ? {
-                    stream: true,
+                    stream,
                     onDelta: onStreamDelta,
-                    onStreamEnd
+                    onStreamEnd: openingRequest ? (info: 通用流式结束信息) => {
+                        openingRequest.end = info;
+                        onStreamEnd?.(info);
+                    } : onStreamEnd
                 }
                 : undefined
         });
@@ -1137,8 +1183,43 @@ export const generateVariableCalibrationUpdate = async (
     return {
         commands: parsed.commands,
         reports: parsed.reports,
-        rawText
+        rawText,
+        ...(openingRequest ? { openingRequest } : {})
     };
+};
+
+/** 开局只补写指定失败项，不走普通变量生成或自动重发。 */
+export const generateOpeningVariableCommandRepair = async (input: {
+    feedback: string;
+    compactContext: string;
+    continuation?: { prefix: 文本补全续接快照; rawText: string };
+    maxTokens: number;
+    signal?: AbortSignal;
+}, apiConfig: 当前可用接口结构): Promise<{ rawText: string; end?: 通用流式结束信息 }> => {
+    let end: 通用流式结束信息 | undefined;
+    const onEnd = (info: 通用流式结束信息) => { end = info; };
+    const rawText = input.continuation
+        ? await input.continuation.prefix.请求续接({
+            assistantText: input.continuation.rawText,
+            userText: input.feedback,
+            maxTokens: input.maxTokens,
+            signal: input.signal,
+            onEnd
+        })
+        : await 请求模型文本({ ...apiConfig, maxTokens: input.maxTokens }, [
+            { role: 'system', content: 开局变量补写条件协议 },
+            { role: 'user', content: [input.feedback, input.compactContext].filter(Boolean).join('\n\n') }
+        ], {
+            temperature: 0.2,
+            signal: input.signal,
+            disableThinking: true,
+            disableAutoRetry: true,
+            reportActualFinishReason: true,
+            errorDetailLimit: 1024,
+            omitProviderErrorFromLogs: true,
+            streamOptions: { stream: false, onStreamEnd: onEnd }
+        });
+    return { rawText, end };
 };
 
 const 解析说明块 = (text: string): string[] => 解析动态世界块(text);

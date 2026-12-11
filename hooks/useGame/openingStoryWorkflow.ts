@@ -83,13 +83,14 @@ import { 构建世界演变上下文文本, 规范化世界演变命令列表, �
 import { 获取开局小说拆分注入文本, 获取激活小说拆分注入文本 } from '../../services/novelDecompositionInjection';
 import { 同步剧情小说分解时间校准 } from '../../services/novelDecompositionCalibration';
 import { 按功能开关过滤提示词内容, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
-import { 执行变量模型校准工作流 } from './variableModelWorkflow';
+import { 执行变量模型校准工作流, type 变量模型校准结果 } from './variableModelWorkflow';
+import type { 开局变量补写控制, 重试开局变量补写 } from './openingVariableRepairWorkflow';
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './variableCalibrationMerge';
 import { 保护开局生成门派状态 } from './storyState';
 import { 修复开局伙伴社交列表 } from '../../utils/openingCompanion';
 import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
-import { 同步在场NPC当前位置, 同步当前视角在场状态 } from './responseCommandProcessor';
+import { 同步在场NPC当前位置, 同步当前视角在场状态, type 响应命令处理诊断 } from './responseCommandProcessor';
 import { 生成地图更新 } from './mapUpdateWorkflow';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
 import { 渲染开局回合V2 } from '../../engine/storyV2/storyTurnRenderer';
@@ -288,6 +289,7 @@ type 开场剧情生成依赖 = {
     设置开局主剧情进度: (value: any) => void;
     设置开局导演进度: (value: any) => void;
     设置开局变量生成进度: (value: any) => void;
+    读取开局变量模型容量?: 开局变量补写控制['getModelCapacity'];
     设置开局世界演变进度: (value: any) => void;
     设置开局规划进度: (value: any) => void;
     设置开局地图更新进度: (value: any) => void;
@@ -314,7 +316,12 @@ type 开场剧情生成依赖 = {
             免责声明输出提示词?: string;
         };
     });
-    processResponseCommands: (response: GameResponse, baseState?: 开场命令基态, options?: { applyState?: boolean; 补建缺失装备引用?: boolean }) => 开场命令基态;
+    processResponseCommands: (response: GameResponse, baseState?: 开场命令基态, options?: {
+        applyState?: boolean;
+        补建缺失装备引用?: boolean;
+        executionMode?: 'opening-validation';
+        onCommandDiagnostic?: (diagnostic: 响应命令处理诊断) => void;
+    }) => 开场命令基态;
     规范化环境信息: (envLike?: any) => 环境信息结构;
     规范化剧情状态: (raw?: any, envLike?: any) => 剧情系统结构;
     规范化剧情规划状态: (raw?: any) => 剧情规划结构;
@@ -797,12 +804,12 @@ export const 执行开场剧情生成工作流 = async (
         const 开局规划分析非流式输出 = 开局全局非流式输出 || 开局功能模型占位?.规划分析非流式输出 === true;
         const 开局地图更新非流式输出 = 开局全局非流式输出 || 开局功能模型占位?.地图自动更新非流式输出 === true;
         const 开局独立阶段自动重试已启用 = deps.游戏设置启用自动重试(openingGameConfig);
-        const 请求开局阶段失败决策 = async (stageLabel: string, errorText: string): Promise<'retry' | 'skip'> => {
+        const 请求开局阶段失败决策 = async (stageLabel: string, errorText: string, retryHint?: string): Promise<'retry' | 'skip'> => {
             const message = [
                 `${stageLabel}请求失败：`,
                 formatGenerationErrorForDisplay(errorText || '未知错误'),
                 '',
-                '选择“重试”会重新执行当前阶段；选择“跳过”会继续后续阶段。'
+                retryHint || '选择“重试”会重新执行当前阶段；选择“跳过”会继续后续阶段。'
             ].join('\n');
             if (typeof window !== 'undefined') {
                 return window.confirm(`${message}\n\n按“确定”重试，按“取消”跳过。`) ? 'retry' : 'skip';
@@ -817,6 +824,7 @@ export const 执行开场剧情生成工作流 = async (
             onAutoRetry?: (attempt: number, maxAttempts: number, reason: string) => void;
             onError?: (errorText: string) => void;
             onSkip?: (errorText: string) => void;
+            retryHint?: () => string | undefined;
             getErrorText?: (error: any) => string;
         }): Promise<{ completed: boolean; result?: T }> => {
             let manualAttempt = 0;
@@ -850,7 +858,7 @@ export const 执行开场剧情生成工作流 = async (
                             || '未知错误'
                         );
                     params.onError?.(errorText);
-                    const decision = await 请求开局阶段失败决策(params.stageLabel, errorText);
+                    const decision = await 请求开局阶段失败决策(params.stageLabel, errorText, params.retryHint?.());
                     检查开局请求();
                     if (decision === 'retry') {
                         continue;
@@ -901,6 +909,65 @@ export const 执行开场剧情生成工作流 = async (
         };
         const 设置开局变量生成进度 = (progress: any) => {
             deps.设置开局变量生成进度(附加开局阶段运行信息('variable', progress, openingVariableInfo));
+        };
+        const 执行开局变量阶段 = async (
+            firstText: string,
+            retryText: (attempt: number) => string,
+            run: (repair: 开局变量补写控制) => Promise<变量模型校准结果 | null>
+        ) => {
+            let retryRepair: 重试开局变量补写 | undefined;
+            const repair: 开局变量补写控制 = {
+                assertCurrent: 检查开局请求,
+                getModelCapacity: deps.读取开局变量模型容量,
+                onPrepared: retry => { 检查开局请求(); retryRepair = retry; },
+                onProgress: ({ retainedCount, usedCompact, targetCount }) => {
+                    检查开局请求();
+                    设置开局变量生成进度({ phase: 'start', text: `已保留 ${retainedCount} 条，正在${usedCompact ? '用精简上下文' : '续接'}补写 ${targetCount} 条（尚未写入）。` });
+                }
+            };
+            try {
+                return await 执行可重试开局阶段({
+                    stageLabel: '开局变量生成',
+                    beforeAttempt: attempt => {
+                        if (!retryRepair) 设置开局变量生成进度({ phase: 'start', text: attempt > 1 ? retryText(attempt) : firstText });
+                    },
+                    onAutoRetry: (attempt, maxAttempts, reason) => 设置开局变量生成进度({
+                        phase: 'start', text: `开局变量生成请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
+                    }),
+                    run: () => retryRepair ? retryRepair() : run(repair),
+                    retryHint: () => retryRepair ? '选择“重试”会保留其余命令，只补写仍未通过的命令；选择“跳过”不会写入本批变量命令。' : undefined,
+                    onError: errorText => 设置开局变量生成进度({
+                        phase: 'error', text: `${errorText || '开局变量生成失败'}\n${retryRepair ? '等待选择：重试补写，或跳过继续。' : '等待选择：重试当前阶段，或跳过继续。'}`
+                    }),
+                    onSkip: errorText => 设置开局变量生成进度({
+                        phase: 'skipped', text: retryRepair ? '已跳过开局变量补写，本批变量命令未写入。'
+                            : `开局变量生成失败，已按用户选择跳过。${errorText ? `\n${errorText}` : ''}`
+                    }),
+                    getErrorText: error => error?.message || '开局变量生成失败'
+                });
+            } finally {
+                retryRepair = undefined;
+            }
+        };
+        const 开局变量补写完成文本 = (result: 变量模型校准结果 | null | undefined) => {
+            const summary = result?.openingRepair;
+            if (!summary) return undefined;
+            const omitted = summary.omittedCount ? `，未落地 ${summary.omittedCount} 条不适用的命令` : '';
+            return `开局变量生成完成：保留 ${summary.retainedCount} 条，补写 ${summary.repairedCount ?? summary.targetCount} 条${omitted}。`;
+        };
+        const 构建开局变量落地预检 = (response: GameResponse, base: 开场命令基态, storyCommands: TavernCommand[] = []): NonNullable<开局变量补写控制['validateExecution']> => commands => {
+            检查开局请求();
+            const diagnostics: ReturnType<NonNullable<开局变量补写控制['validateExecution']>>[number][] = [];
+            deps.processResponseCommands({ ...response, tavern_commands: [...storyCommands, ...commands] }, base, {
+                applyState: false,
+                executionMode: 'opening-validation',
+                onCommandDiagnostic: ({ status, commandIndex, code, reason }) => {
+                    if (status === 'rejected' && typeof commandIndex === 'number' && commandIndex >= storyCommands.length) {
+                        diagnostics.push({ index: commandIndex - storyCommands.length, code, reason: reason || '命令未通过落地校验' });
+                    }
+                }
+            });
+            return diagnostics;
         };
         const 设置开局世界演变进度 = (progress: any) => {
             deps.设置开局世界演变进度(附加开局阶段运行信息('world', progress, openingWorldInfo));
@@ -1339,23 +1406,10 @@ export const 执行开场剧情生成工作流 = async (
                 const openingVarPlanForVar = typeof displayAiData?.t_var_plan === 'string'
                     ? displayAiData.t_var_plan.trim()
                     : '';
-                const variableStage = await 执行可重试开局阶段({
-                    stageLabel: '开局变量生成',
-                    beforeAttempt: (attempt) => {
-                        设置开局变量生成进度({
-                            phase: 'start',
-                            text: attempt > 1
-                                ? `正在重新生成 2.0 开局变量...（第 ${attempt} 次手动重试）`
-                                : '正在生成并校准 2.0 开局变量...'
-                        });
-                    },
-                    onAutoRetry: (attempt, maxAttempts, reason) => {
-                        设置开局变量生成进度({
-                            phase: 'start',
-                            text: `开局变量生成请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
-                        });
-                    },
-                    run: async () => {
+                const variableStage = await 执行开局变量阶段(
+                    '正在生成并校准 2.0 开局变量...',
+                    attempt => `正在重新生成 2.0 开局变量...（第 ${attempt} 次手动重试）`,
+                    async (openingVariableRepair) => {
                         const base = 构建2_0开局命令基态();
                         const openingCurrentGameTime = 环境时间转标准串(base.环境) || initialGameTime;
                         const openingVariableAudit = 构建开局变量生成审计重点({ fandomEnabled: false });
@@ -1397,6 +1451,7 @@ export const 执行开场剧情生成工作流 = async (
                                 extraPromptAppend: variableExtraPrompt,
                                 openingConfig: options?.开局配置,
                                 isOpeningRound: true,
+                                openingVariableRepair: { ...openingVariableRepair, validateExecution: 构建开局变量落地预检(displayAiData, base) },
                                 openingTaskContext: {
                                     currentGameTime: openingCurrentGameTime,
                                     openingRoleSetupText,
@@ -1419,21 +1474,8 @@ export const 执行开场剧情生成工作流 = async (
                                 gameConfig: deps.gameConfig
                             }
                         );
-                    },
-                    onError: (errorText) => {
-                        设置开局变量生成进度({
-                            phase: 'error',
-                            text: `${errorText || '开局变量生成失败'}\n等待选择：重试当前阶段，或跳过继续。`
-                        });
-                    },
-                    onSkip: (errorText) => {
-                        设置开局变量生成进度({
-                            phase: 'skipped',
-                            text: `开局变量生成失败，已按用户选择跳过。${errorText ? `\n${errorText}` : ''}`
-                        });
-                    },
-                    getErrorText: (error: any) => error?.message || '开局变量生成失败'
-                });
+                    }
+                );
                 检查开局请求();
                 const openingVariableResult = variableStage.result;
                 const variableStartIndex = (Array.isArray(displayAiData.tavern_commands) ? displayAiData.tavern_commands.length : 0) + 1;
@@ -1446,14 +1488,14 @@ export const 执行开场剧情生成工作流 = async (
                         应用2_0开局增量命令(variableCommands);
                         设置开局变量生成进度({
                             phase: 'done',
-                            text: `开局变量生成完成，应用 ${variableCommands.length} 条变量命令并并入状态。`,
+                            text: 开局变量补写完成文本(openingVariableResult) || `开局变量生成完成，应用 ${variableCommands.length} 条变量命令并并入状态。`,
                             rawText: typeof openingVariableResult.rawText === 'string' ? openingVariableResult.rawText : '',
                             commandTexts: 构建带索引命令文本(variableCommands, variableStartIndex)
                         });
                     } else {
                         设置开局变量生成进度({
                             phase: 'done',
-                            text: '开局变量生成完成，本次未产生额外变量命令。',
+                            text: 开局变量补写完成文本(openingVariableResult) || '开局变量生成完成，本次未产生额外变量命令。',
                             rawText: typeof openingVariableResult?.rawText === 'string' ? openingVariableResult.rawText : ''
                         });
                     }
@@ -2490,23 +2532,10 @@ export const 执行开场剧情生成工作流 = async (
         }
 
         if (接口配置是否可用(openingVariableApi)) {
-            const variableStage = await 执行可重试开局阶段({
-                stageLabel: '开局变量生成',
-                beforeAttempt: (attempt) => {
-                    设置开局变量生成进度({
-                        phase: 'start',
-                        text: attempt > 1
-                            ? `正在重新生成开局变量...（第 ${attempt} 次手动重试）`
-                            : (开局文章优化变量可并行 ? '正在并行生成开局变量...' : '正在生成开局变量...')
-                    });
-                },
-                onAutoRetry: (attempt, maxAttempts, reason) => {
-                    设置开局变量生成进度({
-                        phase: 'start',
-                        text: `开局变量生成请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
-                    });
-                },
-                run: async () => {
+            const variableStage = await 执行开局变量阶段(
+                开局文章优化变量可并行 ? '正在并行生成开局变量...' : '正在生成开局变量...',
+                attempt => `正在重新生成开局变量...（第 ${attempt} 次手动重试）`,
+                async (openingVariableRepair) => {
                     const openingCurrentGameTime = 环境时间转标准串(simulatedOpeningState.环境) || '未知时间';
                     const openingVariableAudit = 构建开局变量生成审计重点({
                         fandomEnabled: openingRuntimeFandomBundle.enabled
@@ -2551,6 +2580,7 @@ export const 执行开场剧情生成工作流 = async (
                             extraPromptAppend: variableExtraPrompt,
                             openingConfig: options?.开局配置,
                             isOpeningRound: true,
+                            openingVariableRepair: { ...openingVariableRepair, validateExecution: 构建开局变量落地预检(responseForExecution, commandBaseState, responseForExecution.tavern_commands || []) },
                             openingTaskContext: {
                                 currentGameTime: openingCurrentGameTime,
                                 openingRoleSetupText,
@@ -2573,21 +2603,9 @@ export const 执行开场剧情生成工作流 = async (
                             gameConfig: deps.gameConfig
                         }
                     );
-                },
-                onError: (errorText) => {
-                    设置开局变量生成进度({
-                        phase: 'error',
-                        text: `${errorText || '开局变量生成失败'}\n等待选择：重试当前阶段，或跳过继续。`
-                    });
-                },
-                onSkip: (errorText) => {
-                    设置开局变量生成进度({
-                        phase: 'skipped',
-                        text: `开局变量生成失败，已按用户选择跳过。${errorText ? `\n${errorText}` : ''}`
-                    });
-                },
-                getErrorText: (error: any) => error?.message || '开局变量生成失败'
-            });
+                }
+            );
+            检查开局请求();
             const openingVariableResult = variableStage.result;
             const openingVariableStartIndex = (Array.isArray(responseForExecution.tavern_commands) ? responseForExecution.tavern_commands.length : 0) + 1;
             if (variableStage?.completed) {
@@ -2596,9 +2614,8 @@ export const 执行开场剧情生成工作流 = async (
                     : [];
                 设置开局变量生成进度({
                     phase: 'done',
-                    text: variableCommands.length > 0
-                        ? '开局变量生成完成。'
-                        : '开局变量生成完成，本次未产生额外变量命令。',
+                    text: 开局变量补写完成文本(openingVariableResult) || (variableCommands.length > 0
+                        ? '开局变量生成完成。' : '开局变量生成完成，本次未产生额外变量命令。'),
                     rawText: typeof openingVariableResult?.rawText === 'string' ? openingVariableResult.rawText : '',
                     commandTexts: 构建带索引命令文本(variableCommands, openingVariableStartIndex)
                 });
@@ -2614,7 +2631,7 @@ export const 执行开场剧情生成工作流 = async (
                     立即并入开局变量状态(responseForExecution);
                     设置开局变量生成进度({
                         phase: 'done',
-                        text: '开局变量生成完成，并已立即并入前台初始化状态。',
+                        text: 开局变量补写完成文本(openingVariableResult) || '开局变量生成完成，并已立即并入前台初始化状态。',
                         rawText: typeof openingVariableResult?.rawText === 'string' ? openingVariableResult.rawText : '',
                         commandTexts: 构建带索引命令文本(variableCommands, openingVariableStartIndex)
                     });

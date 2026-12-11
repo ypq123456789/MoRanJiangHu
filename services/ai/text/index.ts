@@ -22,6 +22,7 @@ export {
     generateWorldFoundationData,
     generateStoryResponse,
     generateVariableCalibrationUpdate,
+    generateOpeningVariableCommandRepair,
     generateNpcSecretPartDescriptionPatch,
     generateWorldData,
     generateWorldEvolutionUpdate,

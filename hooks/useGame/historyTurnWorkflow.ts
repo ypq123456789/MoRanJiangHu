@@ -131,7 +131,7 @@ type 历史回合工作流依赖 = {
         parsedResponse: GameResponse;
     }) => Promise<GameResponse>;
     应用并同步记忆系统: (memory: 记忆系统结构, options?: { 静默总结提示?: boolean }) => void;
-    performAutoSave: (snapshot?: any) => Promise<void>;
+    performAutoSave: (snapshot?: any) => Promise<unknown>;
     设置剧情: (value: 剧情系统结构) => void;
     设置历史记录: (value: 聊天记录结构[]) => void;
     设置玩家门派: (value: 详细门派结构) => void;

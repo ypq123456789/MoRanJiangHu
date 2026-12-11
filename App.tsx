@@ -3302,6 +3302,10 @@ const App: React.FC = () => {
                                     onStop={actions.handleStop}
                                     onCancelVariableGeneration={actions.handleCancelVariableGeneration}
                                     onRetryLatestVariableGeneration={actions.handleRetryLatestVariableGeneration}
+                                    onEditLatestVariables={actions.handleEditLatestVariables}
+                                    onUndoLatestVariableEdit={actions.handleUndoLatestVariableEdit}
+                                    canEditLatestVariables={meta.canEditLatestVariables}
+                                    variableEditUndoCount={meta.variableEditUndoCount}
                                     variableQueueGeneration={meta.variableQueueGeneration}
                                     onRetryLatestStage={actions.handleRetryLatestStage}
                                     onRegenerate={actions.handleRegenerate}

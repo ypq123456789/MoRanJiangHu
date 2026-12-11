@@ -1,48 +1,54 @@
 import type {
     GameResponse,
-    女主剧情规划结构,
     OpeningConfig,
-    详细门派结构,
-    世界数据结构,
-    剧情系统结构,
-    战斗状态结构,
-    环境信息结构,
-    聊天记录结构,
-    角色数据结构,
-    叙事状态结构
+    TavernCommand
 } from '../../types';
 import { recordDiagnosticLog, type DiagnosticLogLevel } from '../../services/diagnosticLog';
 import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
-
-type 回合快照结构 = {
-    玩家输入: string;
-    游戏时间: string;
-    回档前状态: {
-        角色: 角色数据结构;
-        环境: 环境信息结构;
-        社交: any[];
-        世界: 世界数据结构;
-        战斗: 战斗状态结构;
-        玩家门派: 详细门派结构;
-        任务列表: any[];
-        约定列表: any[];
-        剧情: 剧情系统结构;
-        女主剧情规划?: 女主剧情规划结构;
-        记忆系统?: any;
-        叙事平静值?: 叙事状态结构;
-    };
-    回档前持久态?: {
-        视觉设置?: any;
-        场景图片档案?: any;
-    };
-    回档前历史: 聊天记录结构[];
-};
+import { 变量修改未应用, type VariableEditChange } from './variableEditState';
+import type { 响应命令处理状态 } from './responseCommandProcessor';
+import type { 回合快照结构 } from './turnSnapshot';
 
 type 变量生成进度 = {
     phase: 'start' | 'done' | 'error' | 'skipped' | 'cancelled';
     text?: string;
     rawText?: string;
     commandTexts?: string[];
+    changes?: VariableEditChange[];
+};
+
+type 变量校准参数 = {
+    isCurrent?: () => boolean;
+    snapshot: 回合快照结构;
+    parsedResponse: GameResponse;
+    mergeTargetResponse?: GameResponse;
+    displayResponse?: GameResponse;
+    rawText: string;
+    playerInput: string;
+    inputTokens?: number;
+    responseDurationSec?: number;
+    worldEvolutionUpdated?: boolean;
+    extraPromptAppend?: string;
+    /** 省次数模式：复用主剧情请求里已经带回的本阶段原始输出。 */
+    prefetchedRawText?: string;
+    onProgress?: (progress: 变量生成进度) => void;
+};
+
+export type 变量修改上下文 = {
+    state: 响应命令处理状态;
+    response: GameResponse;
+    playerInput: string;
+};
+
+export type 变量修改参数 = {
+    request: string;
+    isCurrent: () => boolean;
+    onProgress?: (progress: 变量生成进度) => void;
+    readContext: () => 变量修改上下文;
+    apply: (context: 变量修改上下文, commands: TavernCommand[], signal: AbortSignal) => Promise<{
+        changes: VariableEditChange[];
+        saved: boolean;
+    }>;
 };
 
 type 变量生成工作流依赖 = {
@@ -65,7 +71,7 @@ type 变量生成工作流依赖 = {
     获取变量计算接口配置: (apiConfig: any) => any;
     接口配置是否可用: (api: any) => boolean;
     序列化变量生成命令: (cmd: any) => string;
-    使用快照重建解析回合: (snapshot: any, parsed: GameResponse, rawText: string, options?: any) => Promise<void>;
+    使用快照重建解析回合: (snapshot: 回合快照结构, parsed: GameResponse, rawText: string, options?: any) => Promise<void>;
 };
 
 const 构建基础状态 = (snapshot: 回合快照结构, 深拷贝: <T>(value: T) => T) => ({
@@ -124,28 +130,26 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
             .filter(Boolean)
     );
 
-    const 执行变量校准并合并响应 = async (params: {
-        snapshot: 回合快照结构;
-        parsedResponse: GameResponse;
-        mergeTargetResponse?: GameResponse;
-        displayResponse?: GameResponse;
-        rawText: string;
-        playerInput: string;
-        inputTokens?: number;
-        responseDurationSec?: number;
-        worldEvolutionUpdated?: boolean;
-        extraPromptAppend?: string;
-        /** 省次数模式：复用主剧情请求里已经带回的本阶段原始输出。 */
-        prefetchedRawText?: string;
-        onProgress?: (progress: 变量生成进度) => void;
-    }) => {
+    const 执行变量校准请求 = async (params: 变量校准参数 | 变量修改参数) => {
+        const edit = 'request' in params;
+        if (edit && deps.variableGenerationAbortControllerRef.current) {
+            throw new 变量修改未应用('变量生成进行中，请稍后再试。');
+        }
+        let editReply: string | undefined;
+        const report = (progress: 变量生成进度) => {
+            if (edit && params.isCurrent() === false) return;
+            // 模型原文只进入本次队列结果，不作为状态文案、诊断日志或存档数据。
+            const showReply = edit && editReply && progress.phase !== 'start' && progress.phase !== 'cancelled';
+            params.onProgress?.(showReply ? { ...progress, rawText: editReply } : progress);
+        };
+        if (edit && params.isCurrent?.() === false) return null;
         if (!deps.变量生成功能已启用(deps.apiConfig)) {
-            params.onProgress?.({ phase: 'skipped', text: '变量生成功能已关闭，已跳过。' });
+            report({ phase: 'skipped', text: '变量生成功能已关闭，已跳过。' });
             return null;
         }
         const variableApi = deps.获取变量计算接口配置(deps.apiConfig);
         if (!deps.接口配置是否可用(variableApi)) {
-            params.onProgress?.({ phase: 'skipped', text: '变量生成接口未配置，已跳过。' });
+            report({ phase: 'skipped', text: '变量生成接口未配置，已跳过。' });
             return null;
         }
         if (deps.variableGenerationAbortControllerRef.current) {
@@ -154,8 +158,8 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
         const controller = new AbortController();
         deps.variableGenerationAbortControllerRef.current = controller;
         deps.set变量生成中(true);
-        params.onProgress?.({ phase: 'start', text: '正在执行独立变量生成...' });
-        记录变量生成诊断('info', 'start', {
+        report({ phase: 'start', text: edit ? '正在准备本次变量修改...' : '正在执行独立变量生成...' });
+        记录变量生成诊断('info', 'start', edit ? { edit: true } : {
             playerInputLength: params.playerInput?.length || 0,
             rawTextLength: params.rawText?.length || 0,
             parsedCommandCount: Array.isArray(params.parsedResponse?.tavern_commands) ? params.parsedResponse.tavern_commands.length : 0,
@@ -169,6 +173,10 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                 const now = Date.now();
                 if (!force && now - 最近流式进度时间 < 变量流式进度间隔毫秒) return;
                 最近流式进度时间 = now;
+                if (edit) {
+                    if (!controller.signal.aborted) report({ phase: 'start', text: '正在根据当前变量生成修改命令...' });
+                    return;
+                }
                 const preview = 截断变量流式预览(最近流式文本);
                 params.onProgress?.({ phase: 'start', text: preview, rawText: preview });
             };
@@ -243,20 +251,23 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
             let 流式空闲重置回调: (() => void) | null = null;
 
             if (deps.世界演变进行中Ref.current) {
-                params.onProgress?.({ phase: 'start', text: '等待世界演变完成后再开始变量生成...' });
+                report({ phase: 'start', text: '等待世界演变完成后再开始变量生成...' });
                 记录变量生成诊断('info', 'wait-world-evolution');
                 await 执行带超时('等待世界演变完成', 等待世界演变超时毫秒, () => deps.等待世界演变空闲(controller.signal, 等待世界演变超时毫秒));
             }
             const worldEvolutionEnabled = deps.世界演变功能已开启();
-            const calibrationResponse = params.parsedResponse;
-            const mergeTargetResponse = params.mergeTargetResponse || params.parsedResponse;
-            const displayResponse = params.displayResponse || mergeTargetResponse;
-            const recentRounds = deps.收集最近变量生成上下文(
+            if (edit && params.isCurrent?.() === false) return null;
+            if (edit) controller.signal.throwIfAborted();
+            const editContext = edit ? params.readContext() : null;
+            const calibrationResponse = edit ? editContext!.response : params.parsedResponse;
+            const mergeTargetResponse = edit ? calibrationResponse : params.mergeTargetResponse || calibrationResponse;
+            const displayResponse = edit ? calibrationResponse : params.displayResponse || mergeTargetResponse;
+            const recentRounds = edit ? [] : deps.收集最近变量生成上下文(
                 Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史 : [],
                 2
             );
-            const isOpeningRound = (Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史.length : 0) <= 1;
-            params.onProgress?.({ phase: 'start', text: '正在请求变量模型...' });
+            const isOpeningRound = !edit && (Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史.length : 0) <= 1;
+            report({ phase: 'start', text: edit ? '正在请求变量模型核对修改要求...' : '正在请求变量模型...' });
             const variableApi = deps.获取变量计算接口配置(deps.apiConfig);
             记录变量生成诊断('info', 'request-model', {
                 apiName: variableApi?.名称 || '',
@@ -270,18 +281,24 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                 || deps.apiConfig?.功能模型占位?.变量计算非流式输出 === true;
             const variableCalibration = await 执行变量模型带流式空闲超时(() => deps.执行变量模型校准工作流(
                 {
-                    playerInput: params.playerInput,
+                    playerInput: edit ? editContext!.playerInput : params.playerInput,
                     parsedResponse: calibrationResponse,
-                    baseState: 构建基础状态(params.snapshot, deps.深拷贝),
+                    baseState: edit ? editContext!.state : 构建基础状态(params.snapshot, deps.深拷贝),
                     promptPool: deps.prompts,
                     worldEvolutionEnabled,
                     builtinPromptEntries: deps.内置提示词列表,
-                    worldEvolutionUpdated: params.worldEvolutionUpdated === true,
+                    worldEvolutionUpdated: !edit && params.worldEvolutionUpdated === true,
                     worldbooks: deps.世界书列表,
                     openingConfig: deps.开局配置,
                     signal: controller.signal,
-                    extraPromptAppend: params.extraPromptAppend,
-                    prefetchedRawText: params.prefetchedRawText,
+                    extraPromptAppend: edit ? undefined : params.extraPromptAppend,
+                    prefetchedRawText: edit ? undefined : params.prefetchedRawText,
+                    ...(edit ? {
+                        variableEditRequest: params.request,
+                        onEditReply: (text: string) => {
+                            if (!controller.signal.aborted && params.isCurrent() && text.trim()) editReply = text;
+                        }
+                    } : {}),
                     recentRounds,
                     isOpeningRound,
                     onStreamDelta: 变量计算非流式
@@ -304,11 +321,31 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                 commandCount: Array.isArray(variableCalibration?.commands) ? variableCalibration.commands.length : 0,
                 reportCount: Array.isArray(variableCalibration?.reports) ? variableCalibration.reports.length : 0
             });
+            if (edit && params.isCurrent?.() === false) return null;
             if (controller.signal.aborted) {
-                params.onProgress?.({ phase: 'cancelled', text: '已取消本次变量生成。你可以基于当前正文稍后继续生成。', rawText: 最近流式文本 });
+                report(edit
+                    ? { phase: 'cancelled', text: '已取消本次变量修改，保留原有变量结果。' }
+                    : { phase: 'cancelled', text: '已取消本次变量生成。你可以基于当前正文稍后继续生成。', rawText: 最近流式文本 });
                 记录变量生成诊断('warn', 'cancelled-after-response', {
                     latestStreamLength: 最近流式文本.length
                 });
+                return null;
+            }
+            if (edit) {
+                if (!variableCalibration?.commands.length) {
+                    report({ phase: 'skipped', text: '模型未给出可应用的新变量命令，已保留原结果。' });
+                    return null;
+                }
+                report({ phase: 'start', text: '正在校验修改并保存当前进度...' });
+                const { changes, saved } = await params.apply(editContext!, variableCalibration.commands, controller.signal);
+                if (changes.length) {
+                    // 此刻已经写入游戏，保存期间的取消不能再把结果说成「未修改」。
+                    report({ phase: 'done', changes, text: saved
+                        ? `实际修改 ${changes.length} 项，已自动保存。`
+                        : `实际修改 ${changes.length} 项，但自动保存失败。请手动保存，不要重复提交。` });
+                } else {
+                    report({ phase: 'skipped', text: '校验后变量没有变化，已保留当前状态。' });
+                }
                 return null;
             }
             if (!variableCalibration || (
@@ -349,6 +386,22 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                 variableCalibration
             };
         } catch (error: any) {
+            if (edit) {
+                if (params.isCurrent?.() === false) return null;
+                if (!(error instanceof 变量修改未应用) && ((controller.signal.aborted && error?.name !== 'TimeoutError') || error?.name === 'AbortError')) {
+                    report({ phase: 'cancelled', text: '已取消本次变量修改，保留原有变量结果。' });
+                    return null;
+                }
+                const status = Number(error?.status);
+                const message = error instanceof 变量修改未应用
+                    ? error.message
+                    : error?.name === 'TimeoutError' || error?.name === 'StreamIntegrityError'
+                        ? error.message
+                        : `修改变量请求失败${status >= 400 && status < 600 ? `（HTTP ${status}）` : ''}，未应用模型结果。请检查变量生成接口或稍后重试。`;
+                记录变量生成诊断('error', 'edit-failed', { status: status || undefined });
+                report({ phase: 'error', text: message });
+                throw new 变量修改未应用(message);
+            }
             if (error?.name === 'AbortError') {
                 params.onProgress?.({ phase: 'cancelled', text: '已取消本次变量生成。你可以基于当前正文稍后继续生成。' });
                 记录变量生成诊断('warn', 'abort', {
@@ -381,22 +434,10 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
         }
     };
 
-    const 后台执行变量校准 = async (params: {
-        isCurrent?: () => boolean;
-        snapshot: 回合快照结构;
-        parsedResponse: GameResponse;
-        mergeTargetResponse?: GameResponse;
-        displayResponse?: GameResponse;
-        rawText: string;
-        playerInput: string;
-        inputTokens?: number;
-        responseDurationSec?: number;
-        worldEvolutionUpdated?: boolean;
-        extraPromptAppend?: string;
-        /** 省次数模式：复用主剧情请求里已经带回的本阶段原始输出。 */
-        prefetchedRawText?: string;
-        onProgress?: (progress: 变量生成进度) => void;
-    }) => {
+    const 执行变量校准并合并响应 = (params: 变量校准参数) => 执行变量校准请求(params);
+    const 后台执行变量修改 = async (params: 变量修改参数) => { await 执行变量校准请求(params); };
+
+    const 后台执行变量校准 = async (params: 变量校准参数) => {
         const calibration = await 执行变量校准并合并响应(params);
         if (params.isCurrent?.() === false || !calibration?.mergedParsed || !calibration.variableCalibration) {
             return;
@@ -464,6 +505,7 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
     };
 
     return {
+        后台执行变量修改,
         后台执行变量校准,
         执行变量校准并合并响应,
         执行重解析变量校准
