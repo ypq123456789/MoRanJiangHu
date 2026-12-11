@@ -141,9 +141,12 @@ export const countOpenAITextTokens = (text: string, model?: string): number => {
 
 export const countOpenAIChatMessagesTokensWithBreakdown = (
     messages: OpenAI聊天消息结构[],
-    model?: string
+    model?: string,
+    options?: { cache?: boolean }
 ): OpenAI聊天消息Token统计 => {
     const encoding = 解析OpenAI编码名称(model);
+    // 有些一次性请求上下文不应成为跨会话的 Token 缓存键。
+    const count = (text: string) => options?.cache === false ? 估算文本Token数量(text, encoding) : 按编码统计文本Token(text, encoding);
     const normalizedMessages = (Array.isArray(messages) ? messages : []).map((item) => ({
         role: typeof item?.role === 'string' ? item.role.trim() : '',
         content: typeof item?.content === 'string' ? item.content : '',
@@ -151,10 +154,10 @@ export const countOpenAIChatMessagesTokensWithBreakdown = (
     }));
 
     const items = normalizedMessages.map<OpenAI聊天消息Token明细>((item) => {
-        const roleTokens = 按编码统计文本Token(item.role, encoding);
-        const contentTokens = 按编码统计文本Token(item.content, encoding);
+        const roleTokens = count(item.role);
+        const contentTokens = count(item.content);
         const nameTokens = item.name
-            ? 按编码统计文本Token(item.name, encoding) + OpenAI名称额外开销
+            ? count(item.name) + OpenAI名称额外开销
             : 0;
         const wrapperTokens = OpenAI消息固定开销;
         return {
@@ -185,8 +188,9 @@ export const countOpenAIChatMessagesTokensWithBreakdown = (
 
 export const countOpenAIChatMessagesTokens = (
     messages: OpenAI聊天消息结构[],
-    model?: string
-): number => countOpenAIChatMessagesTokensWithBreakdown(messages, model).totalTokens;
+    model?: string,
+    options?: { cache?: boolean }
+): number => countOpenAIChatMessagesTokensWithBreakdown(messages, model, options).totalTokens;
 
 export const estimateTextTokens = (text: string, model?: string): number => (
     countOpenAITextTokens(text, model)

@@ -1672,13 +1672,10 @@ const 标准化命令对象列表 = (raw: any): 标准命令结构[] => {
     return [];
 };
 
-/**
- * 预处理命令文本：清理 JS 风格注释和简单算术表达式，使其成为合法 JSON。
- */
-const 预处理命令文本 = (input: string): string => {
-    // 1. 移除字符串外的单行注释 (// ...)
+/** 移除字符串外的单行注释 (// ...)，与开局补写的完整性检查共享。 */
+export const 移除命令单行注释 = (input: string): string => {
     const lines = input.replace(/\r\n/g, '\n').split('\n');
-    const cleaned = lines.map(line => {
+    return lines.map(line => {
         let inString = false;
         let escaped = false;
         for (let i = 0; i < line.length; i++) {
@@ -1696,8 +1693,12 @@ const 预处理命令文本 = (input: string): string => {
         }
         return line;
     }).join('\n');
+};
 
-    // 2. 将字符串外的简单算术表达式 (如 100 + 13*22 + 3*10) 求值为数字
+/** 预处理命令文本：清理 JS 风格注释和简单算术表达式，使其成为合法 JSON。 */
+const 预处理命令文本 = (input: string): string => {
+    const cleaned = 移除命令单行注释(input);
+    // 将字符串外的简单算术表达式 (如 100 + 13*22 + 3*10) 求值为数字
     //    匹配 value 位置的纯数字算术表达式（仅含 +, -, *, / 和数字空格）
     return cleaned.replace(
         /(:\s*)([0-9][0-9+\-*/ ]+[0-9])\s*(?=[,}\]\n])/g,

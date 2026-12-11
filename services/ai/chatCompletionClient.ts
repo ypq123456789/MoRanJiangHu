@@ -77,6 +77,17 @@ export type 通用流式结束信息 = {
     usage?: 通用Token用量;
 };
 
+export type 文本补全续接快照 = {
+    readonly messages: readonly Readonly<通用消息>[];
+    readonly 请求续接: (args: {
+        assistantText: string;
+        userText: string;
+        maxTokens: number;
+        signal?: AbortSignal;
+        onEnd?: (info: 通用流式结束信息) => void;
+    }) => Promise<string>;
+};
+
 export const 提取响应Token用量 = (json: any): 通用Token用量 | undefined => {
     if (!json || typeof json !== 'object') return undefined;
     const usage = (json.usage && typeof json.usage === 'object' ? json.usage : null)
@@ -139,6 +150,21 @@ export type 模型请求附加选项 = {
     stripReasoning?: boolean;
     prefixMode?: boolean;
     glmHTMLCommentThinking?: boolean;
+    omitProviderErrorFromLogs?: boolean;
+};
+
+type 序列化文本消息链 = { messages: readonly unknown[]; system?: unknown };
+
+type 文本请求附加选项 = 模型请求附加选项 & {
+    reportActualFinishReason?: boolean;
+    continuation?: { maxTokens: number; serialized: 序列化文本消息链 };
+};
+
+type 文本请求结果 = {
+    text: string;
+    messages: readonly 通用消息[];
+    serialized: 序列化文本消息链;
+    prefixMode?: boolean;
 };
 
 type 请求协议类型 = 'openai' | 'deepseek' | 'glm';
@@ -605,6 +631,10 @@ const 是否Gemini接口地址 = (baseUrlRaw: string): boolean => {
     const baseUrl = (baseUrlRaw || '').toLowerCase();
     return baseUrl.includes('generativelanguage.googleapis.com') || baseUrl.includes('googleapis.com');
 };
+
+// Interactions 是后台研究任务，其传输请求不支持显式的输出 Token 上限。
+export const 文本接口支持限制补写输出 = (apiConfig: 当前可用接口结构): boolean =>
+    !(是否GeminiDeepResearch模型(apiConfig.model) && 是否Gemini接口地址(apiConfig.baseUrl));
 
 const 构建GeminiInteractions端点 = (baseUrlRaw: string): string => {
     const base = 清理末尾斜杠(baseUrlRaw || '');
@@ -2085,20 +2115,29 @@ const 写入流式诊断日志 = (message: string, detail?: Record<string, unkno
     }
 };
 
+const 读取真实非流式结束信息 = (payload: any, enabled?: boolean): Pick<通用流式结束信息, 'finishReason'> | undefined => {
+    if (!enabled) return undefined;
+    const reason = payload?.choices?.[0]?.finish_reason ?? payload?.choices?.[0]?.finishReason
+        ?? payload?.stop_reason ?? payload?.candidates?.[0]?.finishReason ?? payload?.promptFeedback?.blockReason
+        ?? payload?.finish_reason ?? payload?.finishReason;
+    return { finishReason: typeof reason === 'string' ? reason.trim() || undefined : undefined };
+};
+
 /**
- * 拿到的已经是**完整响应体**（服务端不支持流式而降级、或 Gemini Interactions 轮询完成），
- * 此时必须把 onStreamEnd 一并回填为「完整」：
- * - 只回填 onDelta 的话，上层的流式完整性保护收不到结束信息，
- *   无法区分「完整但非流式」与「中途被掐断」；
- * - 非流式响应体本身没有 [DONE] 可等，语义上就是 sawDone: true。
+ * 非流式响应体无需等待 [DONE]。默认保留既有的 stop 回填；需要判断截断的调用可读取真实结束原因，
+ * 即使上游没有附带原因或只返回结束信息而没有正文，也不伪造 stop。
  */
-const 非流式回填流式回调 = (text: string, streamOptions?: 通用流式选项, usage?: 通用Token用量) => {
-    const finalText = typeof text === 'string' ? text : '';
-    if (!finalText) return;
-    if (streamOptions?.stream) {
-        streamOptions.onDelta?.(finalText, finalText);
+const 非流式回填流式回调 = (
+    text: string,
+    streamOptions?: 通用流式选项,
+    usage?: 通用Token用量,
+    actual?: Pick<通用流式结束信息, 'finishReason'>
+) => {
+    if (!text && !actual) return;
+    if (text && streamOptions?.stream) {
+        streamOptions.onDelta?.(text, text);
     }
-    streamOptions?.onStreamEnd?.({ sawDone: true, finishReason: 'stop', accumulatedLength: finalText.length, ...(usage ? { usage } : {}) });
+    streamOptions?.onStreamEnd?.({ sawDone: true, finishReason: actual ? actual.finishReason : 'stop', accumulatedLength: text.length, ...(usage ? { usage } : {}) });
 };
 
 const 解析可能是JSON字符串 = (text: string): any | null => {
@@ -2163,7 +2202,8 @@ const 请求GeminiInteractions文本 = async (
     messages: 通用消息[],
     signal?: AbortSignal,
     streamOptions?: 通用流式选项,
-    errorDetailLimit?: number
+    errorDetailLimit?: number,
+    reportActualFinishReason?: boolean
 ): Promise<string> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
     const endpoint = 构建GeminiInteractions端点(apiConfig.baseUrl);
@@ -2210,7 +2250,9 @@ const 请求GeminiInteractions文本 = async (
     const createdText = 提取GeminiInteractions文本(created);
     const createdStatus = 读取GeminiInteraction状态(created);
     if (createdText && (createdStatus === 'completed' || createdStatus === 'succeeded' || createdStatus === 'done' || !createdStatus)) {
-        非流式回填流式回调(createdText, streamOptions);
+        非流式回填流式回调(createdText, streamOptions,
+            reportActualFinishReason ? 提取响应Token用量(created) : undefined,
+            读取真实非流式结束信息(created, reportActualFinishReason));
         return createdText;
     }
 
@@ -2250,7 +2292,9 @@ const 请求GeminiInteractions文本 = async (
 
         const text = 提取GeminiInteractions文本(payload);
         if (text && (status === 'completed' || status === 'succeeded' || status === 'done' || status === 'complete')) {
-            非流式回填流式回调(text, streamOptions);
+            非流式回填流式回调(text, streamOptions,
+                reportActualFinishReason ? 提取响应Token用量(payload) : undefined,
+                读取真实非流式结束信息(payload, reportActualFinishReason));
             return text;
         }
     }
@@ -2338,10 +2382,12 @@ const 请求OpenAI家族文本 = async (
     streamOptions?: 通用流式选项,
     responseFormat?: 响应格式类型,
     errorDetailLimit?: number,
-    requestOptions?: 模型请求附加选项
-): Promise<string> => {
+    requestOptions?: 文本请求附加选项
+): Promise<文本请求结果> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
     const enableStream = !!streamOptions?.stream;
+    const continuation = requestOptions?.continuation;
+    const 读取诊断错误 = (error: unknown) => requestOptions?.omitProviderErrorFromLogs ? undefined : 读取错误消息(error);
     // onStreamEnd 推迟到"逻辑请求成功收尾"时才触发：空结果重试期间只记录结束信息，
     // 避免调用方先收到 accumulatedLength:0 的结束事件而提前收尾。
     const callerOnStreamEnd = streamOptions?.onStreamEnd;
@@ -2365,7 +2411,7 @@ const 请求OpenAI家族文本 = async (
     let downgradedFromStream = false;
     let usePrefixMode = requestOptions?.prefixMode === true && (protocol === 'deepseek' || protocol === 'glm');
     let requestMessages = messages;
-    if (是否小米MiMo接口配置(apiConfig)) {
+    if (!continuation && 是否小米MiMo接口配置(apiConfig)) {
         const firstSystemIndex = requestMessages.findIndex(message => message.role === 'system' && message.content.trim().length > 0);
         if (firstSystemIndex >= 0) {
             requestMessages = requestMessages.map((message, index) => index === firstSystemIndex
@@ -2379,7 +2425,7 @@ const 请求OpenAI家族文本 = async (
             ];
         }
     }
-    if (是否GLM接口配置(apiConfig)) {
+    if (!continuation && 是否GLM接口配置(apiConfig)) {
         const firstSystemIndex = requestMessages.findIndex(message => message.role === 'system' && message.content.trim().length > 0);
         if (firstSystemIndex >= 0) {
             requestMessages = requestMessages.map((message, index) => index === firstSystemIndex
@@ -2401,17 +2447,19 @@ const 请求OpenAI家族文本 = async (
             prefixMode: usePrefixMode
         });
         if (!endpoint) throw new Error('Missing API Base URL');
-        const maxOutputTokens = 计算最大输出Token(apiConfig);
-        const useOpenRouterCache = 是否支持OpenRouterCacheControl(apiConfig);
+        const maxOutputTokens = continuation?.maxTokens ?? 计算最大输出Token(apiConfig);
+        const useOpenRouterCache = !continuation && 是否支持OpenRouterCacheControl(apiConfig);
         const openRouterPlan = useOpenRouterCache
             ? 注入OpenRouter缓存断点(
                 requestMessages,
                 `openrouter:${apiConfig.baseUrl || ''}:${requestModel || apiConfig.model}`
             )
             : null;
+        const serialized = continuation?.serialized ?? { messages: openRouterPlan?.messages ?? requestMessages };
+        const 完成请求 = (text: string): 文本请求结果 => ({ text, messages: requestMessages, serialized, prefixMode: usePrefixMode });
         const body: Record<string, unknown> = {
             model: requestModel || apiConfig.model,
-            messages: openRouterPlan ? openRouterPlan.messages : requestMessages,
+            messages: serialized.messages,
             temperature,
             stream: useStream,
             ...(useStream && includeStreamUsage ? { stream_options: { include_usage: true } } : {})
@@ -2466,23 +2514,23 @@ const 请求OpenAI家族文本 = async (
                     effectiveStreamOptions?.onStreamEnd
                 );
                 提交滚动缓存锚点(openRouterPlan?.commitPlan);
-                return 收尾流式结果(nativeText);
+                return 完成请求(收尾流式结果(nativeText));
             } catch (error) {
                 console.warn('[native.stream.failed]', {
                     endpoint,
                     model: requestModel || apiConfig.model,
                     supplier: apiConfig.供应商,
-                    message: 读取错误消息(error)
+                    message: 读取诊断错误(error)
                 });
                 写入流式诊断日志('native stream failed', {
-                    message: 读取错误消息(error)
+                    message: 读取诊断错误(error)
                 });
                 if (错误疑似原生插件未实现(error)) {
                     // [修复] 原生插件未实现（旧包/异常包）：本会话停用原生流式，
                     // 不中断当前请求，直接落到下面的 XHR/fetch 流式传输
                     原生流式插件判定不可用 = true;
                     写入流式诊断日志('native stream plugin unavailable, fallback to xhr/fetch stream', {
-                        message: 读取错误消息(error)
+                        message: 读取诊断错误(error)
                     });
                 } else {
                     if (!requestOptions?.variableReviewSampling && !downgradedFromStream
@@ -2492,7 +2540,7 @@ const 请求OpenAI家族文本 = async (
                         useStream = false;
                         downgradedFromStream = true;
                         写入流式诊断日志('native bridge payload rejected, downgrade to non-stream (bypasses bridge)', {
-                            message: 读取错误消息(error),
+                            message: 读取诊断错误(error),
                             bodyLength: requestBody.length
                         });
                         continue;
@@ -2526,10 +2574,10 @@ const 请求OpenAI家族文本 = async (
             try {
                 const xhrText = await 执行XHR流式(endpoint);
                 提交滚动缓存锚点(openRouterPlan?.commitPlan);
-                return 收尾流式结果(xhrText);
+                return 完成请求(收尾流式结果(xhrText));
             } catch (error) {
                 写入流式诊断日志('xhr stream failed', {
-                    message: 读取错误消息(error)
+                    message: 读取诊断错误(error)
                 });
                 // [修复] 浏览器直连被网络层拦截（CORS/混合内容/私有网络预检）时，
                 // 改走同域中转 /api/ai-relay 再试一次——此前流式路径完全没有中转兜底，
@@ -2550,10 +2598,10 @@ const 请求OpenAI家族文本 = async (
                     try {
                         const relayedXhrText = await 执行XHR流式(中转地址);
                         提交滚动缓存锚点(openRouterPlan?.commitPlan);
-                        return 收尾流式结果(relayedXhrText);
+                        return 完成请求(收尾流式结果(relayedXhrText));
                     } catch (relayError) {
                         写入流式诊断日志('xhr stream via relay failed', {
-                            message: 读取错误消息(relayError)
+                            message: 读取诊断错误(relayError)
                         });
                         const 友好提示 = relayError instanceof 协议请求错误
                             ? 翻译跨域中转拒绝(relayError.status, relayError.detail || 读取错误消息(relayError))
@@ -2568,7 +2616,7 @@ const 请求OpenAI家族文本 = async (
                     // 降级非流式（走请求拦截，不经桥）重试一次。
                     if (是否原生桥载荷错误(error)) {
                         写入流式诊断日志('xhr bridge payload rejected, downgrade to non-stream (bypasses bridge)', {
-                            message: 读取错误消息(error),
+                            message: 读取诊断错误(error),
                             bodyLength: body.length
                         });
                     }
@@ -2594,8 +2642,9 @@ const 请求OpenAI家族文本 = async (
         const { response, viaRelay } = requestOptions?.variableReviewSampling
             ? { response: await fetch(endpoint, fetchOptions), viaRelay: false }
             : await fetchWithCorsRelay(endpoint, fetchOptions, () => {
-            写入流式诊断日志('direct fetch blocked (suspected CORS), retrying via same-origin relay', { endpoint });
-        });
+                写入流式诊断日志('direct fetch blocked (suspected CORS), retrying via same-origin relay',
+                    requestOptions?.omitProviderErrorFromLogs ? undefined : { endpoint });
+            });
 
         if (!response.ok) {
             const detail = await 读取失败详情文本(response, errorDetailLimit);
@@ -2618,7 +2667,7 @@ const 请求OpenAI家族文本 = async (
                 downgradedFromStream = true;
                 continue;
             }
-            if (usePrefixMode && 响应详情疑似不支持Prefix(detail)) {
+            if (!continuation && usePrefixMode && 响应详情疑似不支持Prefix(detail)) {
                 usePrefixMode = false;
                 requestMessages = requestMessages.map(msg => msg.prefix ? { role: msg.role, content: msg.content } : msg);
                 continue;
@@ -2632,8 +2681,9 @@ const 请求OpenAI家族文本 = async (
             const content = json ? 提取OpenAI完整文本(json) : rawText;
             const finalText = (typeof content === 'string' ? content : '').trim();
             提交滚动缓存锚点(openRouterPlan?.commitPlan);
-            非流式回填流式回调(finalText, streamOptions, 提取响应Token用量(json));
-            return 校验非空结果(finalText);
+            非流式回填流式回调(finalText, streamOptions, 提取响应Token用量(json),
+                读取真实非流式结束信息(json, requestOptions?.reportActualFinishReason));
+            return 完成请求(校验非空结果(finalText));
         }
 
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
@@ -2644,8 +2694,9 @@ const 请求OpenAI家族文本 = async (
                 const json = 解析可能是JSON字符串(raw);
                 const content = json ? 提取OpenAI完整文本(json) : '';
                 if (typeof content !== 'string' || !content.trim()) throw new 协议请求错误('变量审查接口未返回有效流或完整JSON；未自动重发。');
-                非流式回填流式回调(content, streamOptions, 提取响应Token用量(json));
-                return 校验非空结果(content);
+                非流式回填流式回调(content, streamOptions, 提取响应Token用量(json),
+                    读取真实非流式结束信息(json, requestOptions.reportActualFinishReason));
+                return 完成请求(校验非空结果(content));
             }
 
             if (!downgradedFromStream) {
@@ -2665,7 +2716,7 @@ const 请求OpenAI家族文本 = async (
             });
             const fetchStreamText = await 解析SSE文本(response, 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }), streamOptions?.onDelta, 'Stream body is empty', effectiveStreamOptions?.onStreamEnd);
             提交滚动缓存锚点(openRouterPlan?.commitPlan);
-            return 收尾流式结果(fetchStreamText);
+            return 完成请求(收尾流式结果(fetchStreamText));
         } catch (error) {
             if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
                 useStream = false;
@@ -2703,13 +2754,14 @@ const 请求Anthropic原生文本 = async (
     signal?: AbortSignal,
     streamOptions?: 通用流式选项,
     errorDetailLimit?: number,
-    requestOptions?: 模型请求附加选项
-): Promise<string> => {
+    requestOptions?: 文本请求附加选项
+): Promise<文本请求结果> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
     const endpoint = 构建Anthropic端点(apiConfig.baseUrl);
     if (!endpoint) throw new Error('Missing API Base URL');
 
     const enableStream = !!streamOptions?.stream;
+    const continuation = requestOptions?.continuation;
     const callerOnStreamEnd = streamOptions?.onStreamEnd;
     let deferredStreamEnd: 通用流式结束信息 | null = null;
     const effectiveStreamOptions: 通用流式选项 = callerOnStreamEnd
@@ -2729,7 +2781,7 @@ const 请求Anthropic原生文本 = async (
     };
 
     const requestModel = 规范化请求模型名称(apiConfig.model) || apiConfig.model;
-    const maxOutputTokens = 计算最大输出Token(apiConfig);
+    const maxOutputTokens = continuation?.maxTokens ?? 计算最大输出Token(apiConfig);
     const safeTemperature = 约束数值范围(temperature, 0, 1);
     const requestHeaders = 构建Anthropic请求头(apiConfig);
 
@@ -2737,7 +2789,17 @@ const 请求Anthropic原生文本 = async (
     let downgradedFromStream = false;
 
     for (let pass = 0; pass < 2; pass++) {
-        const built = 构建Anthropic请求体(messages, {
+        const built = continuation ? {
+            body: {
+                model: requestModel,
+                max_tokens: maxOutputTokens,
+                ...continuation.serialized,
+                temperature: safeTemperature,
+                stream: useStream
+            },
+            commitPlan: null,
+            breakpointCount: 0
+        } : 构建Anthropic请求体(messages, {
             model: requestModel,
             maxTokens: maxOutputTokens,
             temperature: safeTemperature,
@@ -2745,6 +2807,8 @@ const 请求Anthropic原生文本 = async (
             enableCacheBreakpoints: true,
             cacheScopeKey: `anthropic:${apiConfig.baseUrl || ''}:${requestModel}`
         });
+        const serialized = { messages: built.body.messages as readonly unknown[], system: built.body.system };
+        const 完成请求 = (text: string): 文本请求结果 => ({ text, messages, serialized });
         const requestBody = JSON.stringify(built.body);
 
         if (useStream && 支持原生流式请求()) {
@@ -2766,7 +2830,7 @@ const 请求Anthropic原生文本 = async (
                     effectiveStreamOptions?.onStreamEnd
                 );
                 提交滚动缓存锚点(built.commitPlan);
-                return 收尾流式结果(nativeText);
+                return 完成请求(收尾流式结果(nativeText));
             } catch (error) {
                 if (错误疑似原生插件未实现(error)) {
                     原生流式插件判定不可用 = true;
@@ -2801,14 +2865,14 @@ const 请求Anthropic原生文本 = async (
             try {
                 const xhrText = await 执行XHR流式(endpoint);
                 提交滚动缓存锚点(built.commitPlan);
-                return 收尾流式结果(xhrText);
+                return 完成请求(收尾流式结果(xhrText));
             } catch (error) {
                 if (!requestOptions?.variableReviewSampling && 可以安全改走中转(error) && 中转可用()) {
                     const 中转地址 = 构建AI中转地址(endpoint);
                     try {
                         const relayedText = await 执行XHR流式(中转地址);
                         提交滚动缓存锚点(built.commitPlan);
-                        return 收尾流式结果(relayedText);
+                        return 完成请求(收尾流式结果(relayedText));
                     } catch (relayError) {
                         const 友好提示 = relayError instanceof 协议请求错误
                             ? 翻译跨域中转拒绝(relayError.status, relayError.detail || 读取错误消息(relayError))
@@ -2836,7 +2900,8 @@ const 请求Anthropic原生文本 = async (
         const { response, viaRelay } = requestOptions?.variableReviewSampling
             ? { response: await fetch(endpoint, fetchOptions), viaRelay: false }
             : await fetchWithCorsRelay(endpoint, fetchOptions, () => {
-                写入流式诊断日志('direct anthropic fetch blocked (suspected CORS), retrying via same-origin relay', { endpoint });
+                写入流式诊断日志('direct anthropic fetch blocked (suspected CORS), retrying via same-origin relay',
+                    requestOptions?.omitProviderErrorFromLogs ? undefined : { endpoint });
             });
 
         if (!response.ok) {
@@ -2861,8 +2926,9 @@ const 请求Anthropic原生文本 = async (
             const content = json ? 提取Anthropic完整文本(json) : rawText;
             const finalText = (typeof content === 'string' ? content : '').trim();
             提交滚动缓存锚点(built.commitPlan);
-            非流式回填流式回调(finalText, streamOptions, 规范化AnthropicToken用量(json?.usage));
-            return 校验非空结果(finalText);
+            非流式回填流式回调(finalText, streamOptions, 规范化AnthropicToken用量(json?.usage),
+                读取真实非流式结束信息(json, requestOptions?.reportActualFinishReason));
+            return 完成请求(校验非空结果(finalText));
         }
 
         const contentType = (response.headers.get('content-type') || '').toLowerCase();
@@ -2884,7 +2950,7 @@ const 请求Anthropic原生文本 = async (
                 effectiveStreamOptions?.onStreamEnd
             );
             提交滚动缓存锚点(built.commitPlan);
-            return 收尾流式结果(streamText);
+            return 完成请求(收尾流式结果(streamText));
         } catch (error) {
             if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
                 useStream = false;
@@ -2912,85 +2978,51 @@ export const 请求模型文本 = async (
         disableThinking?: boolean;
         stripReasoning?: boolean;
         prefixMode?: boolean;
+        omitProviderErrorFromLogs?: boolean;
+        /** 只关闭通用重试，不改变采样参数和中转策略。 */
+        disableAutoRetry?: boolean;
+        /** 非流式时返回上游结束原因，不默认填 stop。 */
+        reportActualFinishReason?: boolean;
+        /** 成功后回传实际采用的兼容前缀；不支持限制输出的接口不会回调。 */
+        onContinuationPrefix?: (snapshot: 文本补全续接快照) => void;
     }
 ): Promise<string> => {
-    if (是否GeminiDeepResearch模型(apiConfig.model) && 是否Gemini接口地址(apiConfig.baseUrl)) {
+    const noRetry = options.variableReviewSampling || options.disableAutoRetry;
+    if (!文本接口支持限制补写输出(apiConfig)) {
         return 带重试执行('请求模型文本(gemini-interactions)', async () => {
             return 请求GeminiInteractions文本(
                 apiConfig,
                 messages,
                 options.signal,
                 options.streamOptions,
-                options.errorDetailLimit
+                options.errorDetailLimit,
+                options.reportActualFinishReason
             );
         }, {
             signal: options.signal,
-            retries: options.variableReviewSampling ? 0 : 1,
+            retries: noRetry ? 0 : 1,
             baseDelayMs: 1200
         });
     }
 
-    if (是否Anthropic原生接口配置(apiConfig)) {
-        const resolvedTemperature = 计算请求温度(apiConfig, options.temperature);
-        const normalizedMessages = 应用Claude兼容末尾User修正(messages, apiConfig);
-        const { injectedMessages, checkTag, messageCount, totalChars } = 注入上下文完整性校验标记(normalizedMessages, apiConfig);
-        let result: string;
-        try {
-            result = await 带重试执行('请求模型文本(anthropic)', async () => {
-                const attemptResult = await 请求Anthropic原生文本(
-                    apiConfig,
-                    injectedMessages,
-                    resolvedTemperature,
-                    options.signal,
-                    options.streamOptions,
-                    options.errorDetailLimit,
-                    {
-                        variableReviewSampling: options.variableReviewSampling,
-                        includeReasoning: options.includeReasoning,
-                        disableThinking: options.disableThinking,
-                        stripReasoning: options.stripReasoning,
-                        prefixMode: options.prefixMode
-                    }
-                );
-                if (!attemptResult.trim()) {
-                    throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
-                }
-                return attemptResult;
-            }, {
-                signal: options.signal,
-                retries: options.variableReviewSampling ? 0 : 2,
-                baseDelayMs: 800
-            });
-        } catch (error) {
-            if (疑似浏览器跨域失败(error)) {
-                const relayHint = !中转可用()
-                    ? '（网页版可在接口设置中开启"网页版跨域自动中转"）'
-                    : (可以安全改走中转(error)
-                        ? '（已自动尝试同域中转仍失败）'
-                        : '（响应中断前已收到部分内容，为避免重复计费未自动重发，请直接重试）');
-                throw new Error(
-                    `无法连接到接口服务器${relayHint}。可能原因：接口地址填写错误、服务未开放、密钥无效，或该接口在浏览器端被跨域（CORS）拦截。` +
-                    `建议：核对 Base URL 与 API Key；网页版用户可改用 APK 版本（不受跨域限制）；或更换支持浏览器跨域的接口。` +
-                    `原始错误：${读取错误消息(error) || 'Failed to fetch'}`
-                );
-            }
-            throw error;
-        }
-        检查上下文完整性(result, checkTag, apiConfig, messageCount, totalChars);
-        return 移除上下文完整性校验标记(result, checkTag);
+    const onContinuationPrefix = options.onContinuationPrefix;
+    if (onContinuationPrefix) {
+        // 快照必须对应实际发送时的内容，即使请求期间玩家又修改了接口设置或消息。
+        apiConfig = { ...apiConfig };
+        messages = messages.map(message => ({
+            ...message,
+            ...(message.tool_calls ? { tool_calls: message.tool_calls.map(tool => ({ ...tool, function: { ...tool.function } })) } : {})
+        }));
     }
-
+    const isAnthropic = 是否Anthropic原生接口配置(apiConfig);
     const protocol = 解析请求协议类型(apiConfig);
     const resolvedTemperature = 计算请求温度(apiConfig, options.temperature);
-    const requestedResponseFormat = options.responseFormat;
-    const shouldSkipResponseFormat = 是否Reasoner模型(apiConfig.model)
+    const shouldSkipResponseFormat = isAnthropic || 是否Reasoner模型(apiConfig.model)
         || 是否Claude模型(apiConfig.model)
         || 响应格式疑似不受支持(apiConfig.baseUrl, apiConfig.model);
-    const effectiveResponseFormat = (requestedResponseFormat && !shouldSkipResponseFormat)
-        ? requestedResponseFormat
-        : undefined;
+    const effectiveResponseFormat = shouldSkipResponseFormat ? undefined : options.responseFormat;
     const normalizedMessages = 应用Claude兼容末尾User修正(
-        应用Gemini尾部Model回合修正(
+        isAnthropic ? messages : 应用Gemini尾部Model回合修正(
             应用GLM消息兼容修正(
                 应用DeepSeek消息兼容修正(
                     应用强制JSON消息修正(messages, effectiveResponseFormat),
@@ -3003,39 +3035,33 @@ export const 请求模型文本 = async (
         apiConfig
     );
     const { injectedMessages, checkTag, messageCount, totalChars } = 注入上下文完整性校验标记(normalizedMessages, apiConfig);
+    const 发送文本请求 = (
+        requestMessages: 通用消息[],
+        signal: AbortSignal | undefined,
+        streamOptions: 通用流式选项,
+        errorDetailLimit: number | undefined,
+        requestOptions: 文本请求附加选项
+    ): Promise<文本请求结果> => isAnthropic
+        ? 请求Anthropic原生文本(apiConfig, requestMessages, resolvedTemperature, signal, streamOptions, errorDetailLimit, requestOptions)
+        : 请求OpenAI家族文本(apiConfig, protocol, requestMessages, resolvedTemperature, signal, streamOptions, effectiveResponseFormat, errorDetailLimit, requestOptions);
 
-    let result: string;
+    const initialRequestOptions: 文本请求附加选项 = {
+        variableReviewSampling: options.variableReviewSampling,
+        includeReasoning: options.includeReasoning,
+        disableThinking: options.disableThinking,
+        stripReasoning: options.stripReasoning,
+        prefixMode: options.prefixMode,
+        omitProviderErrorFromLogs: options.omitProviderErrorFromLogs,
+        reportActualFinishReason: options.reportActualFinishReason
+    };
+    let result: 文本请求结果;
     try {
-        result = await 带重试执行(`请求模型文本(${protocol})`, async () => {
-            const attemptResult = await 请求OpenAI家族文本(
-                apiConfig,
-                protocol,
-                injectedMessages,
-                resolvedTemperature,
-                options.signal,
-                options.streamOptions,
-                effectiveResponseFormat,
-                options.errorDetailLimit,
-                {
-                    variableReviewSampling: options.variableReviewSampling,
-                    includeReasoning: options.includeReasoning,
-                    disableThinking: options.disableThinking,
-                    stripReasoning: options.stripReasoning,
-                    prefixMode: options.prefixMode
-                }
-            );
-            // HTTP 200 但零正文增量（Gemini 桥接偶发：安全拦截/思考未产出正文）：
-            // 视为可重试失败，交给既有重试机制；重试耗尽后向上抛出明确原因，
-            // 避免调用方拿到空字符串只能报"输出为空"。
-            if (!attemptResult.trim()) {
-                throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
-            }
-            return attemptResult;
-        }, {
-            signal: options.signal,
-            retries: options.variableReviewSampling ? 0 : 2,
-            baseDelayMs: 800
-        });
+        result = await 带重试执行(`请求模型文本(${isAnthropic ? 'anthropic' : protocol})`,
+            () => 发送文本请求(injectedMessages, options.signal, options.streamOptions, options.errorDetailLimit, initialRequestOptions), {
+                signal: options.signal,
+                retries: noRetry ? 0 : 2,
+                baseDelayMs: 800
+            });
     } catch (error) {
         if (疑似浏览器跨域失败(error)) {
             const relayHint = !中转可用()
@@ -3046,15 +3072,55 @@ export const 请求模型文本 = async (
             throw new Error(
                 `无法连接到接口服务器${relayHint}。可能原因：接口地址填写错误、服务未开放、密钥无效，或该接口在浏览器端被跨域（CORS）拦截。` +
                 `建议：核对 Base URL 与 API Key；网页版用户可改用 APK 版本（不受跨域限制）；或更换支持浏览器跨域的接口。` +
-                `若接口是本机/局域网地址（127.0.0.1、192.168.x.x 等），网页版浏览器与同域中转都无法访问，请改用 APK 版本。` +
+                (isAnthropic ? '' : `若接口是本机/局域网地址（127.0.0.1、192.168.x.x 等），网页版浏览器与同域中转都无法访问，请改用 APK 版本。`) +
                 `原始错误：${读取错误消息(error) || 'Failed to fetch'}`
             );
         }
         throw error;
     }
 
-    检查上下文完整性(result, checkTag, apiConfig, messageCount, totalChars);
-    return 移除上下文完整性校验标记(result, checkTag);
+    检查上下文完整性(result.text, checkTag, apiConfig, messageCount, totalChars);
+    if (onContinuationPrefix && !options.signal?.aborted) {
+        const prefix = Object.freeze(result.messages.map(message => {
+            if (message.tool_calls) {
+                for (const tool of message.tool_calls) {
+                    Object.freeze(tool.function);
+                    Object.freeze(tool);
+                }
+                Object.freeze(message.tool_calls);
+            }
+            return Object.freeze(message);
+        }));
+        const snapshot: 文本补全续接快照 = {
+            messages: prefix,
+            请求续接: async ({ assistantText, userText, maxTokens, signal, onEnd }) => {
+                if (!Number.isFinite(maxTokens) || maxTokens < 1) {
+                    throw new RangeError('续接输出上限必须至少为 1 Token');
+                }
+                const suffix: 通用消息[] = [
+                    { role: 'assistant', content: assistantText },
+                    { role: 'user', content: userText }
+                ];
+                const wireSuffix = isAnthropic
+                    ? suffix.map(({ role, content }) => ({ role, content: [{ type: 'text', text: content }] }))
+                    : suffix;
+                // 复用首请求的序列化前缀（含缓存断点），不再运行兼容改写或注入 CTXCHK。
+                const serialized = { ...result.serialized, messages: [...result.serialized.messages, ...wireSuffix] };
+                // 调用方需要识别明确的上下文或角色协议拒绝；只透传有限详情，不写入日志。
+                const continued = await 带重试执行('请求模型文本(续接)',
+                    () => 发送文本请求([...prefix, ...suffix], signal, { stream: false, onStreamEnd: onEnd }, 1024, {
+                        continuation: { maxTokens: Math.min(Math.floor(maxTokens), 读取模型最大输出上限(apiConfig)), serialized },
+                        disableThinking: true,
+                        omitProviderErrorFromLogs: true,
+                        prefixMode: result.prefixMode,
+                        reportActualFinishReason: true
+                    }), { retries: 0, signal });
+                return 移除上下文完整性校验标记(continued.text, checkTag);
+            }
+        };
+        onContinuationPrefix(Object.freeze(snapshot));
+    }
+    return 移除上下文完整性校验标记(result.text, checkTag);
 };
 
 export const 错误疑似不支持工具调用 = (error: unknown): boolean => {

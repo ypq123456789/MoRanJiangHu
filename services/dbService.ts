@@ -2003,7 +2003,7 @@ export const 维护自动存档 = async (db: IDBDatabase, maxKeep?: number): Pro
     });
 };
 
-const 删除重复自动存档签名 = async (db: IDBDatabase, signature: string): Promise<void> => {
+const 删除重复自动存档签名 = async (db: IDBDatabase, signature: string, excludeId?: number): Promise<void> => {
     const target = (signature || '').trim();
     if (!target) return;
     return new Promise((resolve, reject) => {
@@ -2020,7 +2020,7 @@ const 删除重复自动存档签名 = async (db: IDBDatabase, signature: string
             const sameNode = target.startsWith('node:')
                 && typeof metadata.自动存档节点ID === 'string'
                 && `node:${metadata.自动存档节点ID}` === target;
-            if (save?.类型 === 'auto' && sameSignature && (!target.startsWith('node:') || sameNode)) {
+            if (save?.类型 === 'auto' && save.id !== excludeId && sameSignature && (!target.startsWith('node:') || sameNode)) {
                 cursor.delete();
                 if (typeof save.id === 'number') summaryStore.delete(save.id);
             }
@@ -2070,13 +2070,8 @@ export const 保存存档 = async (存档: Omit<存档结构, 'id'>, gameSetting
     const withLineage = 补全存档谱系元数据(normalized, existingSaves);
     const persistedSave = await 外置化图片字段(withLineage) as Omit<存档结构, 'id'>;
 
-    if (persistedSave.类型 === 'auto') {
-        const signature = (persistedSave.元数据?.自动存档签名 || '').trim();
-        if (signature) {
-            await 删除重复自动存档签名(db, signature);
-        }
-        await 维护自动存档(db, gameSettings?.自动存档最大保留数);
-    }
+    const autoSignature = persistedSave.类型 === 'auto'
+        ? (persistedSave.元数据?.自动存档签名 || '').trim() : '';
 
     return new Promise((resolve, reject) => {
         const transaction = db.transaction([STORE_NAME, SAVE_SUMMARIES_STORE], 'readwrite');
@@ -2088,7 +2083,16 @@ export const 保存存档 = async (存档: Omit<存档结构, 'id'>, gameSetting
             const id = request.result as number;
             const summary = 构建存档摘要记录(persistedSave, id);
             if (summary) summaryStore.put(summary);
-            resolve(id);
+            // 新记录提交成功后再清理同签名旧记录，写入失败时保留原自动存档。
+            transaction.oncomplete = () => {
+                void (async () => {
+                    if (autoSignature) await 删除重复自动存档签名(db, autoSignature, id).catch(() => undefined);
+                    if (persistedSave.类型 === 'auto') {
+                        await 维护自动存档(db, gameSettings?.自动存档最大保留数).catch(() => undefined);
+                    }
+                    resolve(id);
+                })();
+            };
         };
         request.onerror = () => reject(request.error);
     });

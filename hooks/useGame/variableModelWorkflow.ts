@@ -1,4 +1,4 @@
-import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键 } from './variableCommandValidation';
+import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, collectVariableCommandSafetyDiagnostics } from './variableCommandValidation';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { normalizeNpcNameKey, isMultilingualNpcName } from '../../utils/npcName';
 import * as textAIService from '../../services/ai/text';
@@ -10,7 +10,7 @@ import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import { 构建世界书注入文本 } from '../../utils/worldbook';
 import { 构建运行时额外提示词 } from '../../prompts/runtime/nsfw';
 import {
-    构建变量相关规则提示词
+    构建数值公式速查提示词, 构建变量相关规则提示词
 } from '../../prompts/runtime/variableCalibrationReference';
 import type { 响应命令处理状态 } from './responseCommandProcessor';
 import { 构建同人运行时提示词包 } from '../../prompts/runtime/fandom';
@@ -22,6 +22,10 @@ import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import { 是否仅闻名NPC } from '../../models/social';
 import { 构建模板姓名黑名单提示词 } from '../../utils/templateNameBlacklist';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
+import { 变量修改未应用 } from './variableEditState';
+import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
+import { createOpeningVariableRepairTarget, inspectOpeningVariableReply, openingVariableReplyWasInterrupted, type OpeningVariableCommandEntry, type OpeningVariableRepairIssue } from './openingVariableRepair';
+import { 创建开局变量补写执行器, 开局变量补写失败, 开局变量补写复验失败, type 开局变量补写控制, type 开局变量补写摘要 } from './openingVariableRepairWorkflow';
 
 export { 检测NPC死亡判定风险命令 } from '../../utils/npcDeathGuard';
 
@@ -41,6 +45,8 @@ export type 变量模型校准参数 = {
     worldbooks?: 世界书结构[];
     signal?: AbortSignal;
     extraPromptAppend?: string;
+    variableEditRequest?: string;
+    onEditReply?: (rawText: string) => void;
     recentRounds?: Array<{
         回合: number;
         玩家输入: string;
@@ -51,6 +57,8 @@ export type 变量模型校准参数 = {
     }>;
     openingConfig?: OpeningConfig;
     isOpeningRound?: boolean;
+    /** 仅实际开局初始化传入，普通续跑即使回到开局也不得复用。 */
+    openingVariableRepair?: 开局变量补写控制;
     openingTaskContext?: {
         currentGameTime?: string;
         openingRoleSetupText?: string;
@@ -72,6 +80,7 @@ export type 变量模型校准结果 = {
     reports: string[];
     rawText: string;
     model: string;
+    openingRepair?: 开局变量补写摘要;
 };
 
 
@@ -582,6 +591,7 @@ export const 执行变量模型校准工作流 = async (
     params: 变量模型校准参数,
     deps: 变量模型依赖
 ): Promise<变量模型校准结果 | null> => {
+    const isEdit = Boolean(params.variableEditRequest?.trim());
     const runtimeGameConfig = 规范化游戏设置(deps.gameConfig);
     const 启用饱腹口渴系统 = runtimeGameConfig.启用饱腹口渴系统 !== false;
     const 启用修炼体系 = runtimeGameConfig.启用修炼体系 !== false;
@@ -590,6 +600,7 @@ export const 执行变量模型校准工作流 = async (
 
     const variableApi = 获取变量计算接口配置(deps.apiConfig);
     if (!接口配置是否可用(variableApi)) return null;
+    const openingRepair = !isEdit && params.isOpeningRound === true ? params.openingVariableRepair : undefined;
 
     const npcNameContext = await buildNpcTemplateNameContext(params.baseState, params.openingConfig, params.playerInput);
 
@@ -612,20 +623,20 @@ export const 执行变量模型校准工作流 = async (
         worldPrompt,
         realmPrompt
     });
-    const socialCompletenessAuditPrompt = 构建社交档案完整性审计提示(params.baseState.社交, {
+    const socialCompletenessAuditPrompt = isEdit ? '' : 构建社交档案完整性审计提示(params.baseState.社交, {
         femboyNsfwEnabled: 启用男娘NSFW内容,
         xianxiaMode: params.openingConfig?.题材模式 === '仙侠'
     });
-    const dialogueNpcAuditPrompt = 构建正文对白人物审计提示(params.parsedResponse, params.baseState, {
+    const dialogueNpcAuditPrompt = isEdit ? '' : 构建正文对白人物审计提示(params.parsedResponse, params.baseState, {
         xianxiaMode: params.openingConfig?.题材模式 === '仙侠'
     });
-    const playerXianxiaAuditPrompt = params.openingConfig?.题材模式 === '仙侠' && 缺少仙侠字段((params.baseState as any)?.角色)
+    const playerXianxiaAuditPrompt = !isEdit && params.openingConfig?.题材模式 === '仙侠' && 缺少仙侠字段((params.baseState as any)?.角色)
         ? '【当前主角仙侠字段审计】\n- 当前存档为仙侠模式，角色档案需要补齐/修正：灵根、灵根资质、当前灵力、最大灵力、当前神识、最大神识、丹田状态、道基状态、心魔值、功德、业力。'
         : '';
-    const playerPrivateArchiveAuditPrompt = 构建主角私密档案审计提示(params.baseState);
-    const weatherAuditPrompt = 构建环境天气审计提示(params.baseState);
+    const playerPrivateArchiveAuditPrompt = isEdit ? '' : 构建主角私密档案审计提示(params.baseState);
+    const weatherAuditPrompt = isEdit ? '' : 构建环境天气审计提示(params.baseState);
     const variableRegistryPrompt = 构建变量路径登记提示(params.baseState as any);
-    const femaleNameCandidatePrompt = 构建女性姓名候选提示词({
+    const femaleNameCandidatePrompt = isEdit ? '' : 构建女性姓名候选提示词({
         usedNames: 收集女性姓名候选已用名(params.baseState),
         seed: [
             params.baseState?.角色?.姓名,
@@ -640,7 +651,7 @@ export const 执行变量模型校准工作流 = async (
     });
     const templateNameBlacklistPrompt = 构建模板姓名黑名单提示词();
     const existingItems = Array.isArray(params.baseState.角色?.物品列表) ? params.baseState.角色.物品列表 : [];
-    const needsInventoryDedupAudit = existingItems.length > 0 && (
+    const needsInventoryDedupAudit = !isEdit && existingItems.length > 0 && (
         params.isOpeningRound === true
         || existingItems.some((item: any) => (
             (typeof item?.ID === 'string' && item.ID.startsWith('bg_item_'))
@@ -658,7 +669,7 @@ export const 执行变量模型校准工作流 = async (
         ].join('\n')
         : '';
     const sectRosterAuditPrompt = (() => {
-        if (params.isOpeningRound !== true) return '';
+        if (isEdit || params.isOpeningRound !== true) return '';
         const roleSectId = String(params.baseState.角色?.所属门派ID || '').trim();
         const sectId = String(params.baseState.玩家门派?.ID || '').trim();
         const sectName = String(params.baseState.玩家门派?.名称 || '').trim();
@@ -702,11 +713,11 @@ export const 执行变量模型校准工作流 = async (
         按功能开关过滤提示词内容((params.extraPromptAppend || '').trim(), runtimeGameConfig)
     ].filter(Boolean).join('\n\n');
 
-    const calibrationRulesContext = 构建变量相关规则提示词({
+    const calibrationRulesContext = isEdit ? 构建数值公式速查提示词(runtimeGameConfig) : 构建变量相关规则提示词({
         promptPool: Array.isArray(params.promptPool) ? params.promptPool : [],
         gameConfig: runtimeGameConfig
     });
-    const calibrationRulesContextWithFandom = [
+    const calibrationRulesContextWithFandom = isEdit ? calibrationRulesContext : [
         calibrationRulesContext,
         按功能开关过滤提示词内容(fandomPromptBundle.变量校准补丁, runtimeGameConfig),
         启用修炼体系 ? fandomPromptBundle.境界母板补丁 : ''
@@ -731,8 +742,11 @@ export const 执行变量模型校准工作流 = async (
         survivalNeedsEnabled: 启用饱腹口渴系统,
         cultivationSystemEnabled: 启用修炼体系,
         recentRounds: params.recentRounds,
-        isOpeningRound: params.isOpeningRound === true,
-        openingTaskContext: params.openingTaskContext
+        isOpeningRound: !isEdit && params.isOpeningRound === true,
+        openingTaskContext: isEdit ? undefined : params.openingTaskContext,
+        variableEditRequest: params.variableEditRequest,
+        onEditReply: isEdit ? params.onEditReply : undefined,
+        ...(openingRepair ? { captureOpeningRequest: true } : {})
     };
     /**
      * 变量模型的命令块截断后往往仍能解析出**部分合法子集**（`解析命令块` 有 JSON 修复与逐行降级），
@@ -743,7 +757,7 @@ export const 执行变量模型校准工作流 = async (
         const 附加提示词 = [mergedExtraPrompt, retryHint].filter(Boolean).join('\n\n');
         const 独立GPT模式 = runtimeGameConfig.独立APIGPT模式?.变量生成 === true;
         const 结果 = await 执行带完整性校验的请求({
-            功能名: '变量生成',
+            功能名: isEdit ? '修改变量' : '变量生成',
             强制非流式: !params.onStreamDelta,
             // 截断的命令块仍能解析出**部分合法命令**，`dedupedCommands.length === 0` 的兜底不触发，
             // 会静默合并一半变量命令。重试也失败时必须整体丢弃，宁可本轮不校正变量。
@@ -769,6 +783,11 @@ export const 执行变量模型校准工作流 = async (
                 prefetchedRawText
             ),
             onFallback: (info) => {
+                if (isEdit) {
+                    // 上游错误详情可能回显请求消息；本次要求不进入诊断日志。
+                    console.warn('[修改变量] 流式完整性保护', { 重试失败: info.重试失败 === true });
+                    return;
+                }
                 if (info.重试失败) {
                     console.warn('[变量生成] 降级非流式重试仍失败，丢弃本次不完整结果', info);
                     return;
@@ -779,62 +798,167 @@ export const 执行变量模型校准工作流 = async (
         return 结果.结果;
     };
 
-    const 校验并规整变量结果 = (result: Awaited<ReturnType<typeof 请求变量模型>>): 变量模型校准结果 => {
-        const baseCommands = Array.isArray(params.parsedResponse?.tavern_commands)
+    const 校验并规整变量结果 = async (result: Awaited<ReturnType<typeof 请求变量模型>>): Promise<变量模型校准结果> => {
+        openingRepair?.assertCurrent();
+        if (openingRepair && openingVariableReplyWasInterrupted(result.openingRequest?.end)) {
+            throw new 开局变量补写失败('接口报告开局变量输出被截断或拦截，本批命令未写入，不会继续自动重发完整初始化。');
+        }
+        const baseCommands = !isEdit && Array.isArray(params.parsedResponse?.tavern_commands)
             ? params.parsedResponse.tavern_commands
             : [];
         const existingKeys = new Set(baseCommands.map(序列化命令去重键));
-
+        const originalCommands = Array.isArray(result.commands) ? result.commands : [];
+        const inspected = openingRepair ? inspectOpeningVariableReply(result.rawText, originalCommands, result.openingRequest?.end) : null;
+        if (openingRepair && !inspected) {
+            throw new 开局变量补写失败('开局变量回复无法逐项核对命令边界，本批命令未写入，请重试变量生成。');
+        }
+        const slots: Array<{ command: TavernCommand; issue?: OpeningVariableRepairIssue }> = inspected ?? originalCommands.map(command => ({ command }));
+        const allEntries = slots.map(({ command, issue }, index) => ({
+            command: 归一化亲密边界档案命令键(command, params.baseState), index, issue
+        }));
+        let accepted: OpeningVariableCommandEntry[] = [];
+        const issues = new Map<number, OpeningVariableRepairIssue[]>();
+        const addIssue = (target: Map<number, OpeningVariableRepairIssue[]>, index: number, issue: OpeningVariableRepairIssue) => {
+            const existing = target.get(index) || [];
+            if (!existing.some(item => item.code === issue.code && item.reason === issue.reason && item.source === issue.source)) {
+                target.set(index, [...existing, issue]);
+            }
+        };
         const rejectedReports: string[] = [];
-        const dedupedCommands = (Array.isArray(result.commands) ? result.commands : [])
-            .map((cmd) => 归一化亲密边界档案命令键(cmd, params.baseState))
-            .filter((cmd) => {
-                const validation = validateVariableCommandBasics(cmd, params.baseState);
-                if (validation) {
-                    rejectedReports.push(`已拦截未登记变量命令：${cmd.action} ${normalizeStateCommandKey(cmd.key)}（${validation.reason}）`);
-                    return false;
-                }
-                return true;
-            })
-            .filter((cmd) => {
-                const dedupeKey = 序列化命令去重键(cmd);
-                if (existingKeys.has(dedupeKey)) return false;
-                existingKeys.add(dedupeKey);
-                return true;
-            });
+        for (const entry of allEntries) {
+            const { command, index } = entry;
+            const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState, Boolean(openingRepair));
+            if (validation) {
+                addIssue(issues, index, { ...validation, source: 'basic' });
+                rejectedReports.push(`已拦截未登记变量命令：${command.action} ${normalizeStateCommandKey(command.key)}（${validation.reason}）`);
+                continue;
+            }
+            const dedupeKey = 序列化命令去重键(command);
+            if (existingKeys.has(dedupeKey)) continue;
+            existingKeys.add(dedupeKey);
+            accepted.push(entry);
+        }
 
-        校验变量命令角色安全(dedupedCommands, { ...params, npcNameContext });
-
-        const normalizedReports = [
-            ...(Array.isArray(result.reports) ? result.reports : []),
-            ...rejectedReports
-        ]
-            .map((item) => (item || '').trim())
-            .filter(Boolean);
-
-        return {
-            commands: dedupedCommands,
-            reports: normalizedReports,
+        if (isEdit && issues.size > 0) throw new 变量修改未应用('模型返回了未登记或不合法的变量命令，已保留原结果。');
+        const safetyContext = { ...params, npcNameContext };
+        const formatResult = (finalCommands: TavernCommand[], validationReports: string[] = []): 变量模型校准结果 => ({
+            commands: finalCommands,
+            reports: [...(Array.isArray(result.reports) ? result.reports : []), ...validationReports]
+                .map(item => (item || '').trim()).filter(Boolean),
             rawText: typeof result.rawText === 'string' ? result.rawText : '',
             model: variableApi.model
-        };
+        });
+
+        if (openingRepair && inspected) {
+            const 收集开局校验诊断 = (entries: OpeningVariableCommandEntry[], output: Map<number, OpeningVariableRepairIssue[]>) => {
+                if (!entries.length) return;
+                const commands = entries.map(entry => entry.command);
+                const safety = collectVariableCommandSafetyDiagnostics(commands, safetyContext);
+                for (const { code, reason, commandIndices } of safety) {
+                    if (!commandIndices.length || commandIndices.some(i => !entries[i])) {
+                        // 不能在归因未知时把健康的命令也交给模型重跑。
+                        throw new 开局变量补写失败('开局变量校验发现了未能定位的命令问题，未自动重发整批。');
+                    }
+                    for (const i of commandIndices) addIssue(output, entries[i].index, { code, reason, source: 'guard' });
+                }
+                if (!safety.length) {
+                    // 落地处理内的拒绝也参与补写；仅在校验过安全的序列上模拟，不触发状态更新。
+                    for (const { index, code, reason } of openingRepair.validateExecution?.(commands) || []) {
+                        const entry = entries[index];
+                        if (entry) addIssue(output, entry.index, { code: code || 'safety', reason, source: 'execution' });
+                    }
+                }
+            };
+            // 被拦截的命令可能是之后索引/联动字段的前提。反复收集到剩余命令全通过，不按数量退回全量重做。
+            while (accepted.length) {
+                const found = new Map<number, OpeningVariableRepairIssue[]>();
+                收集开局校验诊断(accepted, found);
+                if (!found.size) break;
+                for (const [index, findings] of found) for (const issue of findings) addIssue(issues, index, issue);
+                accepted = accepted.filter(entry => !found.has(entry.index));
+            }
+            if (!issues.size) return formatResult(accepted.map(entry => entry.command));
+            const targets = [...issues].sort(([left], [right]) => left - right).map(([index, findings]) => createOpeningVariableRepairTarget({
+                entry: allEntries[index], issues: findings, baseState: params.baseState, storyCommands: baseCommands, accepted
+            }));
+            const runRepair = 创建开局变量补写执行器({
+                targets, accepted, response: params.parsedResponse, baseState: params.baseState,
+                firstText: result.rawText, prefix: result.openingRequest?.prefix,
+                api: variableApi, signal: params.signal,
+                timeoutMs: 获取游玩请求超时毫秒(runtimeGameConfig.游玩请求超时设置).firstResponseMs,
+                languageDirective: 获取繁体输出指令(runtimeGameConfig), control: openingRepair,
+                merge: (repairs, summary) => {
+                    const failedAgain = new Map<number, OpeningVariableRepairIssue[]>();
+                    const keys = new Set([...baseCommands, ...accepted.map(entry => entry.command)].map(序列化命令去重键));
+                    const writeOwners = new Map<string, number>();
+                    const merged = [...accepted];
+                    for (const [index, replacements] of [...repairs].sort(([left], [right]) => left - right)) {
+                        for (const command of replacements) {
+                            const validation = validateVariableCommandBasics(command, params.baseState, true);
+                            if (validation) {
+                                addIssue(failedAgain, index, { ...validation, source: 'basic' });
+                                continue;
+                            }
+                            const key = 序列化命令去重键(command);
+                            if (keys.has(key)) {
+                                addIssue(failedAgain, index, { code: 'safety', reason: '补写命令与已保留或其他补写命令重复，不要重复结算。', source: 'execution' });
+                                continue;
+                            }
+                            const writeKey = `${command.action}:${normalizeStateCommandKey(command.key)}`;
+                            const owner = writeOwners.get(writeKey);
+                            if (owner !== undefined && owner !== index && command.action === 'set') {
+                                addIssue(failedAgain, index, { code: 'safety', reason: '与其他补写槽写入同一字段冲突，请只保留一处修正。', source: 'execution' });
+                                continue;
+                            }
+                            writeOwners.set(writeKey, index);
+                            keys.add(key);
+                            merged.push({ index, command });
+                        }
+                    }
+                    if (failedAgain.size) throw new 开局变量补写复验失败(failedAgain);
+                    merged.sort((left, right) => left.index - right.index);
+                    收集开局校验诊断(merged, failedAgain);
+                    if (failedAgain.size) throw new 开局变量补写复验失败(failedAgain);
+                    const skippedText = summary.omittedCount ? `，未落地 ${summary.omittedCount} 条不适用的命令` : '';
+                    return { ...formatResult(merged.map(entry => entry.command),
+                        [`开局变量补写：保留 ${accepted.length} 条，修正 ${summary.repairedCount ?? 0} 条${skippedText}。`]), openingRepair: summary };
+                }
+            });
+            openingRepair.onPrepared(runRepair);
+            return runRepair();
+        }
+
+        const commands = accepted.map(entry => entry.command);
+        try {
+            校验变量命令角色安全(commands, safetyContext);
+        } catch (error) {
+            if (isEdit) throw new 变量修改未应用('模型返回的命令未通过角色或变量安全校验，已保留原结果。');
+            if (openingRepair) {
+                // 完整命令已走定向补写；若无法确认边界，不能因为旧校验报错就把首轮整批再发一遍。
+                const detail = error instanceof Error ? error.message.split('。请重新生成变量命令')[0].slice(0, 900) : '';
+                throw new 开局变量补写失败(`无法完整核对开局变量命令段，本批未写入，也未自动重跑。${detail ? `检测到：${detail}` : ''}`);
+            }
+            throw error;
+        }
+        return formatResult(commands, rejectedReports);
     };
 
     const 构建变量重试提示 = (error: any, rawText?: string): string => [
         '【自动重试：变量生成结果未通过前端校验】',
         `失败原因：${error?.parseDetail || error?.message || String(error || '未知错误')}`,
-        '请基于同一正文和同一当前变量状态重新生成一版完整变量结果。',
+        isEdit ? '请基于同一份已结算变量重新输出最小修改命令；不要重算回合或补齐无关变量。'
+            : '请基于同一正文和同一当前变量状态重新生成一版完整变量结果。',
         '不要解释错误；不要输出补丁说明；直接重新输出 <thinking>、<说明>、<命令> 三个顶层标签。',
         '必须避开失败原因中指出的问题；若涉及已有 NPC，只允许更新字段，不得删除、替换、改名或整组覆盖社交列表。',
         rawText ? `【上一版未通过校验的变量模型原始输出】\n${rawText}` : ''
     ].filter(Boolean).join('\n\n');
 
-    let firstResult = await 请求变量模型('', params.prefetchedRawText);
+    const firstResult = await 请求变量模型('', isEdit ? undefined : params.prefetchedRawText);
     try {
-        return 校验并规整变量结果(firstResult);
+        return await 校验并规整变量结果(firstResult);
     } catch (error: any) {
-        if (params.signal?.aborted || error?.name === 'AbortError') throw error;
-        const retryResult = await 请求变量模型(构建变量重试提示(error, firstResult.rawText));
+        if (params.signal?.aborted || error?.name === 'AbortError' || error instanceof 开局变量补写失败) throw error;
+        const retryResult = await 请求变量模型(构建变量重试提示(error, isEdit ? undefined : firstResult.rawText));
         return 校验并规整变量结果(retryResult);
     }
 };

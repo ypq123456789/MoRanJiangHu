@@ -4,7 +4,9 @@ import { 补录公开局外人物 } from '../../utils/publicOffscreenNpcs';
 import type { TavernCommand } from '../../types';
 import { hasExplicitReviewTimeEvidence, reviewNarratorTimeFacts } from './variableReviewTimeEvidence';
 import { 校准角色数值范围 } from './variableCalibration';
-import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, variableCommandProtectionCode, type VariableCommandRejectionCode } from './variableCommandValidation';
+import { 合并定向规范化变化, 变量值相同, type VariableEditRoot } from './variableEditState';
+import { variableReviewCommandTouchesExcludedData } from './variableReviewSnapshot';
+import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, variableCommandProtectionCode, readVariableCommandValue, type VariableCommandRejectionCode } from './variableCommandValidation';
 import type { NpcTemplateNameContext } from '../../utils/npcTemplateNamePolicy';
 import { normalizeNpcNameKey, isMultilingualNpcName, isNpcNameFormatValid, hasNpcNamePollution, textMentionsNpcName, 是代称式NPC称呼, 生成NPC稳定ID } from '../../utils/npcName';
 import { 是否含姓名叙事污染 } from '../../utils/dialogueSpeakerGuard';
@@ -172,6 +174,7 @@ const 解析标准时间分值 = (raw?: string): number | null => {
     const hour = Number(match[4]);
     const minute = Number(match[5]);
     if (![year, month, day, hour, minute].every(Number.isFinite)) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
     const dayValue = (Math.trunc(year) * 12 + Math.max(0, Math.trunc(month) - 1)) * 31 + Math.max(0, Math.trunc(day) - 1);
     return ((dayValue * 24) + Math.trunc(hour)) * 60 + Math.trunc(minute);
 };
@@ -289,6 +292,7 @@ export type 响应命令处理依赖 = {
     规范化角色物品容器映射: (raw?: any, options?: { 当前时间?: unknown; 事件文本?: string; 启用饱腹口渴系统?: boolean; 题材模式?: unknown }) => 角色数据结构;
     角色规范化选项?: { 启用饱腹口渴系统?: boolean; 题材模式?: unknown; modeRuntimeProfile?: any; 补建缺失装备引用?: boolean };
     境界配置?: 境界配置;
+    获取运行时配置?: () => Parameters<typeof 检查汇率>[3];
     战斗结束自动清空: (battle: 战斗状态结构, story?: 剧情系统结构) => 战斗状态结构;
     设置角色?: (value: 角色数据结构) => void;
     设置环境?: (value: 环境信息结构) => void;
@@ -1910,6 +1914,15 @@ const 重定向重复物品Push命令 = (
     return cmd;
 };
 
+export type 响应命令处理诊断 = {
+    command: TavernCommand;
+    status: 'accepted' | 'rejected';
+    code?: VariableCommandRejectionCode;
+    reason?: string;
+    /** 仅开局预检提供：归一化和重定向前的 tavern_commands 零基序号。 */
+    commandIndex?: number;
+};
+
 export const 执行响应命令处理 = (
     response: GameResponse,
     currentState: 响应命令处理状态,
@@ -1918,17 +1931,30 @@ export const 执行响应命令处理 = (
     options?: {
         applyState?: boolean;
         isOpeningRound?: boolean;
-        executionMode?: 'normal' | 'review-preview' | 'review-apply';
+        executionMode?: 'normal' | 'review-preview' | 'review-apply' | 'edit-preview' | 'opening-validation';
         reviewNameContext?: NpcTemplateNameContext;
         reviewTimeReference?: unknown;
         reviewBeforeSocial?: any[];
         reviewNotes?: string;
-        onCommandDiagnostic?: (diagnostic: { command: TavernCommand; status: 'accepted' | 'rejected'; code?: VariableCommandRejectionCode; reason?: string }) => void;
+        onCommandDiagnostic?: (diagnostic: 响应命令处理诊断) => void;
         heroinePlanEnabled?: boolean;
     }
 ): 响应命令处理状态 => {
+    const openingValidation = options?.executionMode === 'opening-validation';
+    if (openingValidation) {
+        // 起始规范化、命令缓冲和诊断都只能接触本次隔离的副本。
+        const input = { response, currentState, baseState };
+        const isolated: typeof input = typeof structuredClone === 'function'
+            ? structuredClone(input)
+            : JSON.parse(JSON.stringify(input));
+        ({ response, currentState, baseState } = isolated);
+        if (!Array.isArray(response.tavern_commands) || !response.tavern_commands.length) return { ...currentState, ...baseState };
+    }
     const reviewApply = options?.executionMode === 'review-apply';
     const reviewPreview = options?.executionMode === 'review-preview' || reviewApply;
+    const editPreview = options?.executionMode === 'edit-preview';
+    const patchPreview = reviewPreview || editPreview;
+    const editBaseline = editPreview ? { ...currentState, ...baseState } : undefined;
     const equipmentReviewMoves = reviewPreview ? approvedEquipmentReviewMoves({ ...currentState, ...baseState }, response.tavern_commands || []) : [];
     if (reviewPreview) {
         currentState = JSON.parse(JSON.stringify(currentState));
@@ -1949,24 +1975,32 @@ export const 执行响应命令处理 = (
             return { ...currentState, ...baseState };
         }
     }
-    const shouldApplyState = !reviewPreview && options?.applyState !== false;
+    if (editBaseline) {
+        if (!response.tavern_commands?.length) return editBaseline;
+        // 命令沙盒使用当前已结算状态，绝不进入后面的回合结算链路。
+        currentState = JSON.parse(JSON.stringify(editBaseline));
+        baseState = undefined;
+        response = JSON.parse(JSON.stringify(response));
+    }
+    const shouldApplyState = !openingValidation && !patchPreview && options?.applyState !== false;
     const touchedRoots = new Set<string>();
     const executedCommands: TavernCommand[] = [];
-    const rejectCommand = (command: TavernCommand, reason: string, code: VariableCommandRejectionCode = 'safety') => options?.onCommandDiagnostic?.({ command, status: 'rejected', reason, code });
+    const reportCommandDiagnostic = (diagnostic: 响应命令处理诊断, commandIndex: number) =>
+        options?.onCommandDiagnostic?.(openingValidation ? { ...diagnostic, commandIndex } : diagnostic);
     const heroinePlanEnabled = options?.heroinePlanEnabled !== false;
     let charBuffer = baseState?.角色 || currentState.角色;
-    let envBuffer = (reviewPreview ? (baseState?.环境 || currentState.环境) : deps.规范化环境信息(baseState?.环境 || currentState.环境));
+    let envBuffer = (patchPreview ? (baseState?.环境 || currentState.环境) : deps.规范化环境信息(baseState?.环境 || currentState.环境));
     let socialBuffer = Array.isArray(baseState?.社交) ? baseState.社交 : currentState.社交;
-    let worldBuffer = (reviewPreview ? (baseState?.世界 || currentState.世界) : deps.规范化世界状态(baseState?.世界 || currentState.世界));
-    let battleBuffer = (reviewPreview ? (baseState?.战斗 || currentState.战斗) : deps.规范化战斗状态(baseState?.战斗 || currentState.战斗));
-    let sectBuffer = (reviewPreview ? (baseState?.玩家门派 || currentState.玩家门派) : deps.规范化门派状态(baseState?.玩家门派 || currentState.玩家门派));
+    let worldBuffer = (patchPreview ? (baseState?.世界 || currentState.世界) : deps.规范化世界状态(baseState?.世界 || currentState.世界));
+    let battleBuffer = (patchPreview ? (baseState?.战斗 || currentState.战斗) : deps.规范化战斗状态(baseState?.战斗 || currentState.战斗));
+    let sectBuffer = (patchPreview ? (baseState?.玩家门派 || currentState.玩家门派) : deps.规范化门派状态(baseState?.玩家门派 || currentState.玩家门派));
     let tasksBuffer = Array.isArray(baseState?.任务列表) ? baseState.任务列表 : currentState.任务列表;
     let agreementsBuffer = Array.isArray(baseState?.约定列表) ? baseState.约定列表 : currentState.约定列表;
-    let storyBuffer = (reviewPreview ? (baseState?.剧情 || currentState.剧情) : deps.规范化剧情状态(baseState?.剧情 || currentState.剧情));
-    let storyPlanBuffer = (reviewPreview ? (baseState?.剧情规划 || currentState.剧情规划) : deps.规范化剧情规划状态(baseState?.剧情规划 || currentState.剧情规划));
-    let heroinePlanBuffer = (reviewPreview ? (baseState?.女主剧情规划 ?? currentState.女主剧情规划) : deps.规范化女主剧情规划状态(baseState?.女主剧情规划 ?? currentState.女主剧情规划));
-    let fandomStoryPlanBuffer = (reviewPreview ? (baseState?.同人剧情规划 ?? currentState.同人剧情规划) : deps.规范化同人剧情规划状态(baseState?.同人剧情规划 ?? currentState.同人剧情规划));
-    let fandomHeroinePlanBuffer = (reviewPreview ? (baseState?.同人女主剧情规划 ?? currentState.同人女主剧情规划) : deps.规范化同人女主剧情规划状态(baseState?.同人女主剧情规划 ?? currentState.同人女主剧情规划));
+    let storyBuffer = (patchPreview ? (baseState?.剧情 || currentState.剧情) : deps.规范化剧情状态(baseState?.剧情 || currentState.剧情));
+    let storyPlanBuffer = (patchPreview ? (baseState?.剧情规划 || currentState.剧情规划) : deps.规范化剧情规划状态(baseState?.剧情规划 || currentState.剧情规划));
+    let heroinePlanBuffer = (patchPreview ? (baseState?.女主剧情规划 ?? currentState.女主剧情规划) : deps.规范化女主剧情规划状态(baseState?.女主剧情规划 ?? currentState.女主剧情规划));
+    let fandomStoryPlanBuffer = (patchPreview ? (baseState?.同人剧情规划 ?? currentState.同人剧情规划) : deps.规范化同人剧情规划状态(baseState?.同人剧情规划 ?? currentState.同人剧情规划));
+    let fandomHeroinePlanBuffer = (patchPreview ? (baseState?.同人女主剧情规划 ?? currentState.同人女主剧情规划) : deps.规范化同人女主剧情规划状态(baseState?.同人女主剧情规划 ?? currentState.同人女主剧情规划));
     const socialBeforeCommands = Array.isArray(socialBuffer) ? socialBuffer : [];
     const 补齐本回合公开人物 = (list: any[]) => {
         const recovered = 补录公开局外人物({ social: list, previousSocial: socialBeforeCommands,
@@ -1996,20 +2030,32 @@ export const 执行响应命令处理 = (
             response.tavern_commands,
             socialBuffer,
             response,
-            { beforeSocial: options?.reviewBeforeSocial, reviewNotes: options?.reviewNotes }
+            openingValidation ? undefined : { beforeSocial: options?.reviewBeforeSocial, reviewNotes: options?.reviewNotes }
         );
         response.tavern_commands.forEach((cmd, commandIndex) => {
+            const rejectCommand = (reason: string, code: VariableCommandRejectionCode = 'safety') =>
+                reportCommandDiagnostic({ command: cmd, status: 'rejected', reason, code }, commandIndex);
             if (deathRiskCommandIndices.has(commandIndex) || realmRegressionCommandIndices.has(commandIndex)) {
-                rejectCommand(cmd, '死亡或境界变化证据不足', 'insufficientEvidence'); return;
+                rejectCommand('死亡或境界变化证据不足', 'insufficientEvidence'); return;
             }
             if (profileOverwriteCommandIndices.has(commandIndex)) {
-                rejectCommand(cmd, '无依据覆写既有 NPC 性别或核心身份体貌档案', 'insufficientEvidence'); return;
+                rejectCommand('无依据覆写既有 NPC 性别或核心身份体貌档案', 'insufficientEvidence'); return;
             }
-            if (reviewPreview) {
+            if (patchPreview) {
                 const issue = validateVariableCommandBasics(cmd, { 角色: charBuffer, 环境: envBuffer, 社交: socialBuffer, 世界: worldBuffer, 战斗: battleBuffer, 玩家门派: sectBuffer, 任务列表: tasksBuffer, 约定列表: agreementsBuffer }, true);
-                if (issue) { rejectCommand(cmd, issue.reason, issue.code); return; }
+                if (issue) { rejectCommand(issue.reason, issue.code); return; }
                 const path = normalizeStateCommandKey(cmd.key);
-                if (/^gameState\.(?:角色|环境|世界|战斗|玩家门派)$/.test(path)) { rejectCommand(cmd, '审查不允许替换完整业务对象'); return; }
+                if (/^gameState\.(?:角色|环境|世界|战斗|玩家门派)$/.test(path)
+                    || (editPreview && /^gameState\.(?:社交|任务列表|约定列表)$/.test(path) && cmd.action !== 'push')) {
+                    rejectCommand(editPreview ? '请修改具体字段，不要替换完整业务对象或列表' : '审查不允许替换完整业务对象'); return;
+                }
+                if (editPreview && variableReviewCommandTouchesExcludedData(cmd)) {
+                    rejectCommand('变量修改不允许写入图片、缓存或界面数据'); return;
+                }
+                if (editPreview && /^gameState\.环境\.时间(?:[.\[]|$)/.test(path)
+                    && (path !== 'gameState.环境.时间' || cmd.action !== 'set')) {
+                    rejectCommand('游戏时间只允许设置为有效时刻'); return;
+                }
             }
             let safeCmd: any = cmd;
             // 普通执行与审查共用相同净化步骤；审查额外记录具体拒绝环节。
@@ -2033,10 +2079,10 @@ export const 执行响应命令处理 = (
             ];
             for (const [reason, sanitize] of stages) {
                 safeCmd = sanitize(safeCmd);
-                if (!safeCmd) { rejectCommand(cmd, reason, /依据/.test(reason) ? 'insufficientEvidence' : 'safety'); return; }
+                if (!safeCmd) { rejectCommand(reason, /依据/.test(reason) ? 'insufficientEvidence' : 'safety'); return; }
             }
-            if (!heroinePlanEnabled && 是否女主规划命令(safeCmd.key)) { rejectCommand(cmd, '女主规划功能未启用'); return; }
-            if (命令存在社交删除风险(safeCmd, socialBuffer)) { rejectCommand(cmd, 'NPC 删除保护', 'npcDeletion'); return; }
+            if (!heroinePlanEnabled && 是否女主规划命令(safeCmd.key)) { rejectCommand('女主规划功能未启用'); return; }
+            if (命令存在社交删除风险(safeCmd, socialBuffer)) { rejectCommand('NPC 删除保护', 'npcDeletion'); return; }
             const normalizedSafeKey = normalizeStateCommandKey(typeof safeCmd.key === 'string' ? safeCmd.key : '');
             const rawExecutableCmd = normalizedSafeKey === 'gameState.社交' && safeCmd.action === 'add'
                 ? { ...safeCmd, action: 'push' as const }
@@ -2045,42 +2091,66 @@ export const 执行响应命令处理 = (
                 ? rawExecutableCmd
                 : 重定向重复物品Push命令(rawExecutableCmd, charBuffer, retargetedItemIds, options?.isOpeningRound);
             if (是否游戏初始时间命令(safeCmd.key)) {
-                rejectCommand(cmd, '审查不允许更新时间'); return;
+                rejectCommand('审查不允许更新时间'); return;
             }
             if (reviewPreview && /^gameState\.环境\.时间(?:[.\[]|$)/.test(normalizedSafeKey) &&
                 (normalizedSafeKey !== 'gameState.环境.时间' || safeCmd.action !== 'set' ||
                     !hasExplicitReviewTimeEvidence(safeCmd.value, reviewNarratorTimeFacts(response.logs || []), options?.reviewTimeReference))) {
-                rejectCommand(cmd, '审查不允许更新时间：缺少可核实的明确正文时间证据', 'insufficientEvidence'); return;
+                rejectCommand('审查不允许更新时间：缺少可核实的明确正文时间证据', 'insufficientEvidence'); return;
             }
             if (是否环境时间命令(safeCmd.key) && safeCmd.action === 'set') {
                 if (是否时间回退或异常重置(envBuffer?.时间, safeCmd.value)) {
-                    rejectCommand(cmd, '时间回退或异常重置'); return;
+                    rejectCommand('时间回退或异常重置'); return;
                 }
             }
             if (safeCmd.action === 'set' && 是否缺少高层地点变更依据(safeCmd.key, envBuffer, safeCmd.value, responseFactText)) {
-                rejectCommand(cmd, '地点变更缺少正文依据', 'insufficientEvidence'); return;
+                rejectCommand('地点变更缺少正文依据', 'insufficientEvidence'); return;
             }
-            const result = applyStateCommand(
-                charBuffer,
-                envBuffer,
-                socialBuffer,
-                worldBuffer,
-                battleBuffer,
-                storyBuffer,
-                storyPlanBuffer,
-                heroinePlanBuffer,
-                fandomStoryPlanBuffer,
-                fandomHeroinePlanBuffer,
-                sectBuffer,
-                tasksBuffer,
-                agreementsBuffer,
-                executableCmd.key,
-                executableCmd.value,
-                executableCmd.action
-            );
+            // 对象副本拥有共享的原型；沙盒不能把内部对象路径交给状态应用器。
+            if (openingValidation && /(?:^|[.\[\] ])(?:__proto__|constructor|prototype)(?:[.\[\] ]|$)/u.test(normalizedSafeKey)) {
+                rejectCommand('开局预检不允许写入内部对象路径', 'unregisteredPath'); return;
+            }
+            if (openingValidation && (executableCmd.action === 'add' || executableCmd.action === 'sub')) {
+                const numberLike = (value: unknown): boolean => (typeof value === 'number' || (typeof value === 'string' && !!value.trim()))
+                    && Number.isFinite(Number(value));
+                const current = readVariableCommandValue({ 角色: charBuffer, 环境: envBuffer, 社交: socialBuffer, 世界: worldBuffer,
+                    战斗: battleBuffer, 玩家门派: sectBuffer, 任务列表: tasksBuffer, 约定列表: agreementsBuffer }, executableCmd.key);
+                if (!numberLike(executableCmd.value) || (current != null && !numberLike(current))) {
+                    rejectCommand('加减命令需要可计算的数值和数值字段，不能把无效值自动当成 0。', 'typeError'); return;
+                }
+                const arithmeticResult = (current == null ? 0 : Number(current))
+                    + (executableCmd.action === 'add' ? Number(executableCmd.value) : -Number(executableCmd.value));
+                if (!Number.isFinite(arithmeticResult)) {
+                    rejectCommand('加减结果超出可计算范围，不能写入无穷大。', 'typeError'); return;
+                }
+            }
+            let result: ReturnType<typeof applyStateCommand>;
+            try {
+                result = applyStateCommand(
+                    charBuffer,
+                    envBuffer,
+                    socialBuffer,
+                    worldBuffer,
+                    battleBuffer,
+                    storyBuffer,
+                    storyPlanBuffer,
+                    heroinePlanBuffer,
+                    fandomStoryPlanBuffer,
+                    fandomHeroinePlanBuffer,
+                    sectBuffer,
+                    tasksBuffer,
+                    agreementsBuffer,
+                    executableCmd.key,
+                    executableCmd.value,
+                    executableCmd.action
+                );
+            } catch (error) {
+                if (!openingValidation || (!(error instanceof TypeError) && !(error instanceof RangeError) && !(error instanceof SyntaxError))) throw error;
+                rejectCommand(`命令无法落地，请检查路径、索引及值的结构（${error.message.slice(0, 160)}）。`, 'typeError'); return;
+            }
             executedCommands.push(executableCmd);
             touchedRoots.add(normalizedSafeKey.split(/[.\[]/)[1]);
-            options?.onCommandDiagnostic?.({ command: executableCmd, status: 'accepted' });
+            reportCommandDiagnostic({ command: executableCmd, status: 'accepted' }, commandIndex);
             charBuffer = result.char;
             envBuffer = result.env;
             socialBuffer = result.social;
@@ -2089,7 +2159,7 @@ export const 执行响应命令处理 = (
             sectBuffer = result.sect;
 
             // 多货币汇率系统：地点变更时触发汇率检查
-            if (!reviewPreview && safeCmd.action === 'set' && 是否具体地点变更命令(safeCmd.key)) {
+            if (!openingValidation && !patchPreview && safeCmd.action === 'set' && 是否具体地点变更命令(safeCmd.key)) {
                 const 当前节点 = worldBuffer?.地图层级?.find((n: any) => n.名称 === safeCmd.value);
                 if (当前节点) {
                     const 运行时配置 = deps.获取运行时配置?.();
@@ -2104,6 +2174,42 @@ export const 执行响应命令处理 = (
             fandomStoryPlanBuffer = result.fandomStoryPlan;
             fandomHeroinePlanBuffer = result.fandomHeroinePlan;
         });
+
+        if (openingValidation) {
+            // 仅供预检：通过的命令按正常顺序给后续守卫提供基态，但绝不进入回合后处理或结算。
+            return {
+                角色: charBuffer, 环境: envBuffer, 社交: socialBuffer, 世界: worldBuffer, 战斗: battleBuffer,
+                玩家门派: sectBuffer, 任务列表: tasksBuffer, 约定列表: agreementsBuffer,
+                剧情: storyBuffer, 剧情规划: storyPlanBuffer, 女主剧情规划: heroinePlanBuffer,
+                同人剧情规划: fandomStoryPlanBuffer, 同人女主剧情规划: fandomHeroinePlanBuffer
+            };
+        }
+
+        if (editBaseline) {
+            const next = { ...editBaseline };
+            const applyRoot = <K extends VariableEditRoot>(root: K, candidate: 响应命令处理状态[K],
+                normalize?: (value: 响应命令处理状态[K], edited: boolean) => 响应命令处理状态[K]) => {
+                if (!touchedRoots.has(root) || 变量值相同(editBaseline[root], candidate)) return;
+                next[root] = normalize ? 合并定向规范化变化(editBaseline[root], candidate,
+                    normalize(currentState[root], false), normalize(candidate, true)) : candidate;
+            };
+            applyRoot('角色', charBuffer, (role, edited) => {
+                const synced = edited ? 同步金钱命令写入(role, 提取金钱命令字段(executedCommands)) : role;
+                const normalized = deps.规范化角色物品容器映射(synced, {
+                    ...deps.角色规范化选项, 当前时间: editBaseline.环境
+                });
+                校准角色数值范围(normalized);
+                return normalized;
+            });
+            applyRoot('环境', envBuffer, deps.规范化环境信息);
+            applyRoot('社交', socialBuffer, list => deps.规范化社交列表(list, { 合并同名: false }));
+            applyRoot('世界', worldBuffer, deps.规范化世界状态);
+            applyRoot('战斗', battleBuffer, deps.规范化战斗状态);
+            applyRoot('玩家门派', sectBuffer, deps.规范化门派状态);
+            applyRoot('任务列表', tasksBuffer);
+            applyRoot('约定列表', agreementsBuffer);
+            return next;
+        }
 
         if (reviewPreview) {
             const pureEquipmentRoot = (root: string) => {
