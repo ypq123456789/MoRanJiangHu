@@ -55,3 +55,26 @@ describe('http 本地服务混合内容提示', () => {
         expect(构建http本地服务提示('http://192.168.1.23:11434/v1', 'http:')).toBe('');
     });
 });
+
+describe('CodeRabbit 修复回归', () => {
+    it('gameState. 前缀路径同样拦截', () => {
+        const r = 过滤无关变量修改命令('银两加1，其他不要改', [
+            { action: 'sub', key: 'gameState.角色.当前精力', value: 5 },
+            { action: 'add', key: '角色.金钱.银子', value: 1 }
+        ] as any[]);
+        expect(r.commands).toHaveLength(1);
+        expect(r.rejectedPaths).toEqual(['gameState.角色.当前精力']);
+    });
+    it('否定要求不算授权', () => {
+        const r = 过滤无关变量修改命令('银两加1，精力不要改', [
+            { action: 'sub', key: '角色.当前精力', value: 5 }
+        ] as any[]);
+        expect(r.commands).toHaveLength(0);
+    });
+    it('繁体要求可授权', () => {
+        const r = 过滤无关变量修改命令('把飽腹設為100', [
+            { action: 'set', key: '角色.当前饱腹', value: 100 }
+        ] as any[]);
+        expect(r.commands).toHaveLength(1);
+    });
+});

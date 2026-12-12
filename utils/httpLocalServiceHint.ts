@@ -1,3 +1,5 @@
+import { 是否原生Capacitor环境 } from './nativeRuntime';
+
 // 网页版（https 页面）连接 http 本地/局域网服务的混合内容提示。
 // 浏览器规则：https 页面 fetch http://局域网IP 会被混合内容拦截，代码绕不过；
 // http://localhost / 127.0.0.1 是例外放行（仍需本地服务开 CORS）。APK 无此限制。
@@ -48,6 +50,8 @@ export const 当前页面为https = (): boolean => (
  * pageProtocol 可注入便于测试，缺省读当前页面。
  */
 export const 构建http本地服务提示 = (baseUrlRaw: string, pageProtocol?: string): string => {
+    // APK 的页面协议也是 https 且已 allowMixedContent，http 局域网可直连，不提示。
+    if (pageProtocol === undefined && 是否原生Capacitor环境()) return '';
     const protocol = pageProtocol ?? (typeof window !== 'undefined' ? window.location?.protocol : undefined);
     if (protocol !== 'https:') return '';
     const url = 解析地址(baseUrlRaw);

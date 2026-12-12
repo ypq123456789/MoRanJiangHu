@@ -1,5 +1,6 @@
 import type { 响应命令处理状态 } from './responseCommandProcessor';
 import { isVariableReviewExcludedField, variableReviewRoots } from './variableReviewSnapshot';
+import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 
 // 与变量生成使用相同业务域，不向剧情、规划、记忆或历史记录写入。
 export const 可修改变量域 = variableReviewRoots;
@@ -177,11 +178,17 @@ export const 构建变量撤销补丁 = (before: 响应命令处理状态, after
 // 不让整次修改失败；其余命令照常应用。联动收敛（如改上限引起当前值收敛）不在命令层，
 // 由规范化合并处理，不受影响。
 const 受保护字段组: Array<{ 路径: RegExp; 要求关键词: RegExp }> = [
-    { 路径: /^环境\.时间($|\.)/, 要求关键词: /时间|时辰|日期|年月日|几点|天亮|天黑|清晨|夜晚|中午|傍晚|凌晨|黄昏|子时|丑时|寅时|卯时|辰时|巳时|午时|未时|申时|酉时|戌时|亥时/ },
-    { 路径: /^角色\.(当前精力|最大精力)($|\.)/, 要求关键词: /精力|疲劳|疲惫|体力|困倦|精神/ },
-    { 路径: /^角色\.(当前饱腹|最大饱腹)($|\.)/, 要求关键词: /饱腹|饥饿|饿|吃饱|肚子/ },
-    { 路径: /^角色\.(当前口渴|最大口渴)($|\.)/, 要求关键词: /口渴|渴|喝水|水分/ }
+    { 路径: /^(gameState\.)?环境\.时间($|\.)/, 要求关键词: /时间|时辰|日期|年月日|几点|天亮|天黑|清晨|夜晚|中午|傍晚|凌晨|黄昏|子时|丑时|寅时|卯时|辰时|巳时|午时|未时|申时|酉时|戌时|亥时|時間|時辰|清晨|夜晚|黃昏/ },
+    { 路径: /^(gameState\.)?角色\.(当前精力|最大精力)($|\.)/, 要求关键词: /精力|疲劳|疲惫|体力|困倦|精神|疲勞|疲憊|體力|睏倦/ },
+    { 路径: /^(gameState\.)?角色\.(当前饱腹|最大饱腹)($|\.)/, 要求关键词: /饱腹|饥饿|饿|吃饱|肚子|飽腹|飢餓|餓|吃飽/ },
+    { 路径: /^(gameState\.)?角色\.(当前口渴|最大口渴)($|\.)/, 要求关键词: /口渴|渴|喝水|水分/ }
 ];
+
+// 否定限制优先：「精力不要改/别动时间」不是授权，反而是明确拦截。
+const 否定限制 = (request: string, 关键词: RegExp): boolean => {
+    const segments = request.split(/[，,；;。！!？?、\n]/);
+    return segments.some(seg => 关键词.test(seg) && /不要|别|勿|禁止|不许|不得|保持不变|不动|不改|別|勿動/.test(seg));
+};
 
 export const 过滤无关变量修改命令 = <T extends { key: string }>(
     request: string,
@@ -190,10 +197,11 @@ export const 过滤无关变量修改命令 = <T extends { key: string }>(
     const kept: T[] = [];
     const rejectedPaths: string[] = [];
     for (const command of commands) {
-        const key = String(command?.key || '').trim();
+        const rawKey = String(command?.key || '').trim();
+        const key = normalizeStateCommandKey(rawKey);
         const hit = 受保护字段组.find(group => group.路径.test(key));
-        if (hit && !hit.要求关键词.test(request)) {
-            rejectedPaths.push(key);
+        if (hit && (否定限制(request, hit.要求关键词) || !hit.要求关键词.test(request))) {
+            rejectedPaths.push(rawKey);
             continue;
         }
         kept.push(command);
