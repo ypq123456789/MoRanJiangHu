@@ -7,6 +7,7 @@ import { naturalProseSettingsService } from '../services/naturalProseSettingsSer
 import { 创建空剧情规划, 规范化剧情状态 } from '../hooks/useGame/storyState';
 import { 渲染主剧情回合V2, 渲染开局回合V2 } from '../engine/storyV2/storyTurnRenderer';
 import { 创建空白导演圣经, 规范化导演圣经, 将导演圣经投影为剧情规划视图 } from '../models/directorBible';
+import { 构建经典剧情提示词状态 } from '../hooks/useGame/classicStoryContext';
 import { 默认提示词 } from '../prompts';
 import { 经典参考文风, 写作_风格 } from '../prompts/writing/style';
 import { CLASSIC_NATURAL_PROSE_PROMPT } from '../prompts/writing/naturalProse';
@@ -150,7 +151,7 @@ describe('叙事模式 HTTP 消息链', () => {
         expect(计算内容指纹(CLASSIC_NATURAL_PROSE_PROMPT)).toBe('684:15e2ppbt53k');
         expect(计算内容指纹(构建防全知协议(true))).toBe('2318:z0omaw9brl');
         expect(计算内容指纹(构建文章优化思维链(true))).toBe('4822:e41ey52kzk');
-        expect(计算内容指纹(构建默认文章优化提示词(true))).toBe('6073:24inkifqc0j');
+        expect(计算内容指纹(构建默认文章优化提示词(true))).toBe('6074:1fndnvgav3t');
         const { result, context } = await requestClassic();
         expect(context.contextPieces.文风提示词).toBe(经典参考文风);
         expect(context.contextPieces.字数设置提示词).toContain('标签内内容必须达到50字以上。');
@@ -186,6 +187,26 @@ describe('叙事模式 HTTP 消息链', () => {
         expect(sentText()).not.toMatch(/必须盯住渡口私盐|跟踪戴斗笠的神秘商人|镂空的鹤形银扣|伏笔回收完毕/);
         expect(bible).toEqual(originalBible);
         expect(projection.storyPlan.跨章延续事项[0].标题).toContain('镂空的鹤形银扣');
+    });
+
+    it('经典预告仅改标题时保留自定义标题，导演大纲等数组仍独立过滤', () => {
+        const bible = 规范化导演圣经({
+            当前幕次: 1,
+            宏观分幕大纲: [
+                { 幕次: 1, 标题: '渡口风波', 核心矛盾: '私盐案', 主角目标与破局路径: '查清船期', 关键势力与人物: [], 当前状态: '推进中', 跃迁至下一幕条件: '登船离港' },
+                { 幕次: 2, 标题: '江上夜话', 核心矛盾: '导演大纲冲突', 主角目标与破局路径: '导演大纲目标', 关键势力与人物: ['导演风险人物'], 当前状态: '未开始' }
+            ]
+        });
+        const projection = 将导演圣经投影为剧情规划视图(
+            bible, 规范化剧情状态(), 创建空剧情规划(), undefined, [], [], ''
+        );
+        const story = structuredClone(projection.story);
+        story.下一章预告.标题 = '玩家自定义预告标题';
+        const classic = 构建经典剧情提示词状态(story, projection.storyPlan, bible);
+        expect(classic.story.下一章预告.标题).toBe('玩家自定义预告标题');
+        expect(classic.story.下一章预告.大纲).toEqual(['', '']);
+        expect(classic.story.下一章预告.进入条件).toEqual(['']);
+        expect(classic.story.下一章预告.风险提示).toEqual(['']);
     });
 
     it('玩家修改、手动禁用和显式内置槽位覆盖均保留其原有优先级', async () => {

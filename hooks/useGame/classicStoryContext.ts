@@ -32,15 +32,13 @@ export const 构建经典剧情提示词状态 = (
                 当前待解问题: mask(chapter.当前待解问题, directorChapter.当前待解问题),
                 原著换章条件: mask(chapter.原著换章条件, directorChapter.原著换章条件)
             },
-            下一章预告: preview.标题 === directorPreview.标题 && directorPreview.标题
-                ? {
-                    ...preview,
-                    标题: '',
-                    大纲: mask(preview.大纲, directorPreview.大纲),
-                    进入条件: mask(preview.进入条件, directorPreview.进入条件),
-                    风险提示: mask(preview.风险提示, directorPreview.风险提示)
-                }
-                : preview
+            下一章预告: {
+                ...preview,
+                标题: preview.标题 === directorPreview.标题 && directorPreview.标题 ? '' : preview.标题,
+                大纲: mask(preview.大纲, directorPreview.大纲),
+                进入条件: mask(preview.进入条件, directorPreview.进入条件),
+                风险提示: mask(preview.风险提示, directorPreview.风险提示)
+            }
         },
         plan: {
             ...plan,
