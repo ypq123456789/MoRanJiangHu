@@ -14,7 +14,7 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.48",
             "versionCode": 767,
-            "releasePublishedAt": "2026-12-12T18:21:49.612778Z",
+            "releasePublishedAt": "2026-12-12T18:26:01.048473Z",
             "changes": [
                 "【开局失败决策弹窗】开局各阶段失败时改为游戏内弹窗等待你选择，不再因切换窗口、后台标签页或按 Esc 误判为取消而跳过；失败原因、命令序号与路径会明确显示。",
                 "【变量补写三选一】开局变量补写失败时可选择「重试补写 / 全量重 Roll 变量 / 跳过」：重试只处理剩余失败项，全量重 Roll 保留开局剧情只重新生成整批变量，校验通过后才落地。",
@@ -28,7 +28,9 @@ export const RELEASE_INFO = {
                 "【省次数补写完整上下文】省次数模式的开局补写现在配对主剧情的实际请求与完整回答，保留首轮完整背景，不再因上下文缺失反复补写失败。",
                 "感谢 CambriaDev 的 PR #181。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSha256": "86d136dafb43ce8666eeb94260b31469d540a3b97b34058aea8f00cd97c55e3e",
+            "apkSize": 6531373
         },
         {
             "versionName": "2.0.47",
@@ -2307,7 +2309,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【开局失败决策弹窗】开局各阶段失败时改为游戏内弹窗等待你选择，不再因切换窗口、后台标签页或按 Esc 误判为取消而跳过；失败原因、命令序号与路径会明确显示。\n【变量补写三选一】开局变量补写失败时可选择「重试补写 / 全量重 Roll 变量 / 跳过」：重试只处理剩余失败项，全量重 Roll 保留开局剧情只重新生成整批变量，校验通过后才落地。\n【省次数补写完整上下文】省次数模式的开局补写现在配对主剧情的实际请求与完整回答，保留首轮完整背景，不再因上下文缺失反复补写失败。\n感谢 CambriaDev 的 PR #181。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-12T18:21:49.612778Z",
+    "releasePublishedAt": "2026-12-12T18:26:01.048473Z",
     "apkSize": 6468211,
     "apkSha256": "97408b9efe9907d4f372d429ac4d246a7f3285c33ecbfe66fa298a7d42fdca45"
 } as const;
