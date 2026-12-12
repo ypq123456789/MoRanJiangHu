@@ -1,4 +1,6 @@
 import { naturalProseSettingsService } from '../../services/naturalProseSettingsService';
+import { 选择经典文章优化提示词, type 正文润色选项 } from './bodyPolish';
+import { 构建文章优化思维链 } from '../../prompts/core/cotPolish';
 import { 补录环境所在房间, 细化环境所在房间 } from '../../utils/locationTree';
 import { 同步地图节点人物列表, 自动补齐无房场所状态 } from '../../utils/mapNpcLocation';
 import { 补齐开局基础衣着 } from './stateTransforms';
@@ -349,7 +351,7 @@ type 开场剧情生成依赖 = {
     执行正文润色: (
         response: GameResponse,
         rawSource: string,
-        options?: { manual?: boolean; playerInput?: string; signal?: AbortSignal; allowExpansionForLength?: boolean; minLength?: number; onDelta?: (delta: string, accumulated: string) => void; prefetchedRawText?: string }
+        options?: 正文润色选项
     ) => Promise<{ applied: boolean; response: GameResponse; error?: string; rawText?: string }>;
     触发新增NPC自动生图: (npcs: any[]) => void;
     触发主角自动生图?: (player: 角色数据结构) => void | Promise<unknown>;
@@ -788,6 +790,7 @@ export const 执行开场剧情生成工作流 = async (
         检查开局请求();
 
         const openingGameConfig = 规范化游戏设置(deps.gameConfig);
+        const classic = openingGameConfig.启用2_0剧情引擎 === false;
         const 启用修炼体系 = openingGameConfig.启用修炼体系 !== false;
         const openingRoleSetupText = 构建开局角色建档摘要(openingStatePayload?.角色 || deps.角色, {
             cultivationSystemEnabled: 启用修炼体系
@@ -1154,6 +1157,7 @@ export const 执行开场剧情生成工作流 = async (
                             signal: controller.signal,
                             allowExpansionForLength: true,
                             minLength: openingGameConfig.字数要求,
+                            classicNarrative: false,
                             onDelta: (_delta: string, accumulated: string) => {
                                 if (!开局请求有效()) return;
                                 设置开局文章优化进度({
@@ -1714,7 +1718,7 @@ export const 执行开场剧情生成工作流 = async (
             return;
         }
         const openingHasNarrativeConstraint = 是否有叙事约束((openingStatePayload?.角色 || deps.角色)?.天赋列表);
-        let openingPromptSnapshot = promptSnapshot.map(p => {
+        let openingPromptSnapshot = classic ? promptSnapshot : promptSnapshot.map(p => {
             if (p.id === 'core_cot') {
                 return {
                     ...核心_开局思维链,
@@ -1815,7 +1819,10 @@ export const 执行开场剧情生成工作流 = async (
             slotId: openingGameConfig.启用饱腹口渴系统 === false
                 ? 世界书本体槽位.开局初始化任务_禁用生存
                 : 世界书本体槽位.开局初始化任务_启用生存,
-            fallback: 获取开场初始化任务提示词(openingGameConfig, options?.开局配置)
+            fallback: 获取开场初始化任务提示词(openingGameConfig, options?.开局配置),
+            识别内置默认: classic ? { 内容: 获取开场初始化任务提示词({
+                启用饱腹口渴系统: openingGameConfig.启用饱腹口渴系统
+            }) } : undefined
         }), openingGameConfig);
         const openingTaskPromptWithFandom = 按功能开关过滤提示词内容([
             openingTaskPrompt,
@@ -1832,8 +1839,24 @@ export const 执行开场剧情生成工作流 = async (
             ? `【小说分解章节锚点】\n${filteredOpeningNovelDecompositionPrompt}`
             : '';
 
+        // 开局 COT 只用于这次请求，境界体系等持久化步骤仍使用原有提示词池。
+        const openingRequestPromptPool = (() => {
+            if (!classic) return openingPromptSnapshot;
+            const customOpeningCot = openingPromptSnapshot.find(p => p.id === 核心_开局思维链.id);
+            const mainCot = openingPromptSnapshot.find(p => p.id === 'core_cot');
+            return [
+                ...openingPromptSnapshot.filter(p => p.id !== 'core_cot' && p.id !== 核心_开局思维链.id),
+                {
+                    ...核心_开局思维链,
+                    ...customOpeningCot,
+                    id: 'core_cot',
+                    内容: customOpeningCot?.内容 ?? 获取开局思维链提示词(openingGameConfig, { hasNarrativeConstraint: openingHasNarrativeConstraint }),
+                    启用: customOpeningCot?.启用 ?? (mainCot?.启用 !== false)
+                }
+            ];
+        })();
         const openingContext = await deps.构建系统提示词(
-            openingPromptSnapshot,
+            openingRequestPromptPool,
             openingMem,
             contextData.社交 || [],
             openingStatePayload,
@@ -1850,7 +1873,8 @@ export const 执行开场剧情生成工作流 = async (
                     (openingGameConfig as any)?.activeModuleExtraRules || ''
                 ],
                 openingConfig: options?.开局配置,
-                强制剧情COT提示词ID: 'core_cot'
+                强制剧情COT提示词ID: 'core_cot',
+                启用2_0剧情引擎: openingGameConfig.启用2_0剧情引擎
             }
         );
 
@@ -1892,7 +1916,7 @@ export const 执行开场剧情生成工作流 = async (
 
         const openingCotPseudoEnabled = (openingDeepSeekModeEnabled || openingGLMModeEnabled) ? false : openingGameConfig.启用COT伪装注入 !== false;
         const openingLengthRequirementPrompt = openingContext.contextPieces.字数要求提示词
-            || 构建字数要求提示词(1000);
+            || 构建字数要求提示词(1000, classic);
         const openingDisclaimerRequirementPrompt = openingContext.contextPieces.免责声明输出提示词 || undefined;
         const openingOutputProtocolPrompt = openingContext.contextPieces.输出协议提示词;
         const openingPerspectivePrompt = openingContext.contextPieces.叙事人称提示词 || '';
@@ -1900,6 +1924,9 @@ export const 执行开场剧情生成工作流 = async (
             获取内置提示词槽位内容({
                 entries: deps.builtinPromptEntries,
                 slotId: 获取剧情风格内置槽位('opening', openingGameConfig.剧情风格, openingGameConfig?.NTL后宫档位),
+                识别内置默认: classic ? {
+                    内容: 构建剧情风格助手提示词(openingGameConfig.剧情风格, openingGameConfig?.NTL后宫档位)
+                } : undefined,
                 fallback: 构建剧情风格助手提示词(
                     openingGameConfig.剧情风格,
                     openingGameConfig?.NTL后宫档位,
@@ -1989,6 +2016,7 @@ export const 执行开场剧情生成工作流 = async (
             .join('\n\n')
             .trim(), openingGameConfig);
         const openingCotPromptForTavern = (() => {
+            if (classic) return openingCotPrompt;
             const source = openingCotPrompt || (openingPromptSnapshot.find((p) => p.id === 'core_cot')?.内容 || 核心_开局思维链.内容 || '').trim();
             if (!source) return '';
             return source;
@@ -2106,13 +2134,14 @@ export const 执行开场剧情生成工作流 = async (
         // 润色阶段在省次数模式下不再单独请求，用户自定义提示词与字数/人称约束必须提前写进协议。
         const 开局省次数润色补充指令 = 开局省次数环节.includes('polish')
             ? (() => {
-                const 自定义提示词 = typeof deps.apiConfig?.功能模型占位?.文章优化提示词 === 'string'
-                    ? deps.apiConfig.功能模型占位.文章优化提示词.trim()
-                    : '';
+                const 配置提示词 = deps.apiConfig?.功能模型占位?.文章优化提示词;
+                const 自定义提示词 = classic ? 选择经典文章优化提示词(配置提示词)
+                    : (typeof 配置提示词 === 'string' ? 配置提示词.trim() : '');
                 const 字数要求 = Number(openingGameConfig.字数要求) || 0;
                 const 叙事人称 = openingGameConfig.叙事人称 || '第二人称';
                 return [
                     自定义提示词 ? `【用户配置的文章优化提示词 · 必须遵守】\n${自定义提示词}` : '',
+                    classic ? 构建文章优化思维链(true) : '',
                     '【本回合润色硬约束 · 必须遵守】',
                     字数要求 > 0 ? `- 润色后正文保持在 ${字数要求} 字左右，不得压缩成大纲、摘要或设定说明。` : '',
                     '- 角色对白必须单独成行并以【角色名】开头；旁白只写动作、环境与心理，不得把对白混进旁白行。',
@@ -2266,6 +2295,7 @@ export const 执行开场剧情生成工作流 = async (
                         {
                             orderedMessages: openingMessagesForAttempt,
                             naturalProse: naturalProseSnapshot,
+                            classicNarrative: classic,
                             enableCotInjection: openingCotPseudoEnabled,
                             leadingSystemPrompt: openingContext.contextPieces.AI角色声明,
                             styleAssistantPrompt: [openingPerspectivePrompt, openingStyleAssistantPrompt, openingRealWorldModePrompt].filter(Boolean).join('\n\n'),
@@ -2457,6 +2487,7 @@ export const 执行开场剧情生成工作流 = async (
                     signal: controller.signal,
                     allowExpansionForLength: true,
                     minLength: openingGameConfig.字数要求,
+                    classicNarrative: classic,
                     prefetchedRawText: 开局省次数分节.polish,
                     onDelta: (_delta: string, accumulated: string) => {
                         if (!开局请求有效()) return;

@@ -8,7 +8,8 @@ import type {
     女主剧情规划结构,
     同人剧情规划结构,
     同人女主剧情规划结构,
-    环境信息结构
+    环境信息结构,
+    DirectorWorldBible
 } from '../../types';
 import * as textAIService from '../../services/ai/text';
 import { 获取规划分析接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
@@ -29,6 +30,7 @@ import { 执行游戏后台重计算 } from '../../utils/gameHeavyWorkerClient';
 import { 构建规划性别比例约束摘要 } from '../../prompts/runtime/planningAnalysis';
 import { 收集在档人物名集合, 校准规划关联人物一致性 } from '../../utils/planningConsistency';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
+import { 构建经典剧情提示词状态 } from './classicStoryContext';
 
 type 规划更新工作流依赖 = {
     apiConfig: any;
@@ -43,6 +45,7 @@ type 规划更新工作流依赖 = {
     历史记录: any[];
     规划分析进行中Ref?: { current: boolean };
     开局配置?: OpeningConfig;
+    导演圣经?: DirectorWorldBible;
     prompts?: { id?: string; 内容?: string }[];
     worldbooks?: any[];
     规范化环境信息: (envLike?: any) => 环境信息结构;
@@ -449,9 +452,14 @@ export const 创建规划更新工作流 = (deps: 规划更新工作流依赖) =
             ? ['同人女主剧情规划', 'gameState.同人女主剧情规划']
             : ['女主剧情规划', 'gameState.女主剧情规划'];
         const alignedStoryForPlanning = deps.规范化剧情状态(params.state.剧情, params.state.环境);
+        const classicContext = normalizedGameConfig.启用2_0剧情引擎 === false && deps.导演圣经 && !fandomEnabled
+            ? 构建经典剧情提示词状态(alignedStoryForPlanning, deps.规范化剧情规划状态(params.state.剧情规划), deps.导演圣经)
+            : undefined;
+        const storyForAudit = classicContext?.story ?? alignedStoryForPlanning;
+        const planForAudit = classicContext ? deps.规范化剧情规划状态(classicContext.plan) : activeStoryPlan;
         const auditFocus = deps.去重文本数组([
-            ...deps.收集剧情规划时间触发原因(activeStoryPlan, params.state.环境),
-            ...deps.收集剧情正文命中原因(alignedStoryForPlanning, activeStoryPlan, latestBodyText),
+            ...deps.收集剧情规划时间触发原因(planForAudit, params.state.环境),
+            ...deps.收集剧情正文命中原因(storyForAudit, planForAudit, latestBodyText),
             ...(heroineEnabled
                 ? [
                     ...deps.收集女主规划时间触发原因(activeHeroinePlan as 女主剧情规划结构 | undefined, params.state.环境),
@@ -515,8 +523,8 @@ export const 创建规划更新工作流 = (deps: 规划更新工作流依赖) =
         );
 
         const planningStoryPayload = 裁剪修炼体系上下文数据({
-            剧情: alignedStoryForPlanning,
-            [fandomEnabled ? '同人剧情规划' : '剧情规划']: activeStoryPlan || {}
+            剧情: storyForAudit,
+            [fandomEnabled ? '同人剧情规划' : '剧情规划']: classicContext?.plan ?? activeStoryPlan ?? {}
         }, normalizedGameConfig);
         const planningHeroinePayload = 裁剪修炼体系上下文数据(
             heroineEnabled

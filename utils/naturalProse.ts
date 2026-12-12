@@ -1,4 +1,4 @@
-import { DEFAULT_NATURAL_PROSE_PROMPT } from '../prompts/writing/naturalProse';
+import { CLASSIC_NATURAL_PROSE_PROMPT, DEFAULT_NATURAL_PROSE_PROMPT } from '../prompts/writing/naturalProse';
 
 export const NATURAL_PROSE_SETTINGS_KEY = 'natural_prose_settings';
 export interface NaturalProseSettings {
@@ -12,5 +12,7 @@ export const normalizeNaturalProseSettings = (raw: unknown): NaturalProseSetting
         && (raw as { enabled?: unknown }).enabled === true
 });
 
-export const buildNaturalProsePrompt = (raw?: NaturalProseSettings): string =>
-    normalizeNaturalProseSettings(raw).enabled ? DEFAULT_NATURAL_PROSE_PROMPT : '';
+export const buildNaturalProsePrompt = (raw?: NaturalProseSettings, classic = false): string =>
+    normalizeNaturalProseSettings(raw).enabled
+        ? (classic ? CLASSIC_NATURAL_PROSE_PROMPT : DEFAULT_NATURAL_PROSE_PROMPT)
+        : '';

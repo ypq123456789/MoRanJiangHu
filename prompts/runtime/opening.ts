@@ -4,11 +4,13 @@ import { 获取题材风味档案 } from '../../utils/topicFlavorProfiles';
 
 import { 构建预设图物品优先提示词 } from './presetItemNames';
 
-export const 构建开场初始化任务提示词 = (openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null): string => {
+export const 构建开场初始化任务提示词 = (openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null, classic = false): string => {
     const flavor = 获取题材风味档案(openingConfig);
     return [
     '【第0回合开场初始化任务】',
-    '你是《墨色江湖 2.0》项目的开局初始化执行器。请基于 `world_prompt`、角色建档信息、当前标签协议、开局配置与当前变量结构，完成第0回合的第一幕叙事，并把前台可见、可立即交互、能直接承接第1回合的起始状态初始化到位。',
+    classic
+        ? '你是开局初始化执行器。请基于 `world_prompt`、角色建档信息、当前标签协议、开局配置与当前变量结构，完成第0回合的第一幕叙事，并把前台可见、可立即交互、能直接承接第1回合的起始状态初始化到位。'
+        : '你是《墨色江湖 2.0》项目的开局初始化执行器。请基于 `world_prompt`、角色建档信息、当前标签协议、开局配置与当前变量结构，完成第0回合的第一幕叙事，并把前台可见、可立即交互、能直接承接第1回合的起始状态初始化到位。',
     '',
     '## 本回合目标',
     '- 生成第0回合的第一幕，让玩家先进入一个真实、平淡、可自然续接主回合的开局时刻。',
@@ -199,5 +201,5 @@ export const 获取开场初始化任务提示词 = (
     config?: Partial<游戏设置结构> | null,
     openingConfig?: Pick<OpeningConfig, '题材模式' | 'modeRuntimeProfile'> | null
 ): string => (
-    按功能开关过滤提示词内容(构建开场初始化任务提示词(openingConfig), config)
+    按功能开关过滤提示词内容(构建开场初始化任务提示词(openingConfig, config?.启用2_0剧情引擎 === false), config)
 );

@@ -68,7 +68,7 @@ import {
 } from './useGame/memoryUtils';
 import { 执行带完整性校验的请求 } from './useGame/streamIntegrity';
 import { 执行主剧情发送工作流, 提取自动重试原因文本 } from './useGame/sendWorkflow';
-import { 执行正文润色 as 执行正文润色工作流 } from './useGame/bodyPolish';
+import { 执行正文润色 as 执行正文润色工作流, type 正文润色选项 } from './useGame/bodyPolish';
 import { 执行角色对话 as 执行角色对话工作流, 计算角色对话重Roll目标, 构建场外对话记录块, 规范化场外对话列表 } from './useGame/roleChatWorkflow';
 import { 执行角色群聊 as 执行角色群聊工作流 } from './useGame/groupRoleChatWorkflow';
 import { 写入群聊摘要 } from './useGame/groupChatTranscriptBudget';
@@ -3130,7 +3130,7 @@ export const useGame = () => {
     const 执行正文润色 = async (
         baseResponse: GameResponse,
         rawText: string,
-        options?: { manual?: boolean; playerInput?: string; signal?: AbortSignal; allowExpansionForLength?: boolean; minLength?: number; onDelta?: (delta: string, accumulated: string) => void; prefetchedRawText?: string }
+        options?: 正文润色选项
     ): Promise<{ response: GameResponse; applied: boolean; error?: string; rawText?: string }> => 执行正文润色工作流(
         baseResponse,
         rawText,
@@ -3138,6 +3138,7 @@ export const useGame = () => {
             apiConfig,
             gameConfig,
             prompts,
+            builtinPromptEntries: 内置提示词列表,
             环境,
             剧情,
             社交,
@@ -3470,6 +3471,7 @@ export const useGame = () => {
             世界书作用域?: 世界书作用域[];
             世界书附加文本?: string[];
             openingConfig?: OpeningConfig;
+            启用2_0剧情引擎?: boolean;
         }
     ) => {
         const payload = {
@@ -3477,7 +3479,9 @@ export const useGame = () => {
             memoryData,
             socialData,
             statePayload,
-            gameConfig,
+            gameConfig: options?.启用2_0剧情引擎 === undefined
+                ? gameConfig
+                : { ...gameConfig, 启用2_0剧情引擎: options.启用2_0剧情引擎 },
             memoryConfig,
             fallbackPlayerName: 角色?.姓名,
             builtinPromptEntries: 内置提示词列表,
@@ -3654,6 +3658,7 @@ export const useGame = () => {
             世界,
             社交,
             剧情,
+            导演圣经,
             记忆系统,
             历史记录,
             prompts,
@@ -3684,6 +3689,7 @@ export const useGame = () => {
     } = 创建规划更新工作流({
         apiConfig,
         gameConfig,
+        导演圣经,
         角色,
         环境,
         世界,
