@@ -3,6 +3,21 @@ import { 默认提示词 } from '../prompts';
 import { 内置提示词历史指纹 } from '../data/builtinPromptLegacyHashes';
 import { 计算内容指纹 } from './contentFingerprint';
 
+const 命中内置提示词历史 = (
+    item: Pick<提示词结构, 'id' | '内置指纹'>,
+    fingerprint: string
+): boolean => item.内置指纹 === fingerprint
+    || (内置提示词历史指纹[item.id] || []).includes(fingerprint);
+
+export const 是否内置提示词原文 = (
+    item: Pick<提示词结构, 'id' | '内容' | '内置指纹'>,
+    defaultContent: string
+): boolean => {
+    if (typeof item.内容 !== 'string') return false;
+    const fingerprint = 计算内容指纹(item.内容);
+    return fingerprint === 计算内容指纹(defaultContent) || 命中内置提示词历史(item, fingerprint);
+};
+
 // 提示词池会整份保存在玩家浏览器里，启动时优先读取保存的那份，所以只改代码里的内置原文，
 // 老玩家是收不到更新的。这里把“从没被玩家改过”的内置提示词换成最新原文：
 // 内容与当前内置一致，或与上次同步时记录的指纹一致，或命中 git 历史上任何一个内置版本，都算没改过。
@@ -22,8 +37,7 @@ export const 同步内置提示词到最新 = (pool: 提示词结构[]): { pool:
             changed = true;
             return { ...item, 内置指纹: current };
         }
-        const untouched = item.内置指纹 === stored || (内置提示词历史指纹[item.id] || []).includes(stored);
-        if (!untouched) return item;
+        if (!命中内置提示词历史(item, stored)) return item;
         upgraded.push(item.id);
         changed = true;
         return { ...item, 内容: builtin.内容, 内置指纹: current };

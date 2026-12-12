@@ -231,6 +231,7 @@ export interface StoryStreamOptions {
 
 export interface StoryRequestOptions {
     naturalProse?: NaturalProseSettings;
+    classicNarrative?: boolean;
     enableCotInjection?: boolean;
     cotPseudoHistoryPrompt?: string;
     orderedMessages?: 通用消息[];
@@ -2344,7 +2345,7 @@ export const generateStoryResponse = async (
 ): Promise<StoryResponseResult> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
     // 在任何异步请求之前构造字符串快照；仅正文入口使用，独立AI任务不受影响。
-    const naturalProsePrompt = buildNaturalProsePrompt(requestOptions?.naturalProse);
+    const naturalProsePrompt = buildNaturalProsePrompt(requestOptions?.naturalProse, requestOptions?.classicNarrative);
     const withNaturalProse = (messages: 通用消息[]): 通用消息[] => naturalProsePrompt
         && !messages.some(message => message.content === naturalProsePrompt)
         ? [{ role: 'system', content: naturalProsePrompt }, ...messages]

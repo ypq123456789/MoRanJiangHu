@@ -22,6 +22,9 @@ import { 后台分段执行, 后台让出主线程 } from '../../utils/backgroun
 import { 执行游戏后台重计算 } from '../../utils/gameHeavyWorkerClient';
 import { buildNpcSettlementCommands, findNpcIndex, mergeNpcSettlementCandidates } from './npcEvolutionSettlement';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
+import { 构建经典剧情提示词状态 } from './classicStoryContext';
+import { 创建空剧情规划 } from './storyState';
+import type { DirectorWorldBible } from '../../models/directorBible';
 
 export type 世界演变触发参数 = {
     来源?: 'manual' | 'auto_due' | 'story_dynamic' | 'story_dynamic_and_due';
@@ -55,6 +58,7 @@ type 世界演变依赖 = {
     世界: 世界数据结构;
     社交: any[];
     剧情: 剧情系统结构;
+    导演圣经?: DirectorWorldBible;
     记忆系统: 记忆系统结构;
     历史记录: 聊天记录结构[];
     prompts: 提示词结构[];
@@ -366,7 +370,9 @@ export const 执行世界演变更新工作流 = async (
                     };
                 });
             })(),
-            storyData: worldStory,
+            storyData: worldRuntimeGameConfig.启用2_0剧情引擎 === false && deps.导演圣经
+                ? 构建经典剧情提示词状态(worldStory, 创建空剧情规划(), deps.导演圣经).story
+                : worldStory,
             shortMemoryTexts: worldShortMemoryTexts,
             scriptText: worldScriptText,
             playerInput,

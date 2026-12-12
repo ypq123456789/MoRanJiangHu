@@ -1,5 +1,5 @@
 import { naturalProseSettingsService } from '../../../services/naturalProseSettingsService';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { 游戏设置结构, 叙事平静值配置结构, 叙事状态结构 } from '../../../types';
 import GameButton from '../../ui/GameButton';
 import ToggleSwitch from '../../ui/ToggleSwitch';
@@ -92,6 +92,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
         }
     };
     const [form, setForm] = useState<游戏设置结构>(settings);
+    const narrativeModeId = useId();
     const directorPromptEditor = useV2DirectorPromptDrafts(settings);
     const [wordCountDraft, setWordCountDraft] = useState(() => String(settings.字数要求 ?? ''));
     const [initialTimeDraft, setInitialTimeDraft] = useState('');
@@ -1029,19 +1030,34 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
             </div>
 
             <div className="space-y-3 rounded-md border border-wuxia-gold/20 bg-black/30 p-4">
-                <div className="flex items-center justify-between gap-4">
-                    <div>
-                        <div className="text-sm text-wuxia-gold font-bold">2.0 导演剧情引擎（主线架构）</div>
-                        <div className="text-xs text-gray-400 mt-1">默认开启。采用大纲推演、伏笔台账与势力账本驱动主线；关闭后兼容切回 1.x 经典生成与规划流（读取旧版存档同样可平滑游玩）。</div>
-                        <div className="text-xs text-gray-400 mt-1.5 leading-relaxed border-l-2 border-wuxia-gold/40 pl-2">开启时一个回合会依次发起多次独立 AI 请求：①正文生成 → ②文章优化（若开启）→ ③「2.0 导演推演」伏笔核销与暗线推演（独立请求，可在「规划分析」设置页为其单独配置模型）→ ④变量生成 → ⑤地图更新。各阶段均可在接口设置里指定不同模型；用量监控里看到的多条请求属正常现象。</div>
+                <fieldset className="space-y-2" aria-describedby={`${narrativeModeId}-timing`}>
+                    <legend className="text-sm font-bold text-wuxia-gold">叙事模式</legend>
+                    <p id={`${narrativeModeId}-timing`} className="text-xs text-gray-400">现有存档可随时切换，从下一回合生效。</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {[
+                            { director: false, title: '经典叙事模式（1.x）', description: '沿用旧版参考文风与经典剧情流程，注重自由探索、日常生活、人物互动与自然节奏。' },
+                            { director: true, title: '因果导演模式（2.0）', description: '采用新版参考文风、分幕大纲、伏笔台账与后台导演推演，注重剧情因果与戏剧张力。' }
+                        ].map(({ director, title, description }) => (
+                            <label key={title} className="flex cursor-pointer items-start gap-2 rounded-md border border-wuxia-gold/25 p-3 has-[:checked]:border-wuxia-gold/70 has-[:checked]:bg-wuxia-gold/10">
+                                <input
+                                    type="radio"
+                                    name={narrativeModeId}
+                                    className="mt-0.5 shrink-0 accent-yellow-500"
+                                    checked={(form.启用2_0剧情引擎 !== false) === director}
+                                    onChange={() => 实时应用更新({ 启用2_0剧情引擎: director })}
+                                    aria-label={title}
+                                />
+                                <span className="min-w-0">
+                                    <span className="block text-sm font-bold text-wuxia-gold">{title}</span>
+                                    <span className="mt-1 block text-xs leading-relaxed text-gray-400">{description}</span>
+                                </span>
+                            </label>
+                        ))}
                     </div>
-                    <ToggleSwitch
-                        checked={form.启用2_0剧情引擎 !== false}
-                        onChange={(next) => 实时应用更新({ 启用2_0剧情引擎: next })}
-                        ariaLabel="切换 2.0 导演剧情引擎"
-                    />
-                </div>
-                <V2DirectorPromptSettings editor={directorPromptEditor} enabled={form.启用2_0剧情引擎 !== false} onApply={handleSave} />
+                </fieldset>
+                {form.启用2_0剧情引擎 !== false && (
+                    <V2DirectorPromptSettings editor={directorPromptEditor} enabled onApply={handleSave} />
+                )}
                 <div className="flex items-center justify-between gap-4">
                     <div>
                         <div className="text-sm text-wuxia-cyan font-bold">情境交易插件（左下角可选）</div>

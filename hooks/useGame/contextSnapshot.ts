@@ -166,7 +166,8 @@ export const 构建上下文快照数据 = async (params: 构建上下文快照�
             女主剧情规划: normalizedHeroinePlan,
             同人剧情规划: normalizedFandomStoryPlan,
             同人女主剧情规划: normalizedFandomHeroinePlan,
-            开局配置: params.开局配置
+            开局配置: params.开局配置,
+            ...(effectiveGameConfig.启用2_0剧情引擎 === false ? { 导演圣经: params.导演圣经 } : {})
         },
         {
             ...(recallContextMode ? { 禁用中期长期记忆: true, 禁用短期记忆: true } : {}),

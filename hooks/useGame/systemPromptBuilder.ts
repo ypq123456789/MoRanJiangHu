@@ -40,6 +40,12 @@ import { 获取内置提示词槽位内容 } from '../../utils/builtinPrompts';
 import { 按功能开关过滤提示词内容, 构建修炼体系附加块, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
 import { 构建功法体系协议文本, 数值_功法体系 } from '../../prompts/stats/kungfu';
 import { 构建主剧情COT内容 } from '../../prompts/core/cot';
+import { 核心_输出格式, 构建正文输出格式 } from '../../prompts/core/format';
+import { 构建女主主COT内容 } from '../../prompts/core/cotHeroine';
+import { 写作_风格 } from '../../prompts/writing/style';
+import { 写作_要求 } from '../../prompts/writing/requirements';
+import { 是否内置提示词原文 } from '../../utils/builtinPromptSync';
+import { 构建经典剧情提示词状态 } from './classicStoryContext';
 import { 提取叙事约束块, 是否有叙事约束 } from '../../utils/narrativeConstraint';
 import {
     构建运行时提示词池,
@@ -1354,6 +1360,7 @@ export const 构建系统提示词 = ({
         'write_perspective_third'
     ];
     const normalizedGameConfig = 规范化游戏设置(gameConfig);
+    const classic = normalizedGameConfig.启用2_0剧情引擎 === false;
     const 启用修炼体系 = normalizedGameConfig.启用修炼体系 !== false;
     const activeWorldbookScopes: 世界书作用域[] = Array.isArray(options?.世界书作用域) && options.世界书作用域.length > 0
         ? options.世界书作用域
@@ -1407,6 +1414,7 @@ export const 构建系统提示词 = ({
                 return 获取内置提示词槽位内容({
                     entries: builtinPromptEntries,
                     slotId: 世界书本体槽位.主剧情输出协议,
+                    识别内置默认: classic ? { 内容: 核心_输出格式.内容, 提示词ID: promptId } : undefined,
                     fallback: fallbackContent,
                     variables: { playerName }
                 });
@@ -1442,6 +1450,7 @@ export const 构建系统提示词 = ({
                 return 获取内置提示词槽位内容({
                     entries: builtinPromptEntries,
                     slotId: 世界书本体槽位.主剧情COT_常规,
+                    识别内置默认: classic ? { 内容: 构建主剧情COT内容(), 提示词ID: promptId } : undefined,
                     fallback: fallbackContent,
                     variables: { playerName }
                 });
@@ -1449,6 +1458,7 @@ export const 构建系统提示词 = ({
                 return 获取内置提示词槽位内容({
                     entries: builtinPromptEntries,
                     slotId: 世界书本体槽位.主剧情COT_女主规划,
+                    识别内置默认: classic ? { 内容: 构建女主主COT内容({ ntl: false }), 提示词ID: promptId } : undefined,
                     fallback: fallbackContent,
                     variables: { playerName }
                 });
@@ -1456,6 +1466,7 @@ export const 构建系统提示词 = ({
                 return 获取内置提示词槽位内容({
                     entries: builtinPromptEntries,
                     slotId: 世界书本体槽位.主剧情COT_NTL女主规划,
+                    识别内置默认: classic ? { 内容: 构建女主主COT内容({ ntl: true }), 提示词ID: promptId } : undefined,
                     fallback: fallbackContent,
                     variables: { playerName }
                 });
@@ -1463,6 +1474,7 @@ export const 构建系统提示词 = ({
                 return 获取内置提示词槽位内容({
                     entries: builtinPromptEntries,
                     slotId: 世界书本体槽位.写作文风,
+                    识别内置默认: classic ? { 内容: 写作_风格.内容, 提示词ID: promptId } : undefined,
                     fallback: fallbackContent,
                     variables: { playerName }
                 });
@@ -1487,13 +1499,16 @@ export const 构建系统提示词 = ({
     const ai角色声明 = 获取内置提示词槽位内容({
         entries: builtinPromptEntries,
         slotId: 世界书本体槽位.主剧情AI角色声明,
-        fallback: 构建AI角色声明提示词(playerName),
+        fallback: 构建AI角色声明提示词(playerName, classic),
+        识别内置默认: classic ? { 内容: 构建AI角色声明提示词('${playerName}') } : undefined,
         variables: { playerName }
     });
     const 应用写作设置 = (promptId: string, content: string) => {
         if (promptId !== 'write_req') return content;
         // 字数只规定“写多少件事”，不强制机械拆句，也禁止靠形容词或空镜灌水。
-        const lengthRule = `<字数>本次<正文>标签内内容必须达到${normalizedGameConfig.字数要求}字以上。字数靠多写实在的行为逻辑（为什么这么做、图什么利/防什么亏）、生活习惯细节、人物心里盘算和有来有往的口语交锋凑够，按同一件事自然成段（1~5句均可），绝不靠拉长书面排比、堆砌形容词副词、无因果摆拍或重复描写环境来凑字数。</字数>`;
+        const lengthRule = classic
+            ? `<字数>本次<正文>标签内内容必须达到${normalizedGameConfig.字数要求}字以上。</字数>`
+            : `<字数>本次<正文>标签内内容必须达到${normalizedGameConfig.字数要求}字以上。字数靠多写实在的行为逻辑（为什么这么做、图什么利/防什么亏）、生活习惯细节、人物心里盘算和有来有往的口语交锋凑够，按同一件事自然成段（1~5句均可），绝不靠拉长书面排比、堆砌形容词副词、无因果摆拍或重复描写环境来凑字数。</字数>`;
         if (/<字数>[\s\S]*?<\/字数>/m.test(content)) {
             return content.replace(/<字数>[\s\S]*?<\/字数>/m, lengthRule);
         }
@@ -1549,8 +1564,11 @@ export const 构建系统提示词 = ({
             : content
     );
     const writeReqPrompt = enabledPrompts.find(p => p.id === 'write_req');
+    const globalWriteReq = promptPool.find(p => p.id === 'write_req');
     const writeReqContent = writeReqPrompt
-        ? 按当前设置过滤提示词(应用写作设置(writeReqPrompt.id, 渲染提示词文本(writeReqPrompt.内容)))
+        ? 按当前设置过滤提示词(classic && globalWriteReq && !是否内置提示词原文(globalWriteReq, 写作_要求.内容)
+            ? 渲染提示词文本(writeReqPrompt.内容)
+            : 应用写作设置(writeReqPrompt.id, 渲染提示词文本(writeReqPrompt.内容)))
         : '';
     const 读取运行时提示词内容 = (promptId: string): string => {
         if (主剧情剥离提示词ID.has(promptId)) return '';
@@ -1609,7 +1627,12 @@ export const 构建系统提示词 = ({
         .map(p => {
             let content = p.内容;
             if (hasNarrativeConstraint && (p.id === 'core_cot' || p.id === 'core_cot_fandom')) {
-                content = 构建主剧情COT内容({ hasNarrativeConstraint: true, fandom: p.id === 'core_cot_fandom' });
+                const fandom = p.id === 'core_cot_fandom';
+                const stored = promptPool.find(item => item.id === p.id);
+                const builtinCot = !stored || 是否内置提示词原文(stored, 构建主剧情COT内容({ fandom }));
+                if (!classic || (!options?.强制剧情COT提示词ID && builtinCot)) {
+                    content = 构建主剧情COT内容({ hasNarrativeConstraint: true, fandom, classic });
+                }
             }
             return { id: p.id, content: 应用境界区块替换(应用写作设置(p.id, 渲染提示词文本(读取主剧情内置槽位覆盖(p.id, content)))) };
         });
@@ -1683,7 +1706,9 @@ export const 构建系统提示词 = ({
     const cotPrompt = cotPromptAfterRealMode.trim();
     const formatPrompt = formatPromptEntries.map(item => item.content).filter(Boolean).join('\n\n');
     const outputProtocolPromptRaw = [
-        formatPrompt || 渲染提示词文本(获取输出协议提示词(effectivePromptPool)),
+        formatPrompt || 渲染提示词文本(classic && !effectivePromptPool.some(p => p.id === 'core_format')
+            ? 构建正文输出格式(true)
+            : 获取输出协议提示词(effectivePromptPool)),
         normalizedGameConfig.叙事平静值配置?.启用 === true ? 构建叙事平静值标签协议() : '',
         worldbookInjection.commandRuleText,
         worldbookInjection.outputRuleText
@@ -1699,7 +1724,7 @@ export const 构建系统提示词 = ({
             ? ''
             : outputProtocolPromptRaw.trim();
     })();
-    const lengthRequirementPrompt = 构建字数要求提示词(normalizedGameConfig.字数要求);
+    const lengthRequirementPrompt = 构建字数要求提示词(normalizedGameConfig.字数要求, classic);
     const disclaimerRequirementPrompt = normalizedGameConfig.启用免责声明输出
         ? 构建免责声明输出要求提示词()
         : '';
@@ -1811,7 +1836,18 @@ export const 构建系统提示词 = ({
         : `【中期记忆】\n${memoryData.中期记忆.join('\n') || '暂无'}`;
     const contextMemory = options?.禁用中期长期记忆 ? '' : `${longMemory}\n${midMemory}`;
     const contextNPCData = npcContext.在场数据块;
-    const contextStoryPlan = 构建剧情安排(statePayload);
+    const classicStory = classic && statePayload?.导演圣经
+        ? 构建经典剧情提示词状态(
+            规范化剧情状态(statePayload.剧情),
+            规范化剧情规划状态(statePayload.剧情规划),
+            statePayload.导演圣经
+        )
+        : undefined;
+    const contextStoryPlan = 构建剧情安排(classicStory ? {
+        ...statePayload,
+        剧情: classicStory.story,
+        剧情规划: classicStory.plan
+    } : statePayload);
     const heroinePlanEnabled = openingConfig?.启用女主剧情规划 !== undefined
         ? openingConfig.启用女主剧情规划 === true
         : normalizedGameConfig.启用女主剧情规划 === true;

@@ -12,6 +12,7 @@ import {
     世界书本体槽位
 } from './worldbook';
 import { 构建变量模型用户附加规则提示词, 构建变量模型用户提示词模板 } from '../prompts/runtime/variableModel';
+import { 是否内置提示词原文 } from './builtinPromptSync';
 
 export const 内置提示词存储键 = 'builtin_prompt_entries';
 export const 内置提示词导出版本 = 1;
@@ -126,10 +127,19 @@ export const 获取内置提示词槽位内容 = (params: {
     entries?: 内置提示词条目结构[];
     slotId: string;
     fallback: string;
+    识别内置默认?: { 内容: string; 提示词ID?: string };
     variables?: Record<string, string | number | boolean | null | undefined>;
 }): string => {
     const slotContent = 获取内置提示词槽位原文(params.entries, params.slotId);
-    return 渲染世界书模板文本(slotContent || params.fallback, params.variables);
+    const defaultSource = params.识别内置默认;
+    const useFallback = !slotContent || (defaultSource && (
+        slotContent.trim() === defaultSource.内容.trim()
+        || 是否内置提示词原文(
+            { id: defaultSource.提示词ID || params.slotId, 内容: slotContent },
+            defaultSource.内容
+        )
+    ));
+    return 渲染世界书模板文本(useFallback ? params.fallback : slotContent, params.variables);
 };
 
 export const 构建内置提示词导出数据 = (entries: 内置提示词条目结构[]): 内置提示词导出结构 => ({

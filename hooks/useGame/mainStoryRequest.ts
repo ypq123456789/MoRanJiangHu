@@ -145,6 +145,9 @@ export const 构建主剧情请求参数 = (
         获取内置提示词槽位内容({
             entries: params.builtinPromptEntries,
             slotId: 获取剧情风格内置槽位('main', runtimeGameConfig.剧情风格, runtimeGameConfig?.NTL后宫档位),
+            识别内置默认: runtimeGameConfig.启用2_0剧情引擎 === false
+                ? { 内容: 构建剧情风格助手提示词(runtimeGameConfig.剧情风格, runtimeGameConfig?.NTL后宫档位) }
+                : undefined,
             fallback: 构建剧情风格助手提示词(
                 runtimeGameConfig.剧情风格,
                 runtimeGameConfig?.NTL后宫档位,

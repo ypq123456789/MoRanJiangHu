@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { 执行主剧情发送工作流 } from '../hooks/useGame/sendWorkflow';
 import * as textAIService from '../services/ai/text';
 import { 默认游戏设置 } from '../utils/gameSettings';
+import { 创建空白导演圣经 } from '../models/directorBible';
 
 vi.mock('../services/naturalProseSettingsService', () => ({ naturalProseSettingsService: { load: vi.fn() } }));
 
@@ -279,6 +280,47 @@ describe('正文后暂停后续步骤（省额度模式）', () => {
 
         expect(夹具.deps.执行正文润色).toHaveBeenCalledTimes(1);
         expect(地图更新桩).toHaveBeenCalledTimes(1);
+    });
+
+    it('从带导演圣经的存档切入经典，重试和暂停续跑仍使用本回合的设置与回档基线', async () => {
+        const fixture = 构建夹具({ 启用暂停: true, 文章优化: true });
+        const { state, deps } = fixture;
+        state.gameConfig = { ...fixture.gameConfig, 启用2_0剧情引擎: false };
+        Object.assign(state.apiConfig.功能模型占位, {
+            变量计算独立模型开关: true,
+            世界演变功能启用: true,
+            规划分析功能启用: true
+        });
+        state.导演圣经 = 创建空白导演圣经();
+        deps.设置导演圣经 = vi.fn();
+        deps.设置上一回合导演圣经 = vi.fn();
+        const firstError = new textAIService.StoryResponseParseError('响应不完整', '', '标签缺失');
+        vi.mocked(textAIService.generateStoryResponse).mockRejectedValueOnce(firstError);
+        deps.执行带自动重试的生成请求 = async ({ action }: any) => {
+            try {
+                return await action(1);
+            } catch (error) {
+                if (error !== firstError) throw error;
+                state.gameConfig = { ...state.gameConfig, 启用2_0剧情引擎: true };
+                return await action(2, error);
+            }
+        };
+        const result = await 执行主剧情发送工作流('继续。', false, state, deps);
+        expect(result.pausedAfterStory).toBe(true);
+        expect(textAIService.generateStoryResponse).toHaveBeenCalledTimes(2);
+        for (const call of vi.mocked(textAIService.generateStoryResponse).mock.calls) {
+            expect(call[7]).toMatchObject({ classicNarrative: true });
+        }
+        expect(deps.执行正文润色).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+            expect.objectContaining({ classicNarrative: true }));
+        expect(deps.设置导演圣经).not.toHaveBeenCalled();
+        expect(deps.设置上一回合导演圣经).toHaveBeenCalledWith(state.导演圣经);
+        await fixture.注册待继续后续步骤.mock.calls[0][0].执行();
+        expect(deps.执行变量生成并合并响应).toHaveBeenCalledTimes(1);
+        expect(deps.执行世界演变更新).toHaveBeenCalledTimes(1);
+        expect(deps.后台执行统一规划分析).toHaveBeenCalledTimes(1);
+        expect(地图更新桩).toHaveBeenCalledTimes(1);
+        expect(deps.performAutoSave).toHaveBeenCalledWith(expect.objectContaining({ lastTurnDirectorBible: state.导演圣经 }));
     });
 
     it('文章优化被玩家中止时保留已生成正文，不回滚整回合', async () => {

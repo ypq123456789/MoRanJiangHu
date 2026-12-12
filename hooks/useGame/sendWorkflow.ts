@@ -37,7 +37,9 @@ import { 维护到期世界池 } from '../../engine/storyV2/worldMaintenance';
 import { formatHistoryToScript } from './historyUtils';
 import { 酒馆预设模式可用 } from './promptRuntime';
 import { 构建场外对话记录块 } from './roleChatWorkflow';
-import { 检测文章优化协议确认污染 } from './bodyPolish';
+import { 检测文章优化协议确认污染, 选择经典文章优化提示词, type 正文润色选项 } from './bodyPolish';
+import { 构建文章优化思维链 } from '../../prompts/core/cotPolish';
+import { buildNaturalProsePrompt } from '../../utils/naturalProse';
 import { 分析世界到期触发 } from './worldEvolutionUtils';
 import { 按世界演变分流净化响应 } from './storyResponseGuards';
 import type { 响应命令处理状态 } from './responseCommandProcessor';
@@ -1471,7 +1473,7 @@ type 主剧情发送依赖 = {
     执行正文润色: (
         baseResponse: GameResponse,
         rawText: string,
-        options?: { manual?: boolean; playerInput?: string; signal?: AbortSignal; allowExpansionForLength?: boolean; minLength?: number; prefetchedRawText?: string }
+        options?: 正文润色选项
     ) => Promise<{ response: GameResponse; applied: boolean; error?: string; rawText?: string }>;
     执行世界演变更新: (params?: 世界演变触发参数) => Promise<世界演变执行结果>;
     触发新增NPC自动生图: (npcs: any[]) => void;
@@ -1662,6 +1664,8 @@ export const 执行主剧情发送工作流 = async (
     if (currentState.apiConfig?.功能模型占位?.世界演变功能启用 !== false) 省次数启用环节.push('world');
     if (currentState.apiConfig?.功能模型占位?.规划分析功能启用 !== false) 省次数启用环节.push('planning');
     if (currentState.apiConfig?.功能模型占位?.地图生成功能启用 !== false) 省次数启用环节.push('map');
+    const runtimeGameConfigV2 = 规范化游戏设置(currentState.gameConfig);
+    const classic = runtimeGameConfigV2.启用2_0剧情引擎 === false;
     const naturalProseSnapshotPending = naturalProseSettingsService.load().then(
         value => ({ value, error: undefined }), error => ({ value: undefined, error })
     );
@@ -1746,12 +1750,15 @@ export const 执行主剧情发送工作流 = async (
     const 省次数润色补充指令 = 使用省次数模式 && 省次数启用环节.includes('polish')
         ? (() => {
             const feature = currentState.apiConfig?.功能模型占位;
-            const 自定义提示词 = typeof feature?.文章优化提示词 === 'string' ? feature.文章优化提示词.trim() : '';
+            const 配置提示词 = feature?.文章优化提示词;
+            const 自定义提示词 = classic ? 选择经典文章优化提示词(配置提示词)
+                : (typeof 配置提示词 === 'string' ? 配置提示词.trim() : '');
             const 运行时配置 = 规范化游戏设置(currentState.gameConfig);
             const 字数要求 = Number(运行时配置.字数要求) || 0;
             const 叙事人称 = 运行时配置.叙事人称 || '第二人称';
             return [
                 自定义提示词 ? `【用户配置的文章优化提示词 · 必须遵守】\n${自定义提示词}` : '',
+                classic ? 构建文章优化思维链(true) : '',
                 '【本回合润色硬约束 · 必须遵守】',
                 `- 润色后正文保持在 ${字数要求} 字左右，不得压缩成大纲、摘要或设定说明。`,
                 '- 角色对白必须单独成行并以【角色名】开头；旁白只写动作、环境与心理，不得把对白混进旁白行。',
@@ -1951,6 +1958,9 @@ export const 执行主剧情发送工作流 = async (
         回档前历史: deps.深拷贝(historyBeforeSend)
     };
     deps.推入重Roll快照(本回合重Roll快照);
+    if (classic && currentState.导演圣经) {
+        deps.设置上一回合导演圣经?.(本回合重Roll快照.回档前状态.导演圣经);
+    }
     void Promise.resolve(deps.执行NPC变量自动备份?.(currentState.社交, {
         标签: `回合发送前 · ${currentGameTime}`
     })).catch((error) => {
@@ -2074,7 +2084,6 @@ export const 执行主剧情发送工作流 = async (
         const naturalProseLoaded = await naturalProseSnapshotPending;
         if (naturalProseLoaded.error) throw naturalProseLoaded.error;
         const naturalProseSnapshot = naturalProseLoaded.value;
-        const runtimeGameConfigV2 = 规范化游戏设置(currentState.gameConfig);
         const useStoryV2Turn = Boolean(
             !使用省次数模式
             && !构建同人运行时提示词包({ openingConfig: currentState.开局配置 }).enabled
@@ -2223,7 +2232,8 @@ export const 执行主剧情发送工作流 = async (
                     const polished = await deps.执行正文润色(displayResponse, renderedTurn.rawText, {
                         playerInput: sendInput,
                         signal: controller.signal,
-                        minLength: runtimeGameConfigV2.字数要求
+                        minLength: runtimeGameConfigV2.字数要求,
+                        classicNarrative: false
                     });
                     if (polished.applied) {
                         displayResponse = polished.response;
@@ -2879,6 +2889,7 @@ export const 执行主剧情发送工作流 = async (
                 任务列表: currentState.任务列表,
                 约定列表: currentState.约定列表,
                 剧情: deps.规范化剧情状态(currentState.剧情, currentState.环境),
+                ...(classic ? { 剧情规划: currentState.剧情规划, 导演圣经: currentState.导演圣经 } : {}),
                 女主剧情规划: deps.规范化女主剧情规划状态(currentState.女主剧情规划),
                 开局配置: currentState.开局配置,
                 游戏初始时间: currentState.游戏初始时间 || '',
@@ -2890,7 +2901,8 @@ export const 执行主剧情发送工作流 = async (
                     ? { 禁用中期长期记忆: true, 禁用短期记忆: true }
                     : {}),
                 世界书作用域: 构建主剧情世界书作用域(酒馆预设模式可用(规范化游戏设置(currentState.gameConfig))),
-                世界书附加文本: [formatHistoryToScript(updatedContextHistory), recallTag || '']
+                世界书附加文本: [formatHistoryToScript(updatedContextHistory), recallTag || ''],
+                ...(classic ? { 启用2_0剧情引擎: false } : {})
             }
         );
 
@@ -2978,6 +2990,7 @@ export const 执行主剧情发送工作流 = async (
         }]);
 
         const npcNameContext = await buildNpcTemplateNameContext(currentState, currentState.开局配置, sendInput);
+        const agentNaturalProse = classic ? buildNaturalProsePrompt(naturalProseSnapshot, true) : '';
         let 本回合禁用Agent引擎 = false;
         const 启用Agent主剧情闭环 = runtimeGameConfig.启用Agent引擎模式 === true;
         if (启用Agent主剧情闭环) {
@@ -3087,6 +3100,7 @@ export const 执行主剧情发送工作流 = async (
                             orderedMessages: 省次数请求消息,
                             stripSingleCallSections: Boolean(省次数附加协议),
                             naturalProse: naturalProseSnapshot,
+                            classicNarrative: classic,
                             enableCotInjection: runtimeCotPseudoEnabled,
                             leadingSystemPrompt: builtContext.contextPieces.AI角色声明,
                             styleAssistantPrompt: tavernPresetModeEnabled
@@ -3137,7 +3151,9 @@ export const 执行主剧情发送工作流 = async (
                         };
                         const agentRun = await 执行AgentLoop主剧情回合({
                             apiConfig: activeApi,
-                            orderedMessages,
+                            orderedMessages: agentNaturalProse
+                                ? [{ role: 'system', content: agentNaturalProse }, ...orderedMessages]
+                                : orderedMessages,
                             initialState: agentInitialState,
                             depsOrSimulator: (fakeResponse, currentDraft, onDiag) => deps.processResponseCommands(
                                 fakeResponse,
@@ -3381,7 +3397,10 @@ export const 执行主剧情发送工作流 = async (
             });
             const sourceBody = 构建正文文本(aiData);
             const expandPrompt = [
-                '你是《墨色江湖 2.0》的正文补足器。',
+                classic ? '你是《墨色江湖》的正文补足器。' : '你是《墨色江湖 2.0》的正文补足器。',
+                classic && (!tavernPresetModeEnabled || runtimeGameConfig.酒馆预设保留内置文风)
+                    ? builtContext.contextPieces.文风提示词 : '',
+                classic ? buildNaturalProsePrompt(naturalProseSnapshot, true) : '',
                 '任务不是重新生成整回合，而是在不改变事实、不新增命令含义的前提下，只扩写用户给出的 <正文>。',
                 '必须保留原正文里的判定结果、人物关系、地点、物品、台词含义和事件顺序。',
                 `本次 <正文> 可见字数目标至少 ${runtimeGameConfig.字数要求} 字；可以补充动作过程、感官反馈、环境承接、NPC反应和结果余波。`,
@@ -3389,7 +3408,7 @@ export const 执行主剧情发送工作流 = async (
                 '【角色名】只能是真实人物/NPC/临时龙套名；双手、指尖、眼睛、嘴唇、长剑、茶盏、衣袖、声音、气息、灵气、剑光等身体部位、物件或抽象对象必须写入【旁白】。',
                 '物品、角色天赋、出身背景等可查看档案引用必须使用《名称》，不得使用【名称】，避免与旁白、角色名、判定协议标签混淆。',
                 '只输出 <thinking>...</thinking><正文>...</正文>，不要输出命令、记忆或解释。'
-            ].join('\n');
+            ].filter(Boolean).join('\n');
             const expanded = await textAIService.generatePolishedBody(
                 sourceBody,
                 expandPrompt,
@@ -3689,6 +3708,7 @@ export const 执行主剧情发送工作流 = async (
                         signal: controller.signal,
                         allowExpansionForLength: allowShortDraftForPolish,
                         minLength: runtimeGameConfig.字数要求,
+                        classicNarrative: classic,
                         prefetchedRawText: 省次数分节.polish
                     }
                 ),
@@ -4436,6 +4456,7 @@ export const 执行主剧情发送工作流 = async (
                             fandomStoryPlan: finalState.同人剧情规划,
                             fandomHeroinePlan: finalState.同人女主剧情规划,
                             memory: nextMemory,
+                            ...(classic && currentState.导演圣经 ? { lastTurnDirectorBible: currentState.导演圣经 } : {}),
                             叙事平静值: 本回合更新后的叙事平静值 || undefined,
                             // 本回合已把暂存的场外对话吸收进正文/记忆，自动存档必须落盘“已清空”的状态，
                             // 否则存档会写回旧的暂存（currentState 仍是发起回合时的闭包快照），读档后重复注入一次。

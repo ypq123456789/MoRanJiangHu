@@ -6,8 +6,9 @@ import {
     OpeningConfig
 } from '../../types';
 import { 默认COT伪装历史消息提示词 } from '../../prompts/runtime/defaults';
-import { 核心_思维链, 核心_思维链_同人版 } from '../../prompts/core/cot';
+import { 构建主剧情COT内容, 核心_思维链, 核心_思维链_同人版 } from '../../prompts/core/cot';
 import {
+    构建女主主COT内容,
     核心_思维链_女主规划版,
     核心_思维链_NTL女主规划版,
     核心_思维链_同人女主规划版,
@@ -15,7 +16,11 @@ import {
 } from '../../prompts/core/cotHeroine';
 import { 写作_防止说话 } from '../../prompts/writing/noControl';
 import { 写作_冲突节奏 } from '../../prompts/writing/conflictPacing';
-import { 主剧情叙事总约束 } from '../../prompts/runtime/storyStyles';
+import { 构建主剧情叙事总约束 } from '../../prompts/runtime/storyStyles';
+import { 核心_输出格式, 构建正文输出格式 } from '../../prompts/core/format';
+import { 写作_防全知, 构建防全知协议 } from '../../prompts/writing/antiOmniscient';
+import { 写作_风格, 经典参考文风 } from '../../prompts/writing/style';
+import { 是否内置提示词原文 } from '../../utils/builtinPromptSync';
 import { 获取酒馆预设顺序, 获取预设已分类正则脚本 } from '../../utils/tavernPreset';
 import { 对世界书执行酒馆正则, 对用户输入执行酒馆正则 } from '../../utils/tavernRegexEngine';
 import {
@@ -98,6 +103,26 @@ const COT_PROMPT_SOURCE_MAP: Record<string, 提示词结构> = {
 };
 
 const COT_PROMPT_IDS = new Set(Object.keys(COT_PROMPT_SOURCE_MAP));
+const 构建经典正文COT = (id: string): string => {
+    const fandom = id.includes('_fandom');
+    return id.includes('_heroine')
+        ? 构建女主主COT内容({ classic: true, fandom, ntl: id.includes('_ntl_') })
+        : 构建主剧情COT内容({ classic: true, fandom });
+};
+
+const 经典写作原文 = new Map<string, { current: string; classic: string }>([
+    [写作_风格.id, { current: 写作_风格.内容, classic: 经典参考文风 }],
+    [写作_防全知.id, { current: 写作_防全知.内容, classic: 构建防全知协议(true) }],
+    [核心_输出格式.id, { current: 核心_输出格式.内容, classic: 构建正文输出格式(true) }]
+]);
+
+export const 选择经典写作提示词 = (item: 提示词结构): 提示词结构 => {
+    const defaults = 经典写作原文.get(item.id);
+    return defaults && 是否内置提示词原文(item, defaults.current)
+        ? { ...item, 内容: defaults.classic }
+        : item;
+};
+
 const 生理系统关键词正则 = /(饱腹|口渴|水分|饥饿|脱水)/;
 const 修炼体系禁用时移除提示词ID = new Set(['core_realm', 'stat_kungfu', 'stat_cultivation']);
 const 主剧情剥离提示词ID = new Set([
@@ -311,6 +336,7 @@ const 构建酒馆世界书文本 = (
         剧情安排后附加文本?: string;
         接管原版叙事指令?: boolean;
         仅静态部分?: boolean;
+        经典叙事?: boolean;
     }
 ): string => {
     const otherPrompts = typeof options?.其他提示词覆盖 === 'string'
@@ -324,7 +350,7 @@ const 构建酒馆世界书文本 = (
         ? options.剧情安排后附加文本.trim()
         : '';
     const staticParts = [
-        主剧情叙事总约束,
+        构建主剧情叙事总约束(options?.经典叙事 === true),
         contextPieces.叙事约束提示词,
         contextPieces.worldPrompt,
         contextPieces.地图建筑状态,
@@ -697,8 +723,19 @@ export const 构建运行时提示词池 = (
         COT_PROMPT_SOURCE_MAP[selectedCotPromptId]
     );
 
+    const classic = config.启用2_0剧情引擎 === false;
+    const cotDefault = COT_PROMPT_SOURCE_MAP[selectedCotPromptId];
+    const useClassicCot = classic && cotDefault && 是否内置提示词原文(selectedCotPrompt, cotDefault.内容);
+    const selectedCotEnabled = !classic || selectedCotPrompt.启用 !== false
+        // 未配置的变体默认由题材/女主开关选中。
+        || (selectedCotPrompt === cotDefault && cotDefault.启用 === false);
     let effectivePromptPool = promptPool.filter((item) => !COT_PROMPT_IDS.has(item.id));
-    effectivePromptPool = [...effectivePromptPool, { ...selectedCotPrompt, 启用: true }];
+    if (classic) effectivePromptPool = effectivePromptPool.map(选择经典写作提示词);
+    effectivePromptPool = [...effectivePromptPool, {
+        ...selectedCotPrompt,
+        内容: useClassicCot ? 构建经典正文COT(selectedCotPromptId) : selectedCotPrompt.内容,
+        启用: selectedCotEnabled
+    }];
     const shouldInjectNoControl = config.启用防止说话 !== false
         && !(酒馆预设模式可用(config) && 酒馆预设包含防抢话(config));
     effectivePromptPool = 替换或注入提示词(
@@ -821,16 +858,21 @@ export const 构建酒馆预设消息链 = (params: {
     const resolvedCotPrompt = typeof params.overrideCotPrompt === 'string' && params.overrideCotPrompt.trim()
         ? params.overrideCotPrompt.trim()
         : params.context.contextPieces.COT提示词;
-    // 酒馆接管：先按需剥离格式子块，再剥离原版文风(write_style)子块，避免原版叙事风格混入世界书。
+    const keepBuiltinStyle = params.config?.酒馆预设保留内置文风 === true;
+    const classic = params.config.启用2_0剧情引擎 === false;
+    const builtinStyle = params.context.contextPieces.文风提示词?.trim();
+    // 经典参考文风跨多个段落，在酒馆格式处理拆分段落前按原文移除。
+    const otherPrompts = classic && !keepBuiltinStyle && builtinStyle
+        ? params.context.contextPieces.otherPrompts.replace(builtinStyle, '').trim()
+        : params.context.contextPieces.otherPrompts;
     const otherPromptsAfterFormat = useFormatVariableInjection
         ? 从复合提示词中剥离子块(
-            params.context.contextPieces.otherPrompts,
+            otherPrompts,
             params.context.contextPieces.格式提示词
         )
-        : params.context.contextPieces.otherPrompts;
-    const keepBuiltinStyle = params.config?.酒馆预设保留内置文风 === true;
-    const worldbookOtherPrompts = (!keepBuiltinStyle && params.context.contextPieces.文风提示词)
-        ? 从复合提示词中剥离子块(otherPromptsAfterFormat, params.context.contextPieces.文风提示词)
+        : otherPrompts;
+    const worldbookOtherPrompts = (!classic && !keepBuiltinStyle && builtinStyle)
+        ? 从复合提示词中剥离子块(otherPromptsAfterFormat, builtinStyle)
         : otherPromptsAfterFormat;
     const prefixCacheEnabled = params.config?.启用前缀缓存优化 === true;
     const worldbookText = 构建酒馆世界书文本(
@@ -842,7 +884,8 @@ export const 构建酒馆预设消息链 = (params: {
             COT提示词覆盖: resolvedCotPrompt,
             剧情安排后附加文本: params.overrideStoryAppendPrompt,
             接管原版叙事指令: true,
-            仅静态部分: prefixCacheEnabled
+            仅静态部分: prefixCacheEnabled,
+            经典叙事: classic
         }
     );
     const dynamicTurnStateRaw = prefixCacheEnabled
@@ -1255,16 +1298,18 @@ export const 构建酒馆预设消息链 = (params: {
     if (keepBuiltinStyle && params.context.contextPieces.文风提示词?.trim()) {
         injectNearLatestInput({
             role: 'system',
-            content: [
-                '【最高优先级文风与防降智覆盖（已开启“保留内置白描行为逻辑文风”）】',
-                '若历史正文、世界书或当前酒馆预设的文风要求与本段冲突，本回合一律按以下规则执行：',
-                '1. 按完整行为逻辑或生活画面自然成段（旁白 1~5 句说透现象与背后习惯/算计，不机械单句一行），对白保持活人口语、长短随当下争执或盘算自然展开（禁止把一句话拆成几段装酷短句），禁止无因果的摆拍空镜；',
-                '2. 严禁【旁白】内用“与此同时 / 另一边 / 百丈外茶棚……”切去描写主角不在场的密谋或心理剧透；',
-                '3. 对手与知情者严守口风底线，绝不刚被拿住就把全套口令与幕后真主使竹筒倒豆子全招，必有保留、误导或延迟反制；',
-                '4. 前两回合写过的环境灯光雾气与摸手心动作禁止复读。',
-                '',
-                params.context.contextPieces.文风提示词.trim()
-            ].join('\n'),
+            content: classic
+                ? params.context.contextPieces.文风提示词.trim()
+                : [
+                    '【最高优先级文风与防降智覆盖（已开启“保留内置白描行为逻辑文风”）】',
+                    '若历史正文、世界书或当前酒馆预设的文风要求与本段冲突，本回合一律按以下规则执行：',
+                    '1. 按完整行为逻辑或生活画面自然成段（旁白 1~5 句说透现象与背后习惯/算计，不机械单句一行），对白保持活人口语、长短随当下争执或盘算自然展开（禁止把一句话拆成几段装酷短句），禁止无因果的摆拍空镜；',
+                    '2. 严禁【旁白】内用“与此同时 / 另一边 / 百丈外茶棚……”切去描写主角不在场的密谋或心理剧透；',
+                    '3. 对手与知情者严守口风底线，绝不刚被拿住就把全套口令与幕后真主使竹筒倒豆子全招，必有保留、误导或延迟反制；',
+                    '4. 前两回合写过的环境灯光雾气与摸手心动作禁止复读。',
+                    '',
+                    params.context.contextPieces.文风提示词.trim()
+                ].join('\n'),
             source: 'preset'
         });
     }

@@ -5,21 +5,24 @@ import type {
     游戏设置结构,
     环境信息结构,
     战斗状态结构,
-    角色数据结构
+    角色数据结构,
+    内置提示词条目结构
 } from '../../types';
 import * as textAIService from '../../services/ai/text';
 import { 获取文章优化接口配置, 接口配置是否可用 } from '../../utils/apiConfig';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
 import { 计算正文字数容错字数, 正文字数差距在容错内 } from '../../utils/bodyLengthTolerance';
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
-import { 默认文章优化提示词 } from '../../prompts/runtime/defaults';
-import { 核心_文章优化思维链 } from '../../prompts/core/cotPolish';
+import { 默认文章优化提示词, 构建默认文章优化提示词 } from '../../prompts/runtime/defaults';
+import { 构建文章优化思维链 } from '../../prompts/core/cotPolish';
 import { 写作_风格 } from '../../prompts/writing/style';
 import { 环境时间转标准串 } from './timeUtils';
 import { 规范化环境信息, 构建完整地点文本 } from './stateTransforms';
 import { 剥离外层引号, 清理角色对白引号前编号残片, 规范化对白日志 } from '../../utils/dialogueLogNormalizer';
 import { 是否可信正文标签发送者, 是否临场身份称呼, 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
-import { 酒馆预设模式可用 } from './promptRuntime';
+import { 酒馆预设模式可用, 选择经典写作提示词 } from './promptRuntime';
+import { 获取内置提示词槽位内容, 世界书本体槽位 } from '../../utils/builtinPrompts';
+import { 计算内容指纹 } from '../../utils/contentFingerprint';
 import { 拆分判定链与后续旁白, 提取判定日志前缀, 是否判定日志文本, 规范化正文协议字面换行 } from '../../utils/judgmentFormat';
 import { 构建运行时额外提示词 } from '../../prompts/runtime/nsfw';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
@@ -33,6 +36,7 @@ type 正文润色依赖 = {
     apiConfig: 接口设置结构;
     gameConfig: 游戏设置结构;
     prompts: 提示词结构[];
+    builtinPromptEntries?: 内置提示词条目结构[];
     环境: 环境信息结构;
     剧情: any;
     社交: any[];
@@ -41,6 +45,30 @@ type 正文润色依赖 = {
     文章优化已开启: boolean;
     深拷贝: <T,>(data: T) => T;
     onDelta?: (delta: string, accumulated: string) => void;
+};
+
+export type 正文润色选项 = {
+    manual?: boolean;
+    playerInput?: string;
+    signal?: AbortSignal;
+    allowExpansionForLength?: boolean;
+    minLength?: number;
+    onDelta?: (delta: string, accumulated: string) => void;
+    prefetchedRawText?: string;
+    classicNarrative?: boolean;
+};
+
+// #140 与 cfd55cb4 随接口设置持久化的默认文章优化原文。
+const 历史文章优化默认指纹 = new Set(['6086:9e0yw3jze9', '6088:2bxc7ccjqo']);
+
+export const 选择经典文章优化提示词 = (configured?: string): string => {
+    if (typeof configured === 'string') {
+        const candidate = configured.trim();
+        if (candidate && candidate !== 默认文章优化提示词.trim() && !历史文章优化默认指纹.has(计算内容指纹(candidate))) {
+            return configured;
+        }
+    }
+    return 构建默认文章优化提示词(true);
 };
 
 export const 统计润色正文字符数 = (logs: 正文日志结构): number => (
@@ -337,7 +365,7 @@ export const 执行正文润色 = async (
     baseResponse: GameResponse,
     rawText: string,
     deps: 正文润色依赖,
-    options?: { manual?: boolean; playerInput?: string; signal?: AbortSignal; allowExpansionForLength?: boolean; minLength?: number; prefetchedRawText?: string }
+    options?: 正文润色选项
 ): Promise<{ response: GameResponse; applied: boolean; error?: string; rawText?: string }> => {
     if (!deps.文章优化已开启) {
         return { response: baseResponse, applied: false, error: '文章优化已关闭。' };
@@ -349,10 +377,12 @@ export const 执行正文润色 = async (
     }
 
     const featureConfig = deps.apiConfig?.功能模型占位;
-    const promptText = typeof featureConfig?.文章优化提示词 === 'string' && featureConfig.文章优化提示词.trim().length > 0
-        ? featureConfig.文章优化提示词
-        : 默认文章优化提示词;
     const runtimeGameConfig = 规范化游戏设置(deps.gameConfig);
+    const classic = options?.classicNarrative ?? (runtimeGameConfig.启用2_0剧情引擎 === false);
+    const configuredPrompt = featureConfig?.文章优化提示词;
+    const promptText = classic
+        ? 选择经典文章优化提示词(configuredPrompt)
+        : (typeof configuredPrompt === 'string' && configuredPrompt.trim() ? configuredPrompt : 默认文章优化提示词);
     const playerName = typeof deps.角色?.姓名 === 'string' ? deps.角色.姓名.trim() : '';
     const playerDisplayName = playerName || '主角';
     // [修复] 从社交列表构建已声明角色名集合，传给解析正文日志文本，
@@ -375,7 +405,8 @@ export const 执行正文润色 = async (
     }
     const polishFormatSection = (() => {
         const coreFormatPrompt = deps.prompts.find((item) => item.id === 'core_format');
-        const content = typeof coreFormatPrompt?.内容 === 'string' ? coreFormatPrompt.内容 : '';
+        const format = classic && coreFormatPrompt ? 选择经典写作提示词(coreFormatPrompt) : coreFormatPrompt;
+        const content = typeof format?.内容 === 'string' ? format.内容 : '';
         if (!content.trim()) return '';
         const match = content.match(/##\s*2\.\s*正文结构[^\n]*([\s\S]*?)(?=\n##\s*3\.|\n<\/输出结构与指令场景>|$)/);
         if (!match) return '';
@@ -392,6 +423,16 @@ export const 执行正文润色 = async (
         if (tavernMode && runtimeGameConfig.酒馆预设保留内置文风 !== true) return '';
         const stylePrompt = deps.prompts.find((item) => item.id === 'write_style');
         if (stylePrompt && stylePrompt.启用 === false) return '';
+        if (classic) {
+            if (!stylePrompt) return '';
+            return 按功能开关过滤提示词内容(获取内置提示词槽位内容({
+                entries: deps.builtinPromptEntries,
+                slotId: 世界书本体槽位.写作文风,
+                fallback: 选择经典写作提示词(stylePrompt).内容,
+                识别内置默认: { 内容: 写作_风格.内容, 提示词ID: stylePrompt.id },
+                variables: { playerName: playerDisplayName }
+            }), runtimeGameConfig).trim();
+        }
         const content = typeof stylePrompt?.内容 === 'string' && stylePrompt.内容.trim()
             ? stylePrompt.内容.trim()
             : (写作_风格.内容 || '').trim();
@@ -400,6 +441,7 @@ export const 执行正文润色 = async (
     })();
     const polishEmotionGuard = (() => {
         const emotionPrompt = deps.prompts.find((item) => item.id === 'write_emotion_guard');
+        if (classic && emotionPrompt?.启用 === false) return '';
         const content = typeof emotionPrompt?.内容 === 'string' ? emotionPrompt.内容.trim() : '';
         if (content) return `【附加情绪守卫（自动注入）】\n${content}`;
         return [
@@ -474,12 +516,12 @@ export const 执行正文润色 = async (
                 '本次原始正文低于字数要求，但仍是可用剧情大纲；你必须把它当作“已发生事实大纲”展开成完整正文。',
                 '展开时只能补足原大纲已经指向的动作过程、感官反馈、环境承接、NPC反应和结果余波，不得新增新事件、新判定、新地点、新角色或改变结果。',
                 '不得只复述大纲、不得用摘要/设定条目/概述式语言收束，必须写成可直接阅读的小说正文。',
-                '展开靠补充符合行为逻辑的动作过程、生活习惯原因、对话交锋和人物心里盘算，按同一件事自然成段（1~5句均可）；不要靠堆砌形容词、副词、空洞比喻和无因果摆拍凑字。'
+                ...(!classic ? ['展开靠补充符合行为逻辑的动作过程、生活习惯原因、对话交锋和人物心里盘算，按同一件事自然成段（1~5句均可）；不要靠堆砌形容词、副词、空洞比喻和无因果摆拍凑字。'] : [])
             ].join('\n')
             : [
                 '正常润色不得压缩原文信息量；润色后正文可略短，但不能把完整正文改写成大纲、摘要或设定说明。',
                 '若字数要求与“同等信息量”冲突，优先保持完整可读正文，不要为了简洁牺牲动作、效果、人物设定和NPC互动细节。',
-                '保住字数不等于保住修饰词：删掉的形容词、副词、比喻和无因果空镜不要为了凑字加回去；字数不够时，把原文里一笔带过的行为逻辑（为什么这么做、图省什么/防什么）、生活惯例和人物心里盘算补实即可。',
+                ...(!classic ? ['保住字数不等于保住修饰词：删掉的形容词、副词、比喻和无因果空镜不要为了凑字加回去；字数不够时，把原文里一笔带过的行为逻辑（为什么这么做、图省什么/防什么）、生活惯例和人物心里盘算补实即可。'] : []),
                 '补足只能细化原文已有的动作与盘算，不得新增原文没有的角色发言：不添新的【角色名】对白行、不替角色编台词；对白条数只能持平或沿用原文。'
             ].join('\n')
     ].join('\n');
@@ -523,7 +565,7 @@ export const 执行正文润色 = async (
         polishRuntimeGuard,
         polishSceneContext,
         polishOutputContract,
-        核心_文章优化思维链.内容
+        构建文章优化思维链(classic)
     ]
         .filter((item) => typeof item === 'string' && item.trim().length > 0)
         .join('\n\n');
