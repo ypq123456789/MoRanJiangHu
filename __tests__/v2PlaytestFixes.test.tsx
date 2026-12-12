@@ -641,6 +641,9 @@ describe('V2 试玩反馈综合修复验证', () => {
                 设置开局文章优化进度: openingPolishProgress,
                 设置开局主剧情进度: vi.fn(),
                 设置开局变量生成进度: openingVarProgress,
+                请求开局阶段失败决策: vi.fn(async request => {
+                    throw new Error(`测试未预期的开局阶段失败：${request.stageId}：${request.errorText}`);
+                }),
                 设置开局世界演变进度: openingWorldProgress,
                 设置开局规划进度: openingPlanningProgress,
                 设置开局导演进度: openingDirectorProgress,

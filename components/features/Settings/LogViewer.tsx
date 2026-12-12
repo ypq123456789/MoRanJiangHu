@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
     clearDiagnosticLogs,
     getDiagnosticLogs,
@@ -7,6 +7,20 @@ import {
     type DiagnosticLogLevel
 } from '../../../services/diagnosticLog';
 import { getDiagnosticReportQuota, submitDiagnosticReport } from '../../../services/diagnosticReport';
+import { getVariableValidationLoggingEnabled, isVariableValidationLoggingSessionOnly, setVariableValidationLoggingEnabled, subscribeDiagnosticLogPreferences } from '../../../services/diagnosticLogPreferences';
+import ToggleSwitch from '../../ui/ToggleSwitch';
+
+const preferenceStyles = `
+.log-viewer-preference { color: rgb(var(--c-paper-white)); border: 1px solid rgb(var(--c-wuxia-gold) / 0.35); background: rgb(var(--c-ink-gray) / 0.65); }
+.log-viewer-preference-description { color: rgb(var(--c-paper-white) / 0.85); }
+.log-viewer-preference-switch:focus-visible { outline: 3px solid rgb(var(--c-wuxia-gold)); outline-offset: 3px; }
+html[data-theme="day"] .log-viewer-preference { color: #1f2937; background: #fffdf5; border-color: #a08051; }
+html[data-theme="day"] .log-viewer-preference-description { color: #374151; }
+html[data-theme="day"] .log-viewer-preference-switch { border-color: #64748b !important; background: #e2e8f0 !important; }
+html[data-theme="day"] .log-viewer-preference-switch[aria-checked="true"] { border-color: #713f12 !important; background: #713f12 !important; }
+html[data-theme="day"] .log-viewer-preference-switch > span { background: #fffdf5; border: 1px solid #64748b; }
+html[data-theme="day"] .log-viewer-preference-switch:focus-visible { outline-color: #713f12; }
+`;
 
 const levelLabels: Record<DiagnosticLogLevel, string> = {
     log: '普通',
@@ -53,8 +67,17 @@ const LogViewer: React.FC = () => {
     const [reporting, setReporting] = useState(false);
     const [reportMessage, setReportMessage] = useState('');
     const [quota, setQuota] = useState(() => getDiagnosticReportQuota());
+    const [variableValidationLogging, setVariableValidationLogging] = useState(getVariableValidationLoggingEnabled);
+    const [preferenceWarning, setPreferenceWarning] = useState(() => isVariableValidationLoggingSessionOnly() ? '本地存储不可用，当前选择仅在本次会话生效。' : '');
+    const preferenceLabelId = useId(), preferenceDescriptionId = useId();
 
     useEffect(() => subscribeDiagnosticLogs(() => setLogs(getDiagnosticLogs())), []);
+    useEffect(() => subscribeDiagnosticLogPreferences(() => { setVariableValidationLogging(getVariableValidationLoggingEnabled()); setPreferenceWarning(isVariableValidationLoggingSessionOnly() ? '本地存储不可用，当前选择仅在本次会话生效。' : ''); }), []);
+
+    const handleVariableValidationLoggingChange = (enabled: boolean) => {
+        const saved = setVariableValidationLoggingEnabled(enabled);
+        setPreferenceWarning(saved ? '' : '本地存储不可用，当前选择仅在本次会话生效。');
+    };
 
     const filteredLogs = useMemo(() => {
         const keyword = query.trim().toLowerCase();
@@ -114,6 +137,7 @@ const LogViewer: React.FC = () => {
 
     return (
         <div className="h-full min-h-0 flex flex-col animate-fadeIn">
+            <style>{preferenceStyles}</style>
             <div className="shrink-0 flex flex-col gap-2 md:gap-3 md:flex-row md:items-start md:justify-between mb-2 md:mb-4">
                 <div className="flex items-center justify-between gap-3 md:block">
                     <h3 className="text-wuxia-gold font-serif font-bold text-base md:text-lg">运行日志</h3>
@@ -151,6 +175,20 @@ const LogViewer: React.FC = () => {
                         清空
                     </button>
                 </div>
+            </div>
+
+            <div className="log-viewer-preference shrink-0 mb-2 md:mb-3 rounded-md px-2.5 md:px-3 py-2 md:py-3" role="group" aria-labelledby={preferenceLabelId} aria-describedby={preferenceDescriptionId}>
+                <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                        <h4 id={preferenceLabelId} className="font-bold text-xs md:text-sm">记录变量校验失败详情</h4>
+                        <p id={preferenceDescriptionId} className="log-viewer-preference-description mt-1 text-[10px] md:text-xs leading-4 md:leading-5">
+                            默认关闭，关闭时维持现有日志行为。开启后记录校验失败原因，并附上原始回复中可识别的完整命令块，不保存整份响应。没有可识别的完整命令标签或定向补写返回纯 JSON 时，只记录原因。
+                        </p>
+                        <p className="log-viewer-preference-description mt-1 text-[10px] md:text-xs leading-4 md:leading-5">分享或上报日志会包含所记录的命令，请在分享前确认。</p>
+                    </div>
+                    <ToggleSwitch checked={variableValidationLogging} onChange={handleVariableValidationLoggingChange} ariaLabel="记录变量校验失败详情" className="log-viewer-preference-switch" />
+                </div>
+                {preferenceWarning && <p role="status" className="log-viewer-preference-description mt-1 text-[10px] md:text-xs">{preferenceWarning}</p>}
             </div>
 
             <div className="shrink-0 mb-2 md:mb-3 rounded-md border border-emerald-500/20 bg-emerald-950/10 px-2.5 md:px-3 py-1.5 md:py-2 text-[10px] md:text-xs leading-4 md:leading-5 text-emerald-100/85">

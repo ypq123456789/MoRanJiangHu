@@ -156,6 +156,17 @@ export type 模型请求附加选项 = {
 
 type 序列化文本消息链 = { messages: readonly unknown[]; system?: unknown };
 
+// 首轮末尾的 assistant 是合成的预填充，不是已结束的历史轮次。
+const 去除续接末尾预填充 = <T,>(messages: readonly T[]): readonly T[] => {
+    let end = messages.length;
+    while (end > 0) {
+        const message = messages[end - 1];
+        if (!message || typeof message !== 'object' || !('role' in message) || message.role !== 'assistant') break;
+        end--;
+    }
+    return end === messages.length ? messages : messages.slice(0, end);
+};
+
 type 文本请求附加选项 = 模型请求附加选项 & {
     reportActualFinishReason?: boolean;
     continuation?: { maxTokens: number; serialized: 序列化文本消息链 };
@@ -218,6 +229,14 @@ export class 协议请求错误 extends Error {
         this.name = '协议请求错误';
         this.status = status;
         this.detail = detail;
+    }
+}
+
+/** 区分已经返回 HTTP 响应但无可用文本，与连接、认证及其他错误。 */
+export class 文本响应为空错误 extends Error {
+    constructor() {
+        super('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
+        this.name = 'EmptyModelTextError';
     }
 }
 
@@ -2398,7 +2417,7 @@ const 请求OpenAI家族文本 = async (
         : streamOptions;
     const 校验非空结果 = (text: string): string => {
         if (!text.trim()) {
-            throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
+            throw new 文本响应为空错误();
         }
         return text;
     };
@@ -2771,7 +2790,7 @@ const 请求Anthropic原生文本 = async (
 
     const 校验非空结果 = (text: string): string => {
         if (!text.trim()) {
-            throw new Error('模型返回了空内容（HTTP 200 但未收到任何正文增量）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。');
+            throw new 文本响应为空错误();
         }
         return text;
     };
@@ -3083,7 +3102,7 @@ export const 请求模型文本 = async (
 
     检查上下文完整性(result.text, checkTag, apiConfig, messageCount, totalChars);
     if (onContinuationPrefix && !options.signal?.aborted) {
-        const prefix = Object.freeze(result.messages.map(message => {
+        const prefix = Object.freeze(去除续接末尾预填充(result.messages).map(message => {
             if (message.tool_calls) {
                 for (const tool of message.tool_calls) {
                     Object.freeze(tool.function);
@@ -3106,8 +3125,9 @@ export const 请求模型文本 = async (
                 const wireSuffix = isAnthropic
                     ? suffix.map(({ role, content }) => ({ role, content: [{ type: 'text', text: content }] }))
                     : suffix;
-                // 复用首请求的序列化前缀（含缓存断点），不再运行兼容改写或注入 CTXCHK。
-                const serialized = { ...result.serialized, messages: [...result.serialized.messages, ...wireSuffix] };
+                // 保留发出的前缀和其中的缓存断点，但用真实首轮回答替换末尾合成的 assistant。
+                // 仅追加会拼出两个连续 assistant，部分兼容接口会拒绝或错误解释后面的反馈。
+                const serialized = { ...result.serialized, messages: [...去除续接末尾预填充(result.serialized.messages), ...wireSuffix] };
                 // 调用方需要识别明确的上下文或角色协议拒绝；只透传有限详情，不写入日志。
                 const continued = await 带重试执行('请求模型文本(续接)',
                     () => 发送文本请求([...prefix, ...suffix], signal, { stream: false, onStreamEnd: onEnd }, 1024, {

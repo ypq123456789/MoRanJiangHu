@@ -19,7 +19,8 @@ import {
     构建变量模型COT伪装提示词,
     构建变量修改任务指引,
     构建变量修改任务提示词,
-    开局变量补写条件协议
+    开局变量补写条件协议,
+    构建开局变量补写用户消息
 } from '../../prompts/runtime/variableModel';
 import { 构建统一规划分析系统提示词, 构建统一规划分析用户提示词 } from '../../prompts/runtime/planningAnalysis';
 import {
@@ -57,6 +58,7 @@ import {
     type 文本补全续接快照,
     规范化文本补全消息链,
     请求模型文本,
+    文本响应为空错误,
     替换COT伪装身份占位
 } from './chatCompletionClient';
 import {
@@ -68,6 +70,7 @@ import {
     解析动态世界块,
     解析命令块
 } from './storyResponseParser';
+import { stripVariableOuterHtmlComments } from './variableCommandBlock';
 
 export interface ConnectionTestResult {
     ok: boolean;
@@ -78,6 +81,8 @@ export interface StoryResponseResult {
     response: GameResponse;
     rawText: string;
     tokenUsage?: 通用Token用量;
+    /** 仅调用方要求捕获时返回：本次实际发送给模型的消息快照，不进入回合或存档。 */
+    requestMessages?: readonly Readonly<通用消息>[];
 }
 
 export interface WorldEvolutionResult {
@@ -101,7 +106,7 @@ export interface VariableCalibrationResult {
     rawText: string;
     reviewStatus?: 'noChanges' | 'insufficientEvidence' | 'changesProposed';
     /** 仅本次开局校验用的请求信息，不进入回合结果。 */
-    openingRequest?: { prefix?: 文本补全续接快照; end?: 通用流式结束信息 };
+    openingRequest?: { messages: PreparedVariableCalibrationRequest['messages']; prefix?: 文本补全续接快照; end?: 通用流式结束信息 };
 }
 
 export interface PlanningAnalysisResult {
@@ -253,6 +258,8 @@ export interface StoryRequestOptions {
     prefixMode?: boolean;
     /** 省次数模式：解析主剧情前先剥离 <省次数附加> 块，避免分节命令污染正文协议。 */
     stripSingleCallSections?: boolean;
+    /** 在结果中附带实际发送消息的冻结快照（开局省次数补写配对用）；默认不保留。 */
+    captureRequestMessages?: boolean;
 }
 
 export interface WorldStreamOptions {
@@ -858,11 +865,11 @@ const 解析世界演变响应 = (rawText: string): { commands: TavernCommand[];
 };
 
 const 解析变量校准响应 = (rawText: string): { commands: TavernCommand[]; reports: string[] } => {
-    const source = (rawText || '').trim();
+    const source = stripVariableOuterHtmlComments(rawText || '').trim();
     if (!source) return { commands: [], reports: [] };
 
     const thinkingSegment = 提取首尾思考区段(source);
-    let textWithoutThinking = (thinkingSegment.matched ? thinkingSegment.textWithoutThinking : source).trim();
+    let textWithoutThinking = thinkingSegment.matched ? stripVariableOuterHtmlComments(thinkingSegment.textWithoutThinking).trim() : source;
     if (thinkingSegment.matched && !textWithoutThinking) {
         textWithoutThinking = source
             .replace(/<\s*\/\s*(thinking|think)\s*>/gi, '')
@@ -989,102 +996,70 @@ export const parseVariableReviewResponse = (rawText: string): VariableCalibratio
     return { commands, reports: match[1].trim().split(/\r?\n/).filter(Boolean), rawText, reviewStatus: status };
 };
 
-export const generateVariableCalibrationUpdate = async (
-    params: {
-        stateJson: string;
-        response: GameResponse;
-        taskMode?: 'generate' | 'review';
-        captureOpeningRequest?: boolean;
-        variableEditRequest?: string;
-        /** 本次变量修改收到的模型正文，供队列临时查看。 */
-        onEditReply?: (rawText: string) => void;
-        reviewContext?: VariableReviewTaskContext;
-        /**
-         * Variable rules / formulas / structure prompt set for the variable-generation model.
-         */
-        calibrationRulesContext?: string;
-        worldEvolutionEnabled?: boolean;
-        worldEvolutionUpdated?: boolean;
-        builtinPromptEntries?: 内置提示词条目结构[];
-        survivalNeedsEnabled?: boolean;
-        cultivationSystemEnabled?: boolean;
-        recentRounds?: Array<{
-            回合: number;
-            玩家输入: string;
-            正文: string;
-            本回合命令: string[];
-            校准说明: string[];
-            校准命令: string[];
-        }>;
-        isOpeningRound?: boolean;
-        openingTaskContext?: {
-            currentGameTime?: string;
-            openingRoleSetupText?: string;
-            openingConfigText?: string;
-        };
-        /** 多货币汇率系统：展开后的货币系统配置 */
-        expandedCurrencySystem?: any;
-        /** 多货币汇率系统：当前世界状态（用于消费汇率生成任务） */
-        world?: any;
-        /** 本局题材开局配置 */
-        openingConfig?: any;
-    },
-    apiConfig: 当前可用接口结构,
-    signal?: AbortSignal,
-    extraPrompt?: string,
-    onStreamDelta?: (delta: string, accumulated: string) => void,
-    gptMode?: boolean,
+export type VariableCalibrationParams = {
+    stateJson: string;
+    response: GameResponse;
+    taskMode?: 'generate' | 'review';
+    captureOpeningRequest?: boolean;
+    variableEditRequest?: string;
+    /** 本次变量修改收到的模型正文，供队列临时查看。 */
+    onEditReply?: (rawText: string) => void;
+    reviewContext?: VariableReviewTaskContext;
     /**
-     * 流结束回调。变量模型的输出是结构化命令块，截断后往往仍能解析出**部分合法子集**，
-     * `dedupedCommands.length === 0` 的兜底不会触发，于是「一半变量命令被静默合并」。
-     * 调用方必须靠它拿到 `sawDone` 才能识别断流并降级非流式重试。
+     * Variable rules / formulas / structure prompt set for the variable-generation model.
      */
-    onStreamEnd?: (info: 通用流式结束信息) => void,
-    /** 省次数模式：主剧情一次请求已经带回本阶段的原始输出，直接解析，不再单独发请求。 */
-    prefetchedRawText?: string
-): Promise<VariableCalibrationResult> => {
-    const variableEditRequest = params.variableEditRequest?.trim();
-    const 使用预取结果 = !variableEditRequest && typeof prefetchedRawText === 'string';
-    if (!使用预取结果 && !apiConfig.apiKey) throw new Error('Missing API Key');
-    if (params.taskMode === 'review') {
-        if (!params.reviewContext) throw new Error('变量审查缺少审查上下文');
-        const rawText = await 请求模型文本(apiConfig, buildVariableReviewMessages(params.stateJson, params.response, params.reviewContext, params.calibrationRulesContext || ''), {
-            temperature: apiConfig.temperature ?? 0.2, variableReviewSampling: true, signal, errorDetailLimit: Number.POSITIVE_INFINITY,
-            streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
-        });
-        return parseVariableReviewResponse(rawText);
-    }
-    if (variableEditRequest) {
-        // 独立任务消息，不混入开局/整回合生成职责、COT、旧变量规划或预取结果。
-        const context = 构建变量修改任务提示词(params.stateJson, params.response, [
-            params.calibrationRulesContext, extraPrompt
-        ].filter(Boolean).join('\n\n'));
-        const messages = 规范化文本补全消息链([
-            { role: 'system', content: 构建变量修改任务指引() },
-            { role: gptMode ? 'user' : 'assistant', content: context },
-            { role: 'user', content: `【玩家本次变量修正要求】\n${variableEditRequest}` }
-        ], { 保留System: true, 合并同角色: false });
-        const rawText = await 请求模型文本(apiConfig, messages, {
-            temperature: 0.2, signal, errorDetailLimit: 0, omitProviderErrorFromLogs: true,
-            streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
-        });
-        if (!signal?.aborted) params.onEditReply?.(rawText);
-        const source = 提取首尾思考区段(rawText);
-        const commandsBlock = (source.matched ? source.textWithoutThinking : rawText).match(/<命令>([\s\S]*?)<\/命令>\s*$/u);
-        if (!commandsBlock) throw new Error('变量更新响应缺少完整命令区块');
-        const commands = 解析命令块(commandsBlock[1].trim());
-        if (commandsBlock[1].trim() && commandsBlock[1].trim() !== '[]' && commands.length === 0) {
-            throw new Error('变量更新命令无法解析');
-        }
-        // 逐行核对覆盖率：任一非空行无法解析为命令时拒绝整次修改，避免部分应用。
-        const commandLines = commandsBlock[1].split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-        if (!commandsBlock[1].trim().startsWith('[') && (commandLines.length > 1 || (commandLines.length === 1 && commandLines[0] !== '[]'))) {
-            const unparsed = commandLines.filter(line => 解析命令块(line).length === 0);
-            if (unparsed.length) throw new Error('变量更新命令存在无法解析的行，未应用任何修改');
-        }
-        return { commands, reports: [], rawText };
-    }
+    calibrationRulesContext?: string;
+    worldEvolutionEnabled?: boolean;
+    worldEvolutionUpdated?: boolean;
+    builtinPromptEntries?: 内置提示词条目结构[];
+    survivalNeedsEnabled?: boolean;
+    cultivationSystemEnabled?: boolean;
+    recentRounds?: Array<{
+        回合: number;
+        玩家输入: string;
+        正文: string;
+        本回合命令: string[];
+        校准说明: string[];
+        校准命令: string[];
+    }>;
+    isOpeningRound?: boolean;
+    openingTaskContext?: {
+        currentGameTime?: string;
+        openingRoleSetupText?: string;
+        openingPartnerSetupText?: string;
+        openingConfigText?: string;
+    };
+    /** 多货币汇率系统：展开后的货币系统配置 */
+    expandedCurrencySystem?: any;
+    /** 多货币汇率系统：当前世界状态（用于消费汇率生成任务） */
+    world?: any;
+    /** 本局题材开局配置 */
+    openingConfig?: any;
+};
 
+/** 只驻留本次请求内存的应用层消息和配置，不进入回合、日志或存档。 */
+export type PreparedVariableCalibrationRequest = {
+    readonly apiConfig: Readonly<当前可用接口结构>;
+    readonly messages: readonly Readonly<通用消息>[];
+    readonly temperature: number;
+    readonly captureOpeningRequest: boolean;
+};
+
+const 冻结变量请求数据 = <T,>(value: T): T => {
+    if (Array.isArray(value)) return Object.freeze(value.map(item => 冻结变量请求数据(item))) as T;
+    if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+        return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, child]) => [key, 冻结变量请求数据(child)]))) as T;
+    }
+    return value;
+};
+
+/** 纯准备阶段；首请求失败、无补写前缀或省次数预取均可复用。 */
+export const prepareVariableCalibrationRequest = (
+    params: VariableCalibrationParams,
+    apiConfig: 当前可用接口结构,
+    extraPrompt?: string,
+    gptMode?: boolean
+): PreparedVariableCalibrationRequest => {
     const systemPrompt = 获取内置提示词槽位内容({
         entries: params.builtinPromptEntries,
         slotId: params.worldEvolutionUpdated === true
@@ -1162,12 +1137,27 @@ export const generateVariableCalibrationUpdate = async (
         { role: 'assistant', content: 构建变量模型COT伪装提示词() || 默认COT伪装历史消息提示词.trim() }
     ], { 保留System: true, 合并同角色: false });
 
-    const openingRequest: VariableCalibrationResult['openingRequest'] = params.captureOpeningRequest ? {} : undefined;
+    return 冻结变量请求数据({ apiConfig, messages, temperature: 0.2, captureOpeningRequest: params.captureOpeningRequest === true });
+};
+
+/** 每次执行只共享只读请求内容，结束信息与续接前缀各批独立。 */
+export const executePreparedVariableCalibrationUpdate = async (
+    prepared: PreparedVariableCalibrationRequest,
+    signal?: AbortSignal,
+    onStreamDelta?: (delta: string, accumulated: string) => void,
+    onStreamEnd?: (info: 通用流式结束信息) => void,
+    prefetchedRawText?: string
+): Promise<VariableCalibrationResult> => {
+    const apiConfig = { ...prepared.apiConfig };
+    const messages = prepared.messages.map(message => ({ ...message }));
+    const openingRequest: VariableCalibrationResult['openingRequest'] = prepared.captureOpeningRequest ? { messages: prepared.messages } : undefined;
     const stream = Boolean(onStreamDelta || onStreamEnd);
+    const 使用预取结果 = typeof prefetchedRawText === 'string';
+    if (!使用预取结果 && !apiConfig.apiKey) throw new Error('Missing API Key');
     const rawText = 使用预取结果
         ? String(prefetchedRawText)
         : await 请求模型文本(apiConfig, messages, {
-            temperature: 0.2,
+            temperature: prepared.temperature,
             signal,
             errorDetailLimit: Number.POSITIVE_INFINITY,
             ...(openingRequest ? {
@@ -1195,38 +1185,111 @@ export const generateVariableCalibrationUpdate = async (
     };
 };
 
+export const generateVariableCalibrationUpdate = async (
+    params: VariableCalibrationParams,
+    apiConfig: 当前可用接口结构,
+    signal?: AbortSignal,
+    extraPrompt?: string,
+    onStreamDelta?: (delta: string, accumulated: string) => void,
+    gptMode?: boolean,
+    /**
+     * 流结束回调。变量模型的输出是结构化命令块，截断后往往仍能解析出**部分合法子集**，
+     * `dedupedCommands.length === 0` 的兜底不会触发，于是「一半变量命令被静默合并」。
+     * 调用方必须靠它拿到 `sawDone` 才能识别断流并降级非流式重试。
+     */
+    onStreamEnd?: (info: 通用流式结束信息) => void,
+    /** 省次数模式：主剧情一次请求已经带回本阶段的原始输出，直接解析，不再单独发请求。 */
+    prefetchedRawText?: string
+): Promise<VariableCalibrationResult> => {
+    const variableEditRequest = params.variableEditRequest?.trim();
+    const 使用预取结果 = !variableEditRequest && typeof prefetchedRawText === 'string';
+    if (!使用预取结果 && !apiConfig.apiKey) throw new Error('Missing API Key');
+    if (params.taskMode === 'review') {
+        if (!params.reviewContext) throw new Error('变量审查缺少审查上下文');
+        const rawText = await 请求模型文本(apiConfig, buildVariableReviewMessages(params.stateJson, params.response, params.reviewContext, params.calibrationRulesContext || ''), {
+            temperature: apiConfig.temperature ?? 0.2, variableReviewSampling: true, signal, errorDetailLimit: Number.POSITIVE_INFINITY,
+            streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
+        });
+        return parseVariableReviewResponse(rawText);
+    }
+    if (variableEditRequest) {
+        // 独立任务消息，不混入开局/整回合生成职责、COT、旧变量规划或预取结果。
+        const context = 构建变量修改任务提示词(params.stateJson, params.response, [
+            params.calibrationRulesContext, extraPrompt
+        ].filter(Boolean).join('\n\n'));
+        const messages = 规范化文本补全消息链([
+            { role: 'system', content: 构建变量修改任务指引() },
+            { role: gptMode ? 'user' : 'assistant', content: context },
+            { role: 'user', content: `【玩家本次变量修正要求】\n${variableEditRequest}` }
+        ], { 保留System: true, 合并同角色: false });
+        const rawText = await 请求模型文本(apiConfig, messages, {
+            temperature: 0.2, signal, errorDetailLimit: 0, omitProviderErrorFromLogs: true,
+            streamOptions: onStreamDelta || onStreamEnd ? { stream: true, onDelta: onStreamDelta, onStreamEnd } : undefined
+        });
+        if (!signal?.aborted) params.onEditReply?.(rawText);
+        const source = 提取首尾思考区段(rawText);
+        const commandsBlock = (source.matched ? source.textWithoutThinking : rawText).match(/<命令>([\s\S]*?)<\/命令>\s*$/u);
+        if (!commandsBlock) throw new Error('变量更新响应缺少完整命令区块');
+        const commands = 解析命令块(commandsBlock[1].trim());
+        if (commandsBlock[1].trim() && commandsBlock[1].trim() !== '[]' && commands.length === 0) {
+            throw new Error('变量更新命令无法解析');
+        }
+        // 逐行核对覆盖率：任一非空行无法解析为命令时拒绝整次修改，避免部分应用。
+        const commandLines = commandsBlock[1].split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+        if (!commandsBlock[1].trim().startsWith('[') && (commandLines.length > 1 || (commandLines.length === 1 && commandLines[0] !== '[]'))) {
+            const unparsed = commandLines.filter(line => 解析命令块(line).length === 0);
+            if (unparsed.length) throw new Error('变量更新命令存在无法解析的行，未应用任何修改');
+        }
+        return { commands, reports: [], rawText };
+    }
+
+    return executePreparedVariableCalibrationUpdate(
+        prepareVariableCalibrationRequest(params, apiConfig, extraPrompt, gptMode),
+        signal, onStreamDelta, onStreamEnd, 使用预取结果 ? prefetchedRawText : undefined
+    );
+};
+
 /** 开局只补写指定失败项，不走普通变量生成或自动重发。 */
 export const generateOpeningVariableCommandRepair = async (input: {
     feedback: string;
-    compactContext: string;
-    continuation?: { prefix: 文本补全续接快照; rawText: string };
+    evidence: string;
     maxTokens: number;
     signal?: AbortSignal;
-}, apiConfig: 当前可用接口结构): Promise<{ rawText: string; end?: 通用流式结束信息 }> => {
+} & (
+    | { continuation: { prefix: 文本补全续接快照; rawText: string }; fullReference?: undefined }
+    | { continuation?: undefined; fullReference: string }
+), apiConfig: 当前可用接口结构): Promise<{ rawText: string; end?: 通用流式结束信息 }> => {
     let end: 通用流式结束信息 | undefined;
     const onEnd = (info: 通用流式结束信息) => { end = info; };
-    const rawText = input.continuation
-        ? await input.continuation.prefix.请求续接({
-            assistantText: input.continuation.rawText,
-            userText: input.feedback,
-            maxTokens: input.maxTokens,
-            signal: input.signal,
-            onEnd
-        })
-        : await 请求模型文本({ ...apiConfig, maxTokens: input.maxTokens }, [
-            { role: 'system', content: 开局变量补写条件协议 },
-            { role: 'user', content: [input.feedback, input.compactContext].filter(Boolean).join('\n\n') }
-        ], {
-            temperature: 0.2,
-            signal: input.signal,
-            disableThinking: true,
-            disableAutoRetry: true,
-            reportActualFinishReason: true,
-            errorDetailLimit: 1024,
-            omitProviderErrorFromLogs: true,
-            streamOptions: { stream: false, onStreamEnd: onEnd }
-        });
-    return { rawText, end };
+    const userText = 构建开局变量补写用户消息(input.feedback, input.evidence, input.fullReference);
+    try {
+        const rawText = input.continuation
+            ? await input.continuation.prefix.请求续接({
+                assistantText: input.continuation.rawText,
+                userText,
+                maxTokens: input.maxTokens,
+                signal: input.signal,
+                onEnd
+            })
+            : await 请求模型文本({ ...apiConfig, maxTokens: input.maxTokens }, [
+                { role: 'system', content: 开局变量补写条件协议 },
+                { role: 'user', content: userText }
+            ], {
+                temperature: 0.2,
+                signal: input.signal,
+                disableThinking: true,
+                disableAutoRetry: true,
+                reportActualFinishReason: true,
+                errorDetailLimit: 1024,
+                omitProviderErrorFromLogs: true,
+                streamOptions: { stream: false, onStreamEnd: onEnd }
+            });
+        return { rawText, end };
+    } catch (error) {
+        // 200 空正文（包括只输出思考）仍可能带长度/过滤等结束原因。保留分类依据，不传回思考内容。
+        if (error instanceof 文本响应为空错误) return { rawText: '', end };
+        throw error;
+    }
 };
 
 const 解析说明块 = (text: string): string[] => 解析动态世界块(text);
@@ -2449,7 +2512,16 @@ export const generateStoryResponse = async (
             ];
         })();
 
-        const rawText = await 请求模型文本(apiConfig, withNaturalProse(messagesWithRuntimeRequirements), {
+        // 捕获点在文风/字数注入与消息链规范化之后，与真正发出的请求一致；
+        // 正文格式修复只改回答文本，首轮配对仍是这次主剧情请求。
+        const 实际请求消息 = withNaturalProse(messagesWithRuntimeRequirements);
+        const requestMessages = requestOptions?.captureRequestMessages
+            ? 冻结变量请求数据(实际请求消息.map(message => ({ ...message })))
+            : undefined;
+        const 附加请求快照 = (result: StoryResponseResult): StoryResponseResult => (
+            requestMessages ? { ...result, requestMessages } : result
+        );
+        const rawText = await 请求模型文本(apiConfig, 实际请求消息, {
             temperature: 0.7,
             signal,
             streamOptions: 带结束回调的流式选项,
@@ -2460,7 +2532,7 @@ export const generateStoryResponse = async (
             prefixMode: requestOptions?.prefixMode
         });
         try {
-            return 解析主剧情故事响应(rawText);
+            return 附加请求快照(解析主剧情故事响应(rawText));
         } catch (error: any) {
             流式意外终止则抛出(error);
             if (requestOptions?.validateDialogueFormat === true && error?.name === 'StoryResponseParseError') {
@@ -2475,12 +2547,12 @@ export const generateStoryResponse = async (
                     : rawText;
                 if (是否正文对白格式错误(error)) {
                     try {
-                        return 恢复附加分节(await 修复故事响应正文对白格式(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
+                        return 附加请求快照(恢复附加分节(await 修复故事响应正文对白格式(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions)));
                     } catch {
-                        return 恢复附加分节(await 修复故事响应协议(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
+                        return 附加请求快照(恢复附加分节(await 修复故事响应协议(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions)));
                     }
                 }
-                return 恢复附加分节(await 修复故事响应协议(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
+                return 附加请求快照(恢复附加分节(await 修复故事响应协议(修复用文本, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions)));
             }
             throw error;
         }
@@ -2553,7 +2625,14 @@ export const generateStoryResponse = async (
         合并同角色: false
     });
 
-    const rawText = await 请求模型文本(apiConfig, withNaturalProse(normalizedApiMessages), {
+    const 实际请求消息 = withNaturalProse(normalizedApiMessages);
+    const requestMessages = requestOptions?.captureRequestMessages
+        ? 冻结变量请求数据(实际请求消息.map(message => ({ ...message })))
+        : undefined;
+    const 附加请求快照 = (result: StoryResponseResult): StoryResponseResult => (
+        requestMessages ? { ...result, requestMessages } : result
+    );
+    const rawText = await 请求模型文本(apiConfig, 实际请求消息, {
         temperature: 0.7,
         signal,
         streamOptions: 带结束回调的流式选项,
@@ -2565,18 +2644,18 @@ export const generateStoryResponse = async (
     });
 
     try {
-        return 解析主剧情故事响应(rawText);
+        return 附加请求快照(解析主剧情故事响应(rawText));
     } catch (error: any) {
         流式意外终止则抛出(error);
         if (requestOptions?.validateDialogueFormat === true && error?.name === 'StoryResponseParseError') {
             if (是否正文对白格式错误(error)) {
                 try {
-                    return await 修复故事响应正文对白格式(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions);
+                    return 附加请求快照(await 修复故事响应正文对白格式(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
                 } catch {
-                    return 修复故事响应协议(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions);
+                    return 附加请求快照(await 修复故事响应协议(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
                 }
             }
-            return 修复故事响应协议(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions);
+            return 附加请求快照(await 修复故事响应协议(rawText, error?.parseDetail || error?.message || '正文对白格式不合规', apiConfig, signal, requestOptions));
         }
         throw error;
     }

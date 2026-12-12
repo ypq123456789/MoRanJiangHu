@@ -10,7 +10,6 @@ import * as textAIService from '../../services/ai/text';
 import * as dbService from '../../services/dbService';
 import { recordAiParseFailureDiagnostic } from '../../services/diagnosticContext';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
-import { formatGenerationErrorForDisplay } from '../../utils/generationErrorDisplay';
 import type {
     GameResponse,
     OpeningConfig,
@@ -86,7 +85,8 @@ import { 获取开局小说拆分注入文本, 获取激活小说拆分注入文
 import { 同步剧情小说分解时间校准 } from '../../services/novelDecompositionCalibration';
 import { 按功能开关过滤提示词内容, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
 import { 执行变量模型校准工作流, type 变量模型校准结果 } from './variableModelWorkflow';
-import type { 开局变量补写控制, 重试开局变量补写 } from './openingVariableRepairWorkflow';
+import type { 开局变量补写控制, 重试开局变量补写, 重新生成开局变量 } from './openingVariableRepairWorkflow';
+import type { OpeningStageId, OpeningFailureRequest, OpeningFailureDecision } from '../../models/openingStageFailure';
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './variableCalibrationMerge';
 import { 保护开局生成门派状态 } from './storyState';
 import { 修复开局伙伴社交列表 } from '../../utils/openingCompanion';
@@ -291,6 +291,7 @@ type 开场剧情生成依赖 = {
     设置开局主剧情进度: (value: any) => void;
     设置开局导演进度: (value: any) => void;
     设置开局变量生成进度: (value: any) => void;
+    请求开局阶段失败决策: (request: OpeningFailureRequest) => Promise<OpeningFailureDecision>;
     读取开局变量模型容量?: 开局变量补写控制['getModelCapacity'];
     设置开局世界演变进度: (value: any) => void;
     设置开局规划进度: (value: any) => void;
@@ -739,6 +740,7 @@ export const 执行开场剧情生成工作流 = async (
     const openingRequestStartedAt = Date.now();
     let openingInputTokens = 0;
     const controller = new AbortController();
+    deps.abortControllerRef.current?.abort();
     deps.abortControllerRef.current = controller;
     const 开局请求有效 = () => deps.abortControllerRef.current === controller && !controller.signal.aborted;
     const 检查开局请求 = () => {
@@ -807,27 +809,27 @@ export const 执行开场剧情生成工作流 = async (
         const 开局规划分析非流式输出 = 开局全局非流式输出 || 开局功能模型占位?.规划分析非流式输出 === true;
         const 开局地图更新非流式输出 = 开局全局非流式输出 || 开局功能模型占位?.地图自动更新非流式输出 === true;
         const 开局独立阶段自动重试已启用 = deps.游戏设置启用自动重试(openingGameConfig);
-        const 请求开局阶段失败决策 = async (stageLabel: string, errorText: string, retryHint?: string): Promise<'retry' | 'skip'> => {
-            const message = [
-                `${stageLabel}请求失败：`,
-                formatGenerationErrorForDisplay(errorText || '未知错误'),
-                '',
-                retryHint || '选择“重试”会重新执行当前阶段；选择“跳过”会继续后续阶段。'
-            ].join('\n');
-            if (typeof window !== 'undefined') {
-                return window.confirm(`${message}\n\n按“确定”重试，按“取消”跳过。`) ? 'retry' : 'skip';
+        const 请求开局阶段失败决策 = async (request: OpeningFailureRequest): Promise<OpeningFailureDecision> => {
+            检查开局请求();
+            if (typeof deps.请求开局阶段失败决策 !== 'function') {
+                throw new Error('开局失败决策入口未配置，已停止本次开局。');
             }
-            return 'skip';
+            const decision = await deps.请求开局阶段失败决策(request);
+            检查开局请求();
+            if (decision !== 'retry' && decision !== 'skip' && !(request.canReroll && decision === 'reroll')) {
+                throw new Error('开局失败决策无效，已停止本次开局。');
+            }
+            return decision;
         };
         const 执行可重试开局阶段 = async <T,>(params: {
+            stageId: OpeningStageId;
             stageLabel: string;
             run: () => Promise<T>;
             forceAutoRetry?: boolean;
             beforeAttempt?: (attempt: number) => void;
             onAutoRetry?: (attempt: number, maxAttempts: number, reason: string) => void;
-            onError?: (errorText: string) => void;
+            onError?: (errorText: string, error: any) => void;
             onSkip?: (errorText: string) => void;
-            retryHint?: () => string | undefined;
             getErrorText?: (error: any) => string;
         }): Promise<{ completed: boolean; result?: T }> => {
             let manualAttempt = 0;
@@ -860,14 +862,20 @@ export const 执行开场剧情生成工作流 = async (
                             || error?.message
                             || '未知错误'
                         );
-                    params.onError?.(errorText);
-                    const decision = await 请求开局阶段失败决策(params.stageLabel, errorText, params.retryHint?.());
+                    params.onError?.(errorText, error);
+                    const decision = await 请求开局阶段失败决策({
+                        stageId: params.stageId, stageLabel: params.stageLabel, errorText,
+                        manualAttempt, signal: controller.signal, kind: 'stage', canReroll: false
+                    });
                     检查开局请求();
                     if (decision === 'retry') {
                         continue;
                     }
-                    params.onSkip?.(errorText);
-                    return { completed: false };
+                    if (decision === 'skip') {
+                        params.onSkip?.(errorText);
+                        return { completed: false };
+                    }
+                    throw new Error('普通开局阶段不能全量重 Roll。');
                 }
             }
         };
@@ -913,43 +921,101 @@ export const 执行开场剧情生成工作流 = async (
         const 设置开局变量生成进度 = (progress: any) => {
             deps.设置开局变量生成进度(附加开局阶段运行信息('variable', progress, openingVariableInfo));
         };
+        const 执行开局正文润色 = async (...args: Parameters<开场剧情生成依赖['执行正文润色']>) => {
+            const result = await deps.执行正文润色(...args);
+            检查开局请求();
+            if (!result.applied) {
+                throw Object.assign(new Error(result.error || '开局文章优化未产生可用正文，已保留原文。'), { rawText: result.rawText || '' });
+            }
+            return result;
+        };
         const 执行开局变量阶段 = async (
             firstText: string,
             retryText: (attempt: number) => string,
             run: (repair: 开局变量补写控制) => Promise<变量模型校准结果 | null>
         ) => {
             let retryRepair: 重试开局变量补写 | undefined;
-            const repair: 开局变量补写控制 = {
-                assertCurrent: 检查开局请求,
-                getModelCapacity: deps.读取开局变量模型容量,
-                onPrepared: retry => { 检查开局请求(); retryRepair = retry; },
-                onProgress: ({ retainedCount, usedCompact, targetCount }) => {
+            let runFullGeneration: 重新生成开局变量 | undefined;
+            let fullGenerationMode = false;
+            let batchId = 0;
+            let manualAttempt = 0;
+            const 创建批次控制 = (): 开局变量补写控制 => {
+                const currentBatch = batchId;
+                const assertCurrent = () => {
                     检查开局请求();
-                    设置开局变量生成进度({ phase: 'start', text: `已保留 ${retainedCount} 条，正在${usedCompact ? '用精简上下文' : '续接'}补写 ${targetCount} 条（尚未写入）。` });
-                }
+                    if (currentBatch !== batchId) throw new DOMException('开局变量批次已切换', 'AbortError');
+                };
+                return {
+                    assertCurrent,
+                    getModelCapacity: deps.读取开局变量模型容量,
+                    onFullGenerationPrepared: runFull => { assertCurrent(); runFullGeneration = runFull; },
+                    onPrepared: retry => { assertCurrent(); retryRepair = retry; },
+                    onProgress: ({ retainedCount, usedStandalone, targetCount }) => {
+                        assertCurrent();
+                        设置开局变量生成进度({ phase: 'start', text: `已保留 ${retainedCount} 条，正在${usedStandalone ? '带首轮完整上下文独立' : '续接首轮对话'}补写 ${targetCount} 条（尚未写入）。` });
+                    }
+                };
             };
             try {
-                return await 执行可重试开局阶段({
-                    stageLabel: '开局变量生成',
-                    beforeAttempt: attempt => {
-                        if (!retryRepair) 设置开局变量生成进度({ phase: 'start', text: attempt > 1 ? retryText(attempt) : firstText });
-                    },
-                    onAutoRetry: (attempt, maxAttempts, reason) => 设置开局变量生成进度({
-                        phase: 'start', text: `开局变量生成请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
-                    }),
-                    run: () => retryRepair ? retryRepair() : run(repair),
-                    retryHint: () => retryRepair ? '选择“重试”会保留其余命令，只补写仍未通过的命令；选择“跳过”不会写入本批变量命令。' : undefined,
-                    onError: errorText => 设置开局变量生成进度({
-                        phase: 'error', text: `${errorText || '开局变量生成失败'}\n${retryRepair ? '等待选择：重试补写，或跳过继续。' : '等待选择：重试当前阶段，或跳过继续。'}`
-                    }),
-                    onSkip: errorText => 设置开局变量生成进度({
-                        phase: 'skipped', text: retryRepair ? '已跳过开局变量补写，本批变量命令未写入。'
-                            : `开局变量生成失败，已按用户选择跳过。${errorText ? `\n${errorText}` : ''}`
-                    }),
-                    getErrorText: error => error?.message || '开局变量生成失败'
-                });
+                while (true) {
+                    检查开局请求();
+                    manualAttempt += 1;
+                    if (!retryRepair) 设置开局变量生成进度({
+                        phase: 'start', rawText: '', commandTexts: [],
+                        text: fullGenerationMode ? '全量重新生成开局变量中，保留开局正文...'
+                            : manualAttempt > 1 ? retryText(manualAttempt) : firstText
+                    });
+                    try {
+                        const result = await deps.执行带自动重试的生成请求({
+                            enabled: 开局独立阶段自动重试已启用,
+                            action: () => {
+                                检查开局请求();
+                                if (retryRepair) return retryRepair();
+                                // 一旦快照准备好，普通生成重试也复用它，且不再消费旧预取内容。
+                                const control = 创建批次控制();
+                                return runFullGeneration ? runFullGeneration(control) : run(control);
+                            },
+                            onRetry: (attempt, maxAttempts, reason) => {
+                                if (开局请求有效()) 设置开局变量生成进度({ phase: 'start',
+                                    text: `开局变量生成请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}` });
+                            }
+                        });
+                        检查开局请求();
+                        return { completed: true, result };
+                    } catch (error: any) {
+                        检查开局请求();
+                        if (error?.name === 'AbortError') throw error;
+                        const errorText = error?.message || '开局变量生成失败';
+                        const canReroll = Boolean(retryRepair && runFullGeneration);
+                        设置开局变量生成进度({ phase: 'error', text: `${errorText}\n${canReroll
+                            ? '等待选择：重试补写、全量重 Roll 变量，或跳过继续。'
+                            : '等待选择：重试当前阶段，或跳过继续。'}` });
+                        const decision = await 请求开局阶段失败决策({
+                            stageId: 'variable', stageLabel: '开局变量生成', errorText, manualAttempt, signal: controller.signal,
+                            ...(canReroll ? { kind: 'variable-repair' as const, canReroll: true as const }
+                                : { kind: 'stage' as const, canReroll: false as const })
+                        });
+                        检查开局请求();
+                        if (decision === 'retry') continue;
+                        if (decision === 'reroll') {
+                            if (!runFullGeneration || !retryRepair) throw new Error('开局变量全量执行器未准备完成。');
+                            batchId += 1;
+                            retryRepair = undefined;
+                            fullGenerationMode = true;
+                            continue;
+                        }
+                        if (decision === 'skip') {
+                            设置开局变量生成进度({ phase: 'skipped', rawText: '', commandTexts: [],
+                                text: '已按用户选择跳过开局变量生成，本批变量及补写结果未写入。' });
+                            return { completed: false };
+                        }
+                        throw new Error('开局变量失败决策无效。');
+                    }
+                }
             } finally {
+                batchId += 1;
                 retryRepair = undefined;
+                runFullGeneration = undefined;
             }
         };
         const 开局变量补写完成文本 = (result: 变量模型校准结果 | null | undefined) => {
@@ -958,19 +1024,23 @@ export const 执行开场剧情生成工作流 = async (
             const omitted = summary.omittedCount ? `，未落地 ${summary.omittedCount} 条不适用的命令` : '';
             return `开局变量生成完成：保留 ${summary.retainedCount} 条，补写 ${summary.repairedCount ?? summary.targetCount} 条${omitted}。`;
         };
-        const 构建开局变量落地预检 = (response: GameResponse, base: 开场命令基态, storyCommands: TavernCommand[] = []): NonNullable<开局变量补写控制['validateExecution']> => commands => {
-            检查开局请求();
-            const diagnostics: ReturnType<NonNullable<开局变量补写控制['validateExecution']>>[number][] = [];
-            deps.processResponseCommands({ ...response, tavern_commands: [...storyCommands, ...commands] }, base, {
-                applyState: false,
-                executionMode: 'opening-validation',
-                onCommandDiagnostic: ({ status, commandIndex, code, reason }) => {
-                    if (status === 'rejected' && typeof commandIndex === 'number' && commandIndex >= storyCommands.length) {
-                        diagnostics.push({ index: commandIndex - storyCommands.length, code, reason: reason || '命令未通过落地校验' });
+        const 构建开局变量落地预检 = (response: GameResponse, base: 开场命令基态, storyCommands: TavernCommand[] = []): NonNullable<开局变量补写控制['validateExecution']> => {
+            // 并行文章优化可能替换前台响应；校验始终使用首次初始化的正文、命令和基态。
+            const snapshot = structuredClone({ response, base, storyCommands });
+            return commands => {
+                检查开局请求();
+                const diagnostics: ReturnType<NonNullable<开局变量补写控制['validateExecution']>>[number][] = [];
+                deps.processResponseCommands({ ...structuredClone(snapshot.response), tavern_commands: [...structuredClone(snapshot.storyCommands), ...structuredClone(commands)] }, structuredClone(snapshot.base), {
+                    applyState: false,
+                    executionMode: 'opening-validation',
+                    onCommandDiagnostic: ({ status, commandIndex, code, reason }) => {
+                        if (status === 'rejected' && typeof commandIndex === 'number' && commandIndex >= snapshot.storyCommands.length) {
+                            diagnostics.push({ index: commandIndex - snapshot.storyCommands.length, code, reason: reason || '命令未通过落地校验' });
+                        }
                     }
-                }
-            });
-            return diagnostics;
+                });
+                return diagnostics;
+            };
         };
         const 设置开局世界演变进度 = (progress: any) => {
             deps.设置开局世界演变进度(附加开局阶段运行信息('world', progress, openingWorldInfo));
@@ -1134,7 +1204,7 @@ export const 执行开场剧情生成工作流 = async (
                 });
             } else {
                 const polishStage = await 执行可重试开局阶段({
-                    stageLabel: '开局文章优化',
+                    stageId: 'polish', stageLabel: '开局文章优化',
                     beforeAttempt: (attempt) => {
                         设置开局文章优化进度({
                             phase: 'start',
@@ -1149,7 +1219,7 @@ export const 执行开场剧情生成工作流 = async (
                             text: `开局文章优化请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
                         });
                     },
-                    run: () => deps.执行正文润色(
+                    run: () => 执行开局正文润色(
                         displayAiData,
                         rawOpeningText,
                         {
@@ -1168,9 +1238,10 @@ export const 执行开场剧情生成工作流 = async (
                             }
                         }
                     ),
-                    onError: (errorText) => {
+                    onError: (errorText, error) => {
                         设置开局文章优化进度({
                             phase: 'error',
+                            rawText: typeof error?.rawText === 'string' ? error.rawText : '',
                             text: `${errorText || '开局文章优化失败'}\n等待选择：重试当前阶段，或跳过继续。`
                         });
                     },
@@ -1519,7 +1590,7 @@ export const 执行开场剧情生成工作流 = async (
                 });
             } else {
                 const mapStage = await 执行可重试开局阶段({
-                    stageLabel: '开局地图更新',
+                    stageId: 'map', stageLabel: '开局地图更新',
                     beforeAttempt: (attempt) => {
                         设置开局地图更新进度({
                             phase: 'start',
@@ -2308,6 +2379,8 @@ export const 执行开场剧情生成工作流 = async (
                             requireActionOptionsTag: openingGameConfig.启用行动选项 !== false,
                             // 省次数模式下先剥离 <省次数附加> 块再解析主剧情，避免分节命令污染正文协议。
                             stripSingleCallSections: Boolean(开局省次数附加协议),
+                            // 变量分节可能需要定向补写：保留这次实际发送的主剧情消息作首轮配对。
+                            captureRequestMessages: 开局省次数环节.includes('variable'),
                             prefixMode: openingDeepSeekPrefixMode || openingGLMPrefixMode,
                             disableThinking: (openingGameConfig.DeepSeek策略?.开局Thinking !== true) && (openingGameConfig.GLM策略?.开局Thinking !== true),
                             stripReasoning: (openingGameConfig.DeepSeek策略?.开局Thinking !== true) && (openingGameConfig.GLM策略?.开局Thinking !== true),
@@ -2364,7 +2437,7 @@ export const 执行开场剧情生成工作流 = async (
             modelName: apiForOpeningRequest?.model || ''
         });
 
-        const commandBaseState = options?.命令基态 || {
+        const rawCommandBaseState = options?.命令基态 || {
             角色: contextData.角色 || deps.角色,
             环境: contextData.环境 || deps.环境,
             社交: contextData.社交 || [],
@@ -2378,6 +2451,16 @@ export const 执行开场剧情生成工作流 = async (
             女主剧情规划: deps.规范化女主剧情规划状态(contextData.女主剧情规划 ?? deps.女主剧情规划),
             同人剧情规划: deps.规范化同人剧情规划状态((contextData as any).同人剧情规划 ?? deps.同人剧情规划),
             同人女主剧情规划: deps.规范化同人女主剧情规划状态((contextData as any).同人女主剧情规划 ?? deps.同人女主剧情规划)
+        };
+        // 先发放基态的出身资产，再让变量命令基于同一份角色预检与结算。
+        // 否则最终重放从未初始化的基态起步，随后首次发放资产会覆盖 AI 新增的背包与金钱。
+        const commandBaseState: 开场命令基态 = {
+            ...rawCommandBaseState,
+            角色: deps.规范化角色物品容器映射(rawCommandBaseState.角色, {
+                启用饱腹口渴系统: 规范化游戏设置(deps.gameConfig).启用饱腹口渴系统,
+                题材模式: options?.开局配置?.题材模式,
+                补建缺失装备引用: true
+            })
         };
         const 保护开局门派 = <T extends 开场命令基态>(state: T): T => 保护开局生成门派状态(
             state,
@@ -2459,12 +2542,20 @@ export const 执行开场剧情生成工作流 = async (
         };
         let openingWorldInitUpdates: string[] = [];
 
+        let openingPolishPrefetchConsumed = false;
+        let openingMapPrefetchConsumed = false;
+        const 消费开局阶段预取 = (stage: 'polish' | 'map') => {
+            const consumed = stage === 'polish' ? openingPolishPrefetchConsumed : openingMapPrefetchConsumed;
+            if (stage === 'polish') openingPolishPrefetchConsumed = true;
+            else openingMapPrefetchConsumed = true;
+            return consumed ? undefined : 开局省次数分节[stage];
+        };
         const 开局文章优化变量可并行 = deps.文章优化功能已开启()
             && 接口配置是否可用(openingPolishApi)
             && 接口配置是否可用(openingVariableApi)
             && 获取开局阶段渠道键(openingPolishApi, apiForOpening) !== 获取开局阶段渠道键(openingVariableApi, apiForOpening);
         const 执行开局文章优化阶段 = () => 执行可重试开局阶段({
-            stageLabel: '开局文章优化',
+            stageId: 'polish', stageLabel: '开局文章优化',
             beforeAttempt: (attempt) => {
                 设置开局文章优化进度({
                     phase: 'start',
@@ -2479,7 +2570,7 @@ export const 执行开场剧情生成工作流 = async (
                     text: `开局文章优化请求失败，正在自动重试（${attempt}/${maxAttempts}）${reason ? `：${reason}` : ''}`
                 });
             },
-            run: () => deps.执行正文润色(
+            run: () => 执行开局正文润色(
                 responseForExecution,
                 aiResult.rawText,
                 {
@@ -2488,7 +2579,7 @@ export const 执行开场剧情生成工作流 = async (
                     allowExpansionForLength: true,
                     minLength: openingGameConfig.字数要求,
                     classicNarrative: classic,
-                    prefetchedRawText: 开局省次数分节.polish,
+                    prefetchedRawText: 消费开局阶段预取('polish'),
                     onDelta: (_delta: string, accumulated: string) => {
                         if (!开局请求有效()) return;
                         设置开局文章优化进度({
@@ -2499,9 +2590,10 @@ export const 执行开场剧情生成工作流 = async (
                     }
                 }
             ),
-            onError: (errorText) => {
+            onError: (errorText, error) => {
                 设置开局文章优化进度({
                     phase: 'error',
+                    rawText: typeof error?.rawText === 'string' ? error.rawText : '',
                     text: `${errorText || '开局文章优化失败'}\n等待选择：重试当前阶段，或跳过继续。`
                 });
             },
@@ -2552,6 +2644,8 @@ export const 执行开场剧情生成工作流 = async (
         } else if (接口配置是否可用(openingPolishApi)) {
             if (开局文章优化变量可并行) {
                 pendingOpeningPolishStage = 执行开局文章优化阶段();
+                // 先登记拒绝处理，后续仍 await 原 Promise，保留取消/错误语义。
+                void pendingOpeningPolishStage.catch(() => undefined);
             } else {
                 应用开局文章优化结果(await 执行开局文章优化阶段());
             }
@@ -2593,6 +2687,10 @@ export const 执行开场剧情生成工作流 = async (
                             parsedResponse: responseForExecution,
                             // 省次数模式：本阶段结果已随开局主剧情带回，直接解析分节，不再单独请求。
                             prefetchedRawText: 开局省次数分节.variable,
+                            // 补写首轮配对用主剧情实际请求+完整回答；缺分节降级独立请求时不传。
+                            ...(typeof 开局省次数分节.variable === 'string' && aiResult.requestMessages?.length
+                                ? { prefetchedFirstRound: { messages: aiResult.requestMessages, rawText: aiResult.rawText } }
+                                : {}),
                             baseState: {
                                 角色: commandBaseState.角色,
                                 环境: commandBaseState.环境,
@@ -2708,7 +2806,7 @@ export const 执行开场剧情生成工作流 = async (
             });
         } else if (接口配置是否可用(openingWorldApi)) {
             const 运行开局动态世界阶段 = () => 执行可重试开局阶段({
-                stageLabel: '开局动态世界',
+                stageId: 'world', stageLabel: '开局动态世界',
                 beforeAttempt: (attempt) => {
                     设置开局世界演变进度({
                         phase: 'start',
@@ -2837,6 +2935,7 @@ export const 执行开场剧情生成工作流 = async (
             const worldStage = 开局后处理可并行 ? null : await 运行开局动态世界阶段();
             if (开局后处理可并行) {
                 pendingOpeningWorldStage = 运行开局动态世界阶段();
+                void pendingOpeningWorldStage.catch(() => undefined);
             }
             const worldResult = worldStage?.result;
             if (worldStage?.completed && worldResult) {
@@ -2887,7 +2986,7 @@ export const 执行开场剧情生成工作流 = async (
             const mapBaseResponse = responseForExecution;
             const mapBaseAiData = aiData;
             return 执行可重试开局阶段({
-                stageLabel: '开局地图更新',
+                stageId: 'map', stageLabel: '开局地图更新',
                 beforeAttempt: (attempt) => {
                     设置开局地图更新进度({
                         phase: 'start',
@@ -2922,7 +3021,7 @@ export const 执行开场剧情生成工作流 = async (
                         stateBase: mapBaseState,
                         signal: controller.signal,
                         // 省次数模式：本阶段结果已随开局主剧情带回。
-                        prefetchedRawText: 开局省次数分节.map,
+                        prefetchedRawText: 消费开局阶段预取('map'),
                         onDelta: 开局地图更新非流式输出
                             ? undefined
                             : (_delta: string, accumulated: string) => {
@@ -2968,6 +3067,7 @@ export const 执行开场剧情生成工作流 = async (
             });
         } else if (开局后处理可并行) {
             pendingOpeningMapStage = 运行开局地图阶段();
+            void pendingOpeningMapStage.catch(() => undefined);
         }
 
         if (!planningFeatureEnabled) {
@@ -2977,7 +3077,7 @@ export const 执行开场剧情生成工作流 = async (
             });
         } else if (接口配置是否可用(openingPlanningApi)) {
             const planningStage = await 执行可重试开局阶段({
-                stageLabel: '开局规划分析',
+                stageId: 'planning', stageLabel: '开局规划分析',
                 forceAutoRetry: true,
                 beforeAttempt: (attempt) => {
                     设置开局规划进度({
@@ -3563,5 +3663,7 @@ const 开局规划请求参数 = {
     } finally {
         if (openingStreamHeartbeat) clearInterval(openingStreamHeartbeat);
         if (deps.abortControllerRef.current === controller) deps.abortControllerRef.current = null;
+        // 异常退出也取消并行分支中尚未作答的决策，避免遗留弹窗及等待闭包。
+        controller.abort();
     }
 };

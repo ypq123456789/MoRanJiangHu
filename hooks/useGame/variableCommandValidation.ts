@@ -85,16 +85,21 @@ const 包含非法伪索引 = (key: string): boolean => /(?:\[(?:-?\d+|last|tail
         || /\[(?:last|tail|尾项|最后一项)\]/i.test((key || '').trim())
     );
 
-export const 是否允许变量生成命令 = (cmd: TavernCommand): boolean => {
-    if (typeof cmd?.key !== 'string' || 包含非法伪索引(cmd.key)) return false;
-    const normalizedKey = normalizeStateCommandKey(typeof cmd?.key === 'string' ? cmd.key : '');
-    if (!normalizedKey) return false;
-    if (/^gameState\.世界\.(地图|建筑|地图建筑|地图道路|地图人物)(?:\.|\[|$)/u.test(normalizedKey)) return false;
+const 合法变量命令动作 = (action: unknown): boolean => ['set', 'add', 'sub', 'push', 'delete'].includes(action as string);
 
-    const allowed = 允许根路径.find((root) => normalizedKey === root || normalizedKey.startsWith(`${root}.`) || normalizedKey.startsWith(`${root}[`));
-    if (!allowed) return false;
-    return cmd.action === 'add' || cmd.action === 'set' || cmd.action === 'push' || cmd.action === 'delete' || cmd.action === 'sub';
+const 变量生成路径限制原因 = (key: unknown, normalizedKey: string): string | undefined => {
+    if (typeof key !== 'string' || !normalizedKey) return '命令缺少可识别的目标路径。';
+    if (包含非法伪索引(key)) return '数组索引必须使用非负整数，不能使用负数或 last、尾项等占位写法。';
+    if (/^gameState\.世界\.(地图|建筑|地图建筑|地图道路|地图人物)(?:\.|\[|$)/u.test(normalizedKey)) {
+        return '命令试图写入已停用的旧地图字段，应使用地图层级。';
+    }
+    if (!允许根路径.some(root => normalizedKey === root || normalizedKey.startsWith(`${root}.`) || normalizedKey.startsWith(`${root}[`))) {
+        return '目标不属于变量生成允许写入的范围。';
+    }
 };
+
+export const 是否允许变量生成命令 = (cmd: TavernCommand): boolean => 合法变量命令动作(cmd?.action)
+    && !变量生成路径限制原因(cmd?.key, typeof cmd?.key === 'string' ? normalizeStateCommandKey(cmd.key) : '');
 
 const 明显称呼型非真名正则 = /^(?:[\u4e00-\u9fff]{1,2}(?:帮主|门主|宗主|寨主|舵主|坛主|香主|堂主|峰主|谷主|阁主|庄主|宫主|教主|城主|岛主|长老|护法|执事|掌柜|管事|总管|掌门|太监|公公|姑姑|嬷嬷|少爷|老爷|太太|夫人|公子|小姐|姑娘|前辈|道长|真人|师兄|师姐|师弟|师妹|师父|师尊|大师|将军|统领|都统|校尉|捕头|县令|大人)|[\u4e00-\u9fff][爷叔伯婶婆])$/u;
 
@@ -302,28 +307,45 @@ export const 归一化亲密边界档案命令键 = (cmd: TavernCommand, stateLi
 
 // 生成/审查共用路径与动作入口。审查进一步执行严格类型检查，避免旧档兼容转换成为写入依据。
 export const validateVariableCommandBasics = (cmd: TavernCommand, state: any, strictTypes = false): { code: VariableCommandRejectionCode; reason: string } | null => {
-    if (!['set', 'add', 'sub', 'push', 'delete'].includes(cmd?.action)) return { code: 'invalidAction', reason: '非法 action' };
+    if (!合法变量命令动作(cmd?.action)) return { code: 'invalidAction', reason: '命令动作无效，仅允许 set、add、sub、push 和 delete。' };
     const key = typeof cmd?.key === 'string' ? normalizeStateCommandKey(cmd.key) : '';
-    if (strictTypes && !/^gameState\.[^.\s\[\]]+(?:\.[^.\s\[\]]+|\[\d+\])*$/.test(key)) return { code: 'unregisteredPath', reason: '命令路径语法非法' };
-    if (!是否允许变量生成命令(cmd) || /(?:^|[.\[])(?:__proto__|constructor|prototype)(?:[.\]]|$)/.test(key)) {
-        return { code: 'unregisteredPath', reason: '未登记路径或非法索引' };
+    const pathIssue = 变量生成路径限制原因(cmd?.key, key);
+    if (pathIssue) return { code: 'unregisteredPath', reason: pathIssue };
+    if (strictTypes && !/^gameState\.[^.\s\[\]]+(?:\.[^.\s\[\]]+|\[\d+\])*$/.test(key)) {
+        return { code: 'unregisteredPath', reason: '目标路径格式无效，字段之间应以点分隔，数组位置应使用方括号和数字。' };
+    }
+    if (/(?:^|[.\[])(?:__proto__|constructor|prototype)(?:[.\]]|$)/.test(key)) {
+        return { code: 'unregisteredPath', reason: '目标路径包含程序保留字段，禁止写入。' };
     }
     const validation = 校验变量命令是否登记(cmd, state);
     if (!validation.allowed) return { code: 'unregisteredPath', reason: validation.reason || '未登记路径' };
     if (!strictTypes || cmd.action === 'delete') return null;
     const current = readVariableCommandValue(state, key);
-    if (cmd.action === 'push' && !Array.isArray(current)) return { code: 'typeError', reason: 'push 的目标必须为现有数组' };
-    const invalidObject = (v: any): boolean => {
-        if (typeof v === 'number') return !Number.isFinite(v);
-        if (!v || typeof v !== 'object') return false;
-        return Object.entries(v).some(([k, child]) => ['__proto__', 'constructor', 'prototype'].includes(k) || invalidObject(child));
+    const typeError = (reason: string) => ({ code: 'typeError' as const, reason });
+    if (cmd.action === 'push' && !Array.isArray(current)) return typeError('push 的目标必须为现有数组。');
+    if (cmd.action === 'add' || cmd.action === 'sub') {
+        if (typeof current !== 'number') return typeError('add 或 sub 的目标必须是现有数值字段。');
+        if (typeof cmd.value !== 'number' || !Number.isFinite(cmd.value)) return typeError('add 或 sub 的增减值必须是有限数字。');
+    }
+    if (cmd.action === 'set' && current != null) {
+        const mismatch = Array.isArray(current) ? !Array.isArray(cmd.value)
+            : typeof current !== typeof cmd.value || (typeof current === 'object' && (cmd.value === null || Array.isArray(cmd.value)));
+        if (mismatch) {
+            const names: Record<string, string> = { string: '文本', number: '数字', boolean: '布尔值', object: '对象', undefined: '未提供值' };
+            const describeType = (value: unknown) => value === null ? '空值' : Array.isArray(value) ? '数组' : names[typeof value] || '不支持的类型';
+            return typeError(`set 的目标需要${describeType(current)}，但 AI 返回了${describeType(cmd.value)}。`);
+        }
+    }
+    const invalidValueReason = (value: unknown): string | undefined => {
+        if (typeof value === 'number' && !Number.isFinite(value)) return '命令值含有非有限数字，无法写入。';
+        if (!value || typeof value !== 'object') return;
+        for (const [key, child] of Object.entries(value)) {
+            if (['__proto__', 'constructor', 'prototype'].includes(key)) return '命令值包含程序保留的对象字段，禁止写入。';
+            const reason = invalidValueReason(child);
+            if (reason) return reason;
+        }
     };
-    const mismatch = cmd.action === 'add' || cmd.action === 'sub'
-        ? typeof cmd.value !== 'number' || !Number.isFinite(cmd.value) || typeof current !== 'number'
-        : cmd.action === 'set' && current != null
-            ? Array.isArray(current) ? !Array.isArray(cmd.value)
-                : typeof current !== typeof cmd.value || (typeof current === 'object' && (cmd.value === null || Array.isArray(cmd.value)))
-            : false;
-    if (mismatch || invalidObject(cmd.value)) return { code: 'typeError', reason: '命令值类型错误或包含非法对象字段/数值' };
+    const invalid = invalidValueReason(cmd.value);
+    if (invalid) return typeError(invalid);
     return null;
 };

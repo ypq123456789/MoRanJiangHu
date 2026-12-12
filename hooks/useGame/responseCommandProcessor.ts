@@ -2035,8 +2035,11 @@ export const 执行响应命令处理 = (
         response.tavern_commands.forEach((cmd, commandIndex) => {
             const rejectCommand = (reason: string, code: VariableCommandRejectionCode = 'safety') =>
                 reportCommandDiagnostic({ command: cmd, status: 'rejected', reason, code }, commandIndex);
-            if (deathRiskCommandIndices.has(commandIndex) || realmRegressionCommandIndices.has(commandIndex)) {
-                rejectCommand('死亡或境界变化证据不足', 'insufficientEvidence'); return;
+            if (deathRiskCommandIndices.has(commandIndex)) {
+                rejectCommand('正文没有足够证据确认 NPC 死亡，或命令缺少支持死亡判定的状态字段。', 'insufficientEvidence'); return;
+            }
+            if (realmRegressionCommandIndices.has(commandIndex)) {
+                rejectCommand('正文没有足够证据表明 NPC 永久跌境、修为被废或旧档案有误，不能降低其境界。', 'insufficientEvidence'); return;
             }
             if (profileOverwriteCommandIndices.has(commandIndex)) {
                 rejectCommand('无依据覆写既有 NPC 性别或核心身份体貌档案', 'insufficientEvidence'); return;
@@ -2091,7 +2094,7 @@ export const 执行响应命令处理 = (
                 ? rawExecutableCmd
                 : 重定向重复物品Push命令(rawExecutableCmd, charBuffer, retargetedItemIds, options?.isOpeningRound);
             if (是否游戏初始时间命令(safeCmd.key)) {
-                rejectCommand('审查不允许更新时间'); return;
+                rejectCommand(openingValidation ? '游戏初始时间是历程锚点，不允许用变量命令改写。' : '审查不允许更新时间'); return;
             }
             if (reviewPreview && /^gameState\.环境\.时间(?:[.\[]|$)/.test(normalizedSafeKey) &&
                 (normalizedSafeKey !== 'gameState.环境.时间' || safeCmd.action !== 'set' ||

@@ -1,5 +1,6 @@
 import type { TavernCommand } from '../../types';
 import { 解析命令块, 提取首尾思考区段, 移除命令单行注释 } from '../../services/ai/storyResponseParser';
+import { describeVariableCommandBlockIssue, describeVariableReplyInterruption, inspectVariableCommandBlock, stripVariableOuterHtmlComments } from '../../services/ai/variableCommandBlock';
 import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import { isVariableTaskRewardPlaceholder, readVariableCommandValue, validateVariableCommandBasics, 是否允许变量生成命令, type VariableCommandRejectionCode } from './variableCommandValidation';
 
@@ -141,32 +142,38 @@ const protocolTag = /<\s*\/?\s*(?:说明|校准说明|校准报告|命令|think(
 type OpeningReplyEnd = { sawDone: boolean; finishReason?: string };
 const readFinishReason = (end?: OpeningReplyEnd) => end?.finishReason?.trim().toLowerCase().replace(/^finish_reason_/u, '') || '';
 // 上游确认截断或拦截时，即使命令看上去闭合，也不能把已解析部分当作完整开局。
-export const openingVariableReplyWasInterrupted = (end?: OpeningReplyEnd): boolean => end?.sawDone === false
-    || /^(?:length|max_tokens|max_output_tokens|max_output_length|incomplete|truncated|content_filter|safety|recitation|prohibited_content|blocklist|spii|image_prohibited_content|malformed_function_call|cancelled|canceled|interrupted|error|failed|insufficient_system_resource)$/u.test(readFinishReason(end));
+export const openingVariableReplyWasInterrupted = (end?: OpeningReplyEnd): boolean => Boolean(describeVariableReplyInterruption(end));
 
-const readClosedCommandBlock = (rawText: string, end?: OpeningReplyEnd, allowCompatibility = false) => {
+const readClosedCommandBlock = (rawText: string, end?: OpeningReplyEnd, allowCompatibility = false):
+    { block: string; body: string } | { reason: string } => {
+    const blockInspection = inspectVariableCommandBlock(rawText);
+    if (blockInspection.kind !== 'complete' && blockInspection.kind !== 'absent') {
+        return { reason: describeVariableCommandBlockIssue(blockInspection.kind) };
+    }
+    const interruption = describeVariableReplyInterruption(end);
+    if (interruption) return { reason: interruption };
     const finishReason = readFinishReason(end);
-    if (openingVariableReplyWasInterrupted(end) || (!allowCompatibility && finishReason && !completeFinishReasons.has(finishReason))) return null;
-    let text = rawText.trim();
+    if (!allowCompatibility && finishReason && !completeFinishReasons.has(finishReason)) {
+        return { reason: 'AI 接口返回了无法识别的结束状态，无法确认命令是否生成完整。' };
+    }
+    if (!rawText.trim()) return { reason: 'AI 返回空响应，没有可校验的变量命令。' };
+    const withoutHtmlComments = stripVariableOuterHtmlComments(rawText);
+    let text = withoutHtmlComments.trim();
     for (let block = thinkingBlock.exec(text); block; block = thinkingBlock.exec(text)) {
-        if (thinkingTag.test(block[2])) return null;
+        if (thinkingTag.test(block[2])) return { reason: '思考标签嵌套或没有正确配对，无法确认命令区块的起点。' };
         text = text.slice(block[0].length);
     }
     const tagged = /^<(说明|校准说明|校准报告)>([\s\S]*?)<\/\1>\s*<命令>([\s\S]*?)<\/命令>$/u.exec(text);
     let block = tagged && !protocolTag.test(tagged[2]) ? tagged[3] : undefined;
     if (block === undefined && allowCompatibility) {
-        // 与生产解析器采用同一个去思考边界。外层的解释、Markdown 围栏等不是命令，不应让内部完整命令段失去补写资格。
-        const thinking = 提取首尾思考区段(rawText);
-        const visible = (thinking.matched ? thinking.textWithoutThinking : rawText).trim();
-        const marks = [...visible.matchAll(/<\s*(\/?)\s*命令\s*>/gu)];
-        if (marks.length === 2 && marks[0][1] === '' && marks[1][1] === '/') {
-            block = visible.slice(marks[0].index + marks[0][0].length, marks[1].index);
-        } else if (marks.length === 0 && !protocolTag.test(visible)) {
-            // 无标签的命令列表也被生产解析器支持，但仍须逐项核对，不能从任意文字捞子集。
-            block = visible;
-        }
+        // 无标签的命令列表也被生产解析器兼容，但必须逐项核对，不能从任意文字捞子集。
+        const thinking = 提取首尾思考区段(withoutHtmlComments);
+        const visible = (thinking.matched ? stripVariableOuterHtmlComments(thinking.textWithoutThinking) : withoutHtmlComments).trim();
+        if (blockInspection.kind === 'complete') block = blockInspection.content;
+        else if (visible && !protocolTag.test(visible)) block = visible;
     }
-    if (block === undefined || protocolTag.test(block)) return null;
+    if (block === undefined) return { reason: '回复中没有可单独识别的 <命令> 区块，请将命令放在配对标签内。' };
+    if (protocolTag.test(block)) return { reason: '命令区块混入了其他协议标签，无法逐项核对。' };
     block = block.trim();
     const fence = /^```(?:json|text|plaintext|markdown)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(block);
     let body = fence ? fence[1].trim() : block;
@@ -174,7 +181,7 @@ const readClosedCommandBlock = (rawText: string, end?: OpeningReplyEnd, allowCom
         // 仅移除非命令装饰行；下面仍会与生产解析出来的完整列表逐项、按原序比对。
         body = 移除命令单行注释(body).split(/\r?\n/u).filter(line => !/^\s*(?:#{1,6}\s+|-{3,}\s*$)/u.test(line)).join('\n').trim();
     }
-    return /^\s*```/mu.test(body) ? null : { block, body };
+    return /^\s*```/mu.test(body) ? { reason: '命令区块的代码围栏没有正确闭合，或混入了额外代码围栏。' } : { block, body };
 };
 
 const readCleanCommands = (body: string): TavernCommand[] | null => {
@@ -186,7 +193,7 @@ const readCleanCommands = (body: string): TavernCommand[] | null => {
 
 export const hasCompleteOpeningVariableReply = (rawText: string, expected: readonly TavernCommand[], end?: OpeningReplyEnd): boolean => {
     const sealed = readClosedCommandBlock(rawText, end);
-    if (!sealed) return false;
+    if ('reason' in sealed) return false;
     try {
         const complete = readCleanCommands(sealed.body);
         return complete !== null && sameCommands(complete, expected) && sameCommands(解析命令块(sealed.block), expected);
@@ -336,23 +343,63 @@ export const createOpeningVariableRepairPlan = ({ baseState, storyCommands, acce
     return { index, original, key, kind, reason, currentValue };
 };
 
+/** 只携带程序构造的补写诊断；不得附加供应商原文或 JSON.parse 的自由文本。 */
+export class OpeningVariableRepairProtocolError extends Error {
+    constructor(description: string, index?: number) {
+        super(`${index === undefined ? '开局变量补写协议' : `第 ${index + 1} 条开局变量补写`}：${description}`);
+        this.name = 'OpeningVariableRepairProtocolError';
+    }
+}
+
+const readRepairProtocolJson = (raw: string, index?: number): unknown => {
+    if (!raw.trim()) throw new OpeningVariableRepairProtocolError('回复为空，必须返回完整的纯 JSON。', index);
+    try { return readStrictJson(raw.trim()); } catch (error) {
+        // SyntaxError.message 可能包含整段原响应，不能原样显示或写日志。
+        const description = error instanceof Error && error.message === 'JSON 包含重复字段'
+            ? 'JSON 包含重复字段，无法确定应使用哪一个值。'
+            : '回复不是合法的 JSON；请返回完整的纯 JSON，不要添加说明文字、Markdown 围栏或协议标签。';
+        throw new OpeningVariableRepairProtocolError(description, index);
+    }
+};
+
+const repairProtocolFields = (reply: Record<string, unknown>, fields: readonly string[], invalid: (reason: string) => never, label = '补写回复') => {
+    const missing = fields.filter(field => !hasOwn(reply, field));
+    if (missing.length) invalid(`${label}缺少必填字段：${missing.join('、')}。`);
+    if (Object.keys(reply).some(field => !fields.includes(field))) invalid(`${label}包含协议外字段；仅允许 ${fields.join('、')}。`);
+};
+
+const repairRewards = (value: unknown, invalid: (reason: string) => never): void => {
+    if (!Array.isArray(value)) invalid('奖励描述必须是字符串数组。');
+    const items = value as unknown[];
+    if (!items.length) invalid('奖励描述数组不能为空。');
+    for (const [position, item] of items.entries()) {
+        if (typeof item !== 'string') invalid(`奖励描述第 ${position + 1} 项必须是字符串。`);
+        if (!(item as string).trim()) invalid(`奖励描述第 ${position + 1} 项不能为空或仅包含空白。`);
+        if (isVariableTaskRewardPlaceholder(item)) invalid(`奖励描述第 ${position + 1} 项仍为占位内容，必须给出具体可结算的奖励。`);
+    }
+};
+
 export const parseOpeningVariableRepairReply = (raw: string, plan: OpeningVariableRepairPlan): TavernCommand => {
-    const invalid = (): never => { throw new Error('开局变量补写未按限定协议返回有效修正'); };
-    let reply: unknown;
-    try { reply = readStrictJson(raw.trim()); } catch { return invalid(); }
-    if (!isRecord(reply) || Object.keys(reply).length !== 3 || !hasOwn(reply, 'value')
-        || reply.index !== plan.index + 1 || reply.key !== plan.key) return invalid();
+    const invalid = (description: string): never => { throw new OpeningVariableRepairProtocolError(description, plan.index); };
+    const reply = readRepairProtocolJson(raw, plan.index);
+    if (!isRecord(reply)) return invalid('回复必须是 JSON 对象。');
+    repairProtocolFields(reply, ['index', 'key', 'value'], invalid);
+    if (!Number.isSafeInteger(reply.index) || (reply.index as number) < 1) return invalid('index（原命令序号）必须是从 1 开始的安全整数。');
+    if (reply.index !== plan.index + 1) return invalid(`补写序号必须为 ${plan.index + 1}，不能应答其他原命令。`);
+    if (typeof reply.key !== 'string' || !reply.key.trim()) return invalid('key 路径必须是非空字符串。');
+    if (reply.key !== plan.key) return invalid(`补写必须使用指定的路径 ${plan.key}，不能改写其他路径。`);
     const { original } = plan;
     if (plan.kind === 'numericPath') {
-        if (!Object.is(reply.value, original.value)) return invalid();
+        if (!Object.is(reply.value, original.value)) return invalid('本条数值路径补写只允许修正路径，不得改变原命令的 value。');
         return { ...original, key: plan.key };
     }
     if (plan.kind === 'reputation') {
-        if (!isFiniteNumber(reply.value) || !Number.isInteger(reply.value) || Math.abs(reply.value) > 100) return invalid();
+        if (!isFiniteNumber(reply.value)) return invalid('声望修正值必须是有限数值。');
+        if (!Number.isInteger(reply.value)) return invalid('声望修正值必须是整数。');
+        if (Math.abs(reply.value) > 100) return invalid('声望修正值必须在 -100 至 100 范围内。');
         return { ...original, value: reply.value };
     }
-    if (!Array.isArray(reply.value) || reply.value.length === 0 || reply.value.some(item => typeof item !== 'string'
-        || !item.trim() || isVariableTaskRewardPlaceholder(item))) return invalid();
+    repairRewards(reply.value, invalid);
     return { ...original, value: original.action === 'push' ? { ...original.value, 奖励描述: reply.value } : reply.value };
 };
 
@@ -375,32 +422,36 @@ const isWritableKey = (key: string) => Boolean(readPath(key) && !/(?:\.|\])lengt
 type OpeningReplySlot = { command: TavernCommand; issue?: OpeningVariableRepairIssue };
 
 /** 只有逐项位置及路径都能核对时，才把完整命令块中的缺值/非法动作也纳入补写。 */
-export const inspectOpeningVariableReply = (rawText: string, expected: readonly TavernCommand[], end?: OpeningReplyEnd): OpeningReplySlot[] | null => {
+export const inspectOpeningVariableReply = (rawText: string, expected: readonly TavernCommand[], end?: OpeningReplyEnd):
+    { slots: OpeningReplySlot[] } | { reason: string } => {
     const sealed = readClosedCommandBlock(rawText, end, true);
-    if (!sealed) return null;
+    if ('reason' in sealed) return sealed;
+    const inconsistent = { reason: '原始命令与解析后的命令在数量、顺序或内容上不一致，不能只写入其中一部分。' };
     try {
-        if (!sameCommands(解析命令块(sealed.block), expected)) return null;
         const clean = readCleanCommands(sealed.body);
-        if (clean && sameCommands(clean, expected)) return [...expected].map(command => ({ command }));
+        if (!sameCommands(解析命令块(sealed.block), expected)) return inconsistent;
+        if (clean && sameCommands(clean, expected)) return { slots: [...expected].map(command => ({ command })) };
         const body = sealed.body;
         const json = /^[{\[]/u.test(body) && !/^\[(?:#)?\d+\]\s*\S/u.test(body) ? readStrictJson(body) : null;
         const jsonEntries = Array.isArray(json) ? json : isRecord(json) && Array.isArray(json.tavern_commands) ? json.tavern_commands : null;
         const slots: OpeningReplySlot[] = [];
         const parsedSlots: TavernCommand[] = [];
-        const append = (parsed: TavernCommand[], action: unknown, key: unknown, value: unknown, hasValue: boolean): boolean => {
-            if (typeof action !== 'string' || typeof key !== 'string' || !isWritableKey(normalizeStateCommandKey(key)) || parsed.length > 1) return false;
+        const append = (parsed: TavernCommand[], action: unknown, key: unknown, value: unknown, hasValue: boolean): string | undefined => {
+            if (typeof action !== 'string') return '缺少命令动作，或动作不是文本。';
+            if (typeof key !== 'string' || !key.trim()) return '缺少目标路径，或路径不是文本。';
+            if (!isWritableKey(normalizeStateCommandKey(key))) return '目标路径无效或禁止写入，无法确定补写范围。';
+            if (parsed.length > 1) return '同一位置解析出了多条命令，无法逐项定位。';
             const command = parsed[0] || { action: action.trim().toLowerCase() as TavernCommand['action'], key, value };
             const missingValue = !hasValue && command.action !== 'delete';
             const invalidAction = !commandActions.has(command.action);
-            if (!missingValue && !invalidAction) return false;
+            if (!missingValue && !invalidAction) return '命令动作或值的解析结果与原始数据不一致。';
             slots.push({ command, issue: { source: 'basic', code: invalidAction ? 'invalidAction' : 'typeError',
-                reason: invalidAction ? `命令动作「${action.slice(0, 100)}」未被识别，请使用合法动作。` : '命令缺少要写入的值。' } });
+                reason: invalidAction ? '命令动作未被识别，仅允许 set、add、sub、push 和 delete。' : '命令缺少要写入的值。' } });
             parsedSlots.push(...parsed);
-            return true;
         };
         if (Array.isArray(jsonEntries)) {
-            for (const item of jsonEntries) {
-                if (!isRecord(item)) return null;
+            for (const [index, item] of jsonEntries.entries()) {
+                if (!isRecord(item)) return { reason: `命令列表第 ${index + 1} 项不是命令对象。` };
                 const raw = JSON.stringify([item]);
                 const parsed = 解析命令块(raw);
                 // 生产兼容协议允许附带说明等附属键。只核对实际写入所需的动作、路径和值。
@@ -410,10 +461,13 @@ export const inspectOpeningVariableReply = (rawText: string, expected: readonly 
                 if (strict?.length === 1 && sameCommands(strict, parsed)) {
                     slots.push({ command: parsed[0] });
                     parsedSlots.push(...parsed);
-                } else if (!append(parsed, item.action ?? item.op, item.key ?? item.path, item.value, hasOwn(item, 'value'))) return null;
+                } else {
+                    const reason = append(parsed, item.action ?? item.op, item.key ?? item.path, item.value, hasOwn(item, 'value'));
+                    if (reason) return { reason: `命令列表第 ${index + 1} 项：${reason}` };
+                }
             }
         } else if (json === null) {
-            for (const line of body.split(/\r?\n/u).map(value => value.trim()).filter(Boolean)) {
+            for (const [index, line] of body.split(/\r?\n/u).map((value, index) => [index, value.trim()] as const).filter(([, value]) => value)) {
                 const parsed = 解析命令块(line);
                 const strict = parseLineCommands(line);
                 if (strict?.length === 1 && sameCommands(strict, parsed)) {
@@ -423,15 +477,19 @@ export const inspectOpeningVariableReply = (rawText: string, expected: readonly 
                 }
                 // 这里只恢复边界明晰的单行缺值/动作错误，不接收无法划分的半截对象或任意说明文本。
                 const match = /^([^\s=＝:：]+)\s+([^\s=＝:：]+)\s*[=＝:：]\s*(.*)$/u.exec(line);
-                if (!match) return null;
+                if (!match) return { reason: `命令区块第 ${index + 1} 行不是完整命令，或包含未闭合的多行值。` };
                 const value = match[3].trim();
                 const recovered = value ? parseLineCommands(`set ${match[2]} = ${value}`) : null;
-                if ((value && recovered?.length !== 1) || !append(parsed, match[1], match[2], recovered?.[0]?.value ?? null, Boolean(value))) return null;
+                if (value && recovered?.length !== 1) return { reason: `命令区块第 ${index + 1} 行的值格式无效，或括号、引号未闭合。` };
+                const reason = append(parsed, match[1], match[2], recovered?.[0]?.value ?? null, Boolean(value));
+                if (reason) return { reason: `命令区块第 ${index + 1} 行：${reason}` };
             }
-        } else return null;
-        return slots.length && sameCommands(parsedSlots, expected) ? slots : null;
-    } catch {
-        return null;
+        } else return { reason: '命令区块的 JSON 不是命令数组，也未包含 tavern_commands 数组。' };
+        return slots.length && sameCommands(parsedSlots, expected) ? { slots } : inconsistent;
+    } catch (error) {
+        if (error instanceof SyntaxError) return { reason: '命令中的 JSON 语法不正确（例如括号、引号或分隔符不成对），无法核对完整命令。' };
+        if (error instanceof Error && error.message === 'JSON 包含重复字段') return { reason: '命令中的 JSON 含重复字段，无法确定应使用哪一个值。' };
+        return { reason: '命令格式校验未能完成，无法确认哪部分可以安全写入。' };
     }
 };
 
@@ -536,61 +594,107 @@ const onlyRepairBadTaskRewards = (before: unknown, after: unknown): boolean => {
         ? validRewards(newReward) : equalJson(oldReward, newReward));
 };
 
+const taskRewardRepairReason = (before: unknown, after: unknown): string => {
+    if (Array.isArray(before)) {
+        if (!Array.isArray(after) || before.length !== after.length) return '奖励补写不得改变任务数组结构、增删任务或调整数组长度。';
+        const index = before.findIndex((item, position) => !onlyRepairBadTaskRewards(item, after[position]));
+        return index < 0 ? '只能修正原命令中不合法的奖励描述。' : `第 ${index + 1} 个任务：${taskRewardRepairReason(before[index], after[index])}`;
+    }
+    if (!isRecord(before) || !isRecord(after)) return '奖励补写不得改变任务对象结构或其他非奖励字段。';
+    const { 奖励描述: oldReward, ...oldOther } = before;
+    const { 奖励描述: newReward, ...newOther } = after;
+    if (!equalJson(oldOther, newOther)) return '奖励补写不允许改动任务身份、目标、状态或其他非奖励字段。';
+    if (!rewardItems(oldReward).some(isVariableTaskRewardPlaceholder)) return '原命令中已有效的奖励描述不得被补写改动。';
+    if (!Array.isArray(newReward)) return '修正后的奖励描述必须是字符串数组。';
+    if (!newReward.length) return '修正后的奖励描述数组不能为空。';
+    if (newReward.some(item => typeof item !== 'string' || !item.trim())) return '修正后的奖励描述各项必须是非空字符串。';
+    return '修正后的奖励描述仍包含占位内容，必须给出具体可结算的奖励。';
+};
+
 export const parseOpeningVariableRepairBatch = (
     raw: string, targets: readonly OpeningVariableRepairTarget[], protectedCommands: readonly TavernCommand[]
 ): Map<number, TavernCommand[]> => {
-    const invalid = (index?: number): never => { throw new Error(index === undefined
-        ? '开局补写必须逐项应答，序号不得缺失、重复或超范围。' : `第 ${index + 1} 条补写超出允许范围或格式不符。`); };
-    const reply = readStrictJson(raw.trim());
-    const slots = isRecord(reply) && Object.keys(reply).length === 1 && Array.isArray(reply.repairs) ? reply.repairs
-        : targets.length === 1 && targets[0].exact ? [reply] : null;
-    if (!slots || slots.length !== targets.length) return invalid();
+    const invalid = (description: string, index?: number): never => { throw new OpeningVariableRepairProtocolError(description, index); };
+    const reply = readRepairProtocolJson(raw);
+    if (!isRecord(reply)) return invalid('回复必须是 JSON 对象。');
+    let slots: unknown[];
+    if (hasOwn(reply, 'repairs')) {
+        if (Object.keys(reply).length !== 1) return invalid('补写顶层包含协议外字段；仅允许 repairs。');
+        if (!Array.isArray(reply.repairs)) return invalid('repairs 必须是补写条目数组。');
+        slots = reply.repairs;
+    } else if (targets.length === 1 && targets[0].exact) slots = [reply];
+    else return invalid('缺少 repairs 数组，必须逐项应答本组原失败命令。');
+    if (slots.length !== targets.length) return invalid(`补写条目数必须为 ${targets.length}，实际为 ${slots.length}；本组原命令序号为 ${targets.map(item => item.index + 1).join('、')}，不得漏项或增加条目。`);
     const wanted = new Map(targets.map(item => [item.index + 1, item]));
     const result = new Map<number, TavernCommand[]>();
-    for (const slot of slots) {
-        if (!isRecord(slot) || typeof slot.index !== 'number') return invalid();
-        const target = wanted.get(slot.index);
-        if (!target || result.has(target.index)) return invalid();
+    for (const [position, slot] of slots.entries()) {
+        if (!isRecord(slot)) return invalid(`第 ${position + 1} 个补写条目必须是 JSON 对象。`);
+        if (!hasOwn(slot, 'index')) return invalid(`第 ${position + 1} 个补写条目缺少 index（原命令序号）。`);
+        if (!Number.isSafeInteger(slot.index) || (slot.index as number) < 1) return invalid(`第 ${position + 1} 个補写条目的 index 必须是从 1 开始的安全整数。`);
+        const target = wanted.get(slot.index as number);
+        if (!target) return invalid(`补写序号 ${slot.index} 不属于本组允许的原命令序号 ${[...wanted.keys()].join('、')}。`);
+        if (result.has(target.index)) return invalid('原命令序号重复；每条失败命令只能应答一次。', target.index);
         if (target.exact) {
             result.set(target.index, Object.keys(slot).length === 2 && Array.isArray(slot.commands) && slot.commands.length === 0
                 ? [] : [parseOpeningVariableRepairReply(JSON.stringify(slot), target.exact)]);
             continue;
         }
+        const fail = (description: string): never => invalid(description, target.index);
         const withFields = hasOwn(slot, 'fields');
-        if (Object.keys(slot).length !== 2 || (!withFields && (!Array.isArray(slot.commands) || slot.commands.length > 12))) return invalid(target.index);
+        if (withFields && hasOwn(slot, 'commands')) return fail('commands 与 fields 不能同时出现，必须选择一种补写方式。');
+        if (!withFields && !hasOwn(slot, 'commands')) return fail('缺少 commands 或 fields，不能确定本条补写内容。');
+        repairProtocolFields(slot, ['index', withFields ? 'fields' : 'commands'], fail, '补写条目');
+        if (!withFields && !Array.isArray(slot.commands)) return fail('commands 必须是修正命令数组。');
+        if (!withFields && (slot.commands as unknown[]).length > 12) return fail('本条补写最多允许 12 个修正命令，不能增加无关命令。');
         const original = target.command;
         const originalKey = normalizeStateCommandKey(original.key);
         const rewardOnly = target.issues.every(issue => issue.code === 'taskReward');
         const paths = new Set(target.paths);
         let commands = slot.commands as unknown[];
         if (withFields) {
-            if (!isRecord(original.value) || !isRecord(slot.fields) || !Object.keys(slot.fields).length
-                || !['set', 'push'].includes(original.action) || !paths.has(originalKey)
-                || Object.keys(slot.fields).some(field => !hasOwn(original.value, field) || dangerousPathParts.has(field)
-                    || /^(?:id|任务ID)$/iu.test(field))) return invalid(target.index);
+            if (!isRecord(original.value)) return fail('原失败命令的 value 不是对象，不能使用 fields 补字段。');
+            if (!isRecord(slot.fields)) return fail('fields 必须是待修正字段的 JSON 对象。');
+            const fields = Object.keys(slot.fields);
+            if (!fields.length) return fail('fields 不能为空；需要撤去本条命令时请明确返回 commands: []。');
+            if (!['set', 'push'].includes(original.action)) return fail('原失败命令动作不支持 fields；只有 set 或 push 对象命令可按字段补写。');
+            if (!paths.has(originalKey)) return fail('原对象路径未列入本条允许范围，不能使用 fields 整体改写。');
+            if (fields.some(field => dangerousPathParts.has(field))) return fail('fields 包含 __proto__、constructor 或 prototype 等危险字段，禁止写入。');
+            if (fields.some(field => /^(?:id|任务ID)$/iu.test(field))) return fail('fields 不允许修改 ID 或任务ID 等身份字段。');
+            if (fields.some(field => !hasOwn(original.value, field))) return fail('fields 包含原对象未提供的字段，不允许新增字段。');
             commands = [{ action: original.action, key: originalKey, value: { ...original.value, ...slot.fields } }];
         }
         const replacements: TavernCommand[] = [];
         const usedPaths: PathPart[][] = [];
-        for (const entry of commands) {
-            if (!isRecord(entry) || Object.keys(entry).length !== 3 || !hasOwn(entry, 'value')
-                || typeof entry.action !== 'string' || !commandActions.has(entry.action) || typeof entry.key !== 'string') return invalid(target.index);
+        for (const [commandPosition, entry] of commands.entries()) {
+            const commandInvalid = (description: string): never => fail(`第 ${commandPosition + 1} 个修正命令：${description}`);
+            if (!isRecord(entry)) return commandInvalid('命令必须是 JSON 对象。');
+            repairProtocolFields(entry, ['action', 'key', 'value'], commandInvalid, '命令');
+            if (typeof entry.action !== 'string' || !commandActions.has(entry.action)) return commandInvalid('动作未被识别；只允许 add、set、push、delete、sub。');
+            if (typeof entry.key !== 'string' || !entry.key.trim()) return commandInvalid('key 路径必须是非空字符串。');
             const action = entry.action as TavernCommand['action'];
             const key = normalizeStateCommandKey(entry.key);
             const path = readPath(key);
-            if (!path || !paths.has(key)) return invalid(target.index);
+            if (!path) return commandInvalid('路径格式不合法；必须使用可核对的字段和非负数字索引，不能包含危险字段或猜测尾项。');
+            if (!paths.has(key)) return commandInvalid(`写入路径不在本条允许范围；${paths.size ? `允许路径为 ${[...paths].join('、')}` : '本条没有获准的写入路径，只能明确撤去命令'}。`);
             // 允许纠正 push 到标量、整对象下一空槽需追加等明确动作错误，不凭空制造删除或数值增减。
             const actionAllowed = action === original.action || (!commandActions.has(original.action) && action !== 'delete')
                 || (action === 'set' && original.action === 'push' && key === originalKey)
                 || (action === 'push' && (key === target.appendPath || (original.action === 'add' && key === originalKey && isRecord(original.value))));
-            if (!actionAllowed || (action === 'delete' && key !== originalKey)) return invalid(target.index);
+            if (!actionAllowed) return commandInvalid('动作不符合原失败命令允许的修正规则，不允许凭空新增删除或数值增减。');
+            if (action === 'delete' && key !== originalKey) return commandInvalid('删除动作只能作用于原失败命令路径，不能改为删除其他字段。');
             const replacement: TavernCommand = { action, key, value: entry.value };
-            if (rewardOnly && (key !== originalKey || action !== original.action || replacements.length > 0
-                || !(key.endsWith('.奖励描述') ? validRewards(entry.value) : onlyRepairBadTaskRewards(original.value, entry.value)))) return invalid(target.index);
-            if ((action === 'push' && replacements.length > 0) || replacements.some(command => command.action === 'push')
-                || usedPaths.some(used => isPrefix(used, path) || isPrefix(path, used))) return invalid(target.index);
-            if (protectedCommands.some(other => !sameArrayPush(replacement, other) && (hasPathConflict(path, replacement, other)
-                || Boolean(readPath(normalizeStateCommandKey(other.key)) && hasPathConflict(readPath(normalizeStateCommandKey(other.key))!, other, replacement))))) return invalid(target.index);
+            if (rewardOnly) {
+                if (key !== originalKey) return commandInvalid('任务奖励补写不得改变原命令的路径。');
+                if (action !== original.action) return commandInvalid('任务奖励补写不得改变原命令的动作。');
+                if (replacements.length > 0) return commandInvalid('同一任务奖励失败项最多允许一个修正命令。');
+                if (key.endsWith('.奖励描述')) repairRewards(entry.value, commandInvalid);
+                else if (!onlyRepairBadTaskRewards(original.value, entry.value)) return commandInvalid(taskRewardRepairReason(original.value, entry.value));
+            }
+            if ((action === 'push' && replacements.length > 0) || replacements.some(command => command.action === 'push')) return commandInvalid('push 追加不能与其他修正命令混在同一补写条目，也不能重复追加实体。');
+            if (usedPaths.some(used => isPrefix(used, path) || isPrefix(path, used))) return commandInvalid('本条修正命令的路径互相重叠（同路径或父子路径），不能重复或覆盖写入。');
+            const conflict = protectedCommands.findIndex(other => !sameArrayPush(replacement, other) && (hasPathConflict(path, replacement, other)
+                || Boolean(readPath(normalizeStateCommandKey(other.key)) && hasPathConflict(readPath(normalizeStateCommandKey(other.key))!, other, replacement))));
+            if (conflict !== -1) return commandInvalid(`与受保护命令列表第 ${conflict + 1} 项冲突，可能覆盖已通过写入、重复追加同一实体或改变其数组索引，禁止并入。`);
             usedPaths.push(path);
             replacements.push(replacement);
         }

@@ -190,19 +190,36 @@ export const recordDiagnosticLog = (level: DiagnosticLogLevel, valuesOrFirst: un
     const detail = rendered.length > 1
         ? truncateString(rendered.slice(1).join('\n'), MAX_DETAIL_CHARS)
         : undefined;
-    const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        level,
-        time: new Date().toISOString(),
-        message,
-        detail
-    };
-    logs.unshift(entry);
-    if (logs.length > MAX_LOGS) {
-        logs.length = MAX_LOGS;
-    }
+    appendDiagnosticEntries(level, [{ message, detail }]);
+};
+
+const appendDiagnosticEntries = (level: DiagnosticLogLevel, parts: Array<Pick<DiagnosticLogEntry, 'message' | 'detail'>>) => {
+    const time = new Date().toISOString();
+    logs.unshift(...parts.map(part => ({
+        ...part, id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, level, time
+    })));
+    if (logs.length > MAX_LOGS) logs.length = MAX_LOGS;
     persistLogs();
     emit();
+};
+
+/** 按既有日志条目长度分段保留原文，避免写单条时自动截掉诊断所需的命令。 */
+export const recordDiagnosticLogText = (level: DiagnosticLogLevel, title: string, detail: string): void => {
+    restorePersistedLogs();
+    const limit = getPersistedLogLimit();
+    let position = 0;
+    const parts: Array<Pick<DiagnosticLogEntry, 'message' | 'detail'>> = [];
+    for (let index = 1; index <= limit; index++) {
+        let end = position + MAX_PERSISTED_DETAIL_CHARS - 32;
+        // 分段不能拆开一个 UTF-16 代理项对，以免复制单条日志时出现乱码。
+        if (/[\uD800-\uDBFF]/u.test(detail.charAt(end - 1))) end--;
+        const more = end < detail.length;
+        const message = truncateString(index === 1 ? title : `${title}（续 ${index}）`, MAX_PERSISTED_MESSAGE_CHARS);
+        parts.push({ message, detail: detail.slice(position, end) + (index === limit && more ? '\n...日志内容超过本机保留上限' : '') });
+        position = end;
+        if (!more) break;
+    }
+    appendDiagnosticEntries(level, parts);
 };
 
 const normalizeLogLevel = (level: unknown): DiagnosticLogLevel => {

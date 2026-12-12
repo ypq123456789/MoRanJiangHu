@@ -19,6 +19,7 @@ import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/
 import { 解析题材包修炼默认值 } from '../../utils/modeCultivationDefault';
 import { 执行开场剧情生成工作流 } from './openingStoryWorkflow';
 import type { 开局变量补写控制 } from './openingVariableRepairWorkflow';
+import type { OpeningFailureRequest, OpeningFailureDecision } from '../../models/openingStageFailure';
 import { 执行世界生成工作流 } from './worldGenerationWorkflow';
 import { 取世界生成门派名 } from '../../utils/openingSectName';
 
@@ -141,6 +142,7 @@ type 会话生命周期依赖 = {
     设置开局主剧情进度: (value: any) => void;
     设置开局导演进度: (value: any) => void;
     设置开局变量生成进度: (value: any) => void;
+    请求开局阶段失败决策: (request: OpeningFailureRequest) => Promise<OpeningFailureDecision>;
     读取开局变量模型容量?: 开局变量补写控制['getModelCapacity'];
     设置开局世界演变进度: (value: any) => void;
     设置开局规划进度: (value: any) => void;
@@ -349,6 +351,7 @@ export const 创建会话生命周期工作流 = (deps: 会话生命周期依赖
                 设置开局主剧情进度: deps.设置开局主剧情进度,
                 设置开局导演进度: deps.设置开局导演进度,
                 设置开局变量生成进度: deps.设置开局变量生成进度,
+                请求开局阶段失败决策: deps.请求开局阶段失败决策,
                 读取开局变量模型容量: deps.读取开局变量模型容量,
                 设置开局世界演变进度: deps.设置开局世界演变进度,
                 设置开局规划进度: deps.设置开局规划进度,

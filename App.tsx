@@ -11,6 +11,7 @@ import ChatList from './components/features/Chat/ChatList';
 import InputArea from './components/features/Chat/InputArea';
 import LandingPage from './components/layout/LandingPage';
 import InAppConfirmModal, { ConfirmOptions } from './components/ui/InAppConfirmModal';
+import OpeningStageFailureModal from './components/ui/OpeningStageFailureModal';
 import ReleaseNotesModal from './components/ui/ReleaseNotesModal';
 import { ModalErrorBoundary } from './components/ui/ModalErrorBoundary';
 import SuspenseTimeoutBoundary from './components/ui/SuspenseTimeoutBoundary';
@@ -3898,6 +3899,11 @@ const App: React.FC = () => {
                 onPrimaryAction={handleReleaseNotesPrimaryAction}
                 onOpenGithub={handleReleaseNotesOpenGithub}
                 releaseInfo={runtimeReleaseInfo}
+            />
+
+            <OpeningStageFailureModal
+                failure={meta.openingStageFailure}
+                onDecision={actions.resolveOpeningStageFailure}
             />
 
             <InAppConfirmModal

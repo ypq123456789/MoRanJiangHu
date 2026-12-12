@@ -22,6 +22,8 @@ export {
     generateWorldFoundationData,
     generateStoryResponse,
     generateVariableCalibrationUpdate,
+    prepareVariableCalibrationRequest,
+    executePreparedVariableCalibrationUpdate,
     generateOpeningVariableCommandRepair,
     generateNpcSecretPartDescriptionPatch,
     generateWorldData,
@@ -36,6 +38,8 @@ export type {
     StoryStreamOptions,
     StoryRequestOptions,
     VariableCalibrationResult,
+    VariableCalibrationParams,
+    PreparedVariableCalibrationRequest,
     WorldFoundationResult,
     WorldEvolutionResult,
     WorldStreamOptions
