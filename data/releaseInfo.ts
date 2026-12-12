@@ -12,9 +12,9 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.45",
             "versionCode": 764,
-            "releasePublishedAt": "2026-12-11T08:35:12.777548Z",
-            "apkSha256": "ce20636f8e05bccfbad3937261792e533c97e3d9cd4660202c7f6bc2941b8018",
-            "apkSize": 6465738,
+            "releasePublishedAt": "2026-12-12T03:53:05.569363Z",
+            "apkSha256": "1bc73f9aa15fd28348cd091b991c940c933056ebc76ffbe897c4b726892977a3",
+            "apkSize": 6466353,
             "changes": [
                 "【修复刷新模型】修复「生成流程图」设置里点「刷新模型」时直连被浏览器跨域拦截就直接失败的问题，现在会自动改走同源中转逐个尝试，和接口设置一致。",
                 "感谢 CambriaDev 的 PR #178。",
@@ -2250,9 +2250,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【修复刷新模型】修复「生成流程图」设置里点「刷新模型」时直连被浏览器跨域拦截就直接失败的问题，现在会自动改走同源中转逐个尝试，和接口设置一致。\n感谢 CambriaDev 的 PR #178。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-11T08:35:12.777548Z",
-    "apkSize": 6465738,
-    "apkSha256": "ce20636f8e05bccfbad3937261792e533c97e3d9cd4660202c7f6bc2941b8018"
+    "releasePublishedAt": "2026-12-12T03:53:05.569363Z",
+    "apkSize": 6466353,
+    "apkSha256": "1bc73f9aa15fd28348cd091b991c940c933056ebc76ffbe897c4b726892977a3"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
