@@ -3,6 +3,7 @@ import { 构建OpenAI兼容模型列表候选地址 } from './apiConfig';
 import { 构建模型列表请求头 } from './customRequestHeaders';
 import { 是否原生Capacitor环境 } from './nativeRuntime';
 import { readReviewModelCapacity, type ReviewModelCapacity } from './variableReviewBudget';
+import { 构建http本地服务提示 } from './httpLocalServiceHint';
 
 export interface 模型列表获取配置 {
     baseUrl: string;
@@ -63,7 +64,9 @@ export const 获取OpenAI兼容模型元数据 = async (config: 模型列表获�
         }
     }
 
-    throw lastError || new Error('获取失败：返回格式错误。');
+    const httpHint = 构建http本地服务提示(baseUrl);
+    if (httpHint && lastError) throw new Error(`${lastError.message || '获取失败'}。${httpHint}`);
+    throw lastError || new Error(httpHint ? `获取失败：返回格式错误。${httpHint}` : '获取失败：返回格式错误。');
 };
 
 // 原调用方继续获得 string[]；请求、鉴权、原生传输和错误处理共用一个实现。

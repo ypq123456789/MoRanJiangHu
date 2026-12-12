@@ -1,7 +1,7 @@
 import type { 聊天记录结构, GameResponse, TavernCommand } from '../../types';
 import type { 执行响应命令处理, 响应命令处理状态 } from './responseCommandProcessor';
 import type { 变量修改参数 } from './variableCalibrationCoordinator';
-import { 可修改变量域, 提取实际变量改动, 构建变量撤销补丁, 变量值相同, 变量修改未应用, type VariableEditChange, type VariableUndoPatch } from './variableEditState';
+import { 可修改变量域, 提取实际变量改动, 构建变量撤销补丁, 过滤无关变量修改命令, 变量值相同, 变量修改未应用, type VariableEditChange, type VariableUndoPatch } from './variableEditState';
 
 type EditProgress = Parameters<NonNullable<变量修改参数['onProgress']>>[0] & {
     channelName?: string;
@@ -98,11 +98,16 @@ export const 执行当前变量修改 = async (input: string, options: VariableE
                 if (可修改变量域.some(root => !变量值相同(context.state[root], live.state[root]))) {
                     throw new 变量修改未应用('等待模型回复期间，当前变量已变化。本次未写入，请重新提交。');
                 }
+                // 最小改动护栏：剔除与要求无关的时间/生理状态顺带改动，其余照常应用。
+                const filtered = 过滤无关变量修改命令(request, commands);
+                if (!filtered.commands.length && filtered.rejectedPaths.length) {
+                    throw new 变量修改未应用('模型只返回了与要求无关的时间/状态改动，已全部拦截，未修改任何变量。请把要求写得更具体。');
+                }
                 let accepted = 0;
-                const next = deps.preview({ ...response, tavern_commands: commands }, live.state, item => {
+                const next = deps.preview({ ...response, tavern_commands: filtered.commands }, live.state, item => {
                     if (item.status === 'accepted') accepted++;
                 });
-                if (accepted !== commands.length) {
+                if (accepted !== filtered.commands.length) {
                     throw new 变量修改未应用('部分命令未通过程序校验，未修改任何变量。请尝试更具体的要求。');
                 }
                 // 门派重要成员的社交联动纳入同一次编辑与撤销，避免 effect 事后补建、撤销后残留 NPC。

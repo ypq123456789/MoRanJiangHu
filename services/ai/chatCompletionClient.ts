@@ -6,6 +6,7 @@ import { 小米MiMo稳定输出预设 } from '../../prompts/providers/xiaomiMiMo
 import { GLM稳定输出预设 } from '../../prompts/providers/glmStablePreset';
 import { fetchWithCorsRelay, 疑似浏览器跨域失败, 中转可用, 构建AI中转地址, 翻译跨域中转拒绝 } from './corsRelay';
 import { supportsVariableReviewTopP } from '../../utils/variableReviewSampling';
+import { 构建http本地服务提示 } from '../../utils/httpLocalServiceHint';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
 import {
     构建Anthropic端点,
@@ -3072,7 +3073,8 @@ export const 请求模型文本 = async (
             throw new Error(
                 `无法连接到接口服务器${relayHint}。可能原因：接口地址填写错误、服务未开放、密钥无效，或该接口在浏览器端被跨域（CORS）拦截。` +
                 `建议：核对 Base URL 与 API Key；网页版用户可改用 APK 版本（不受跨域限制）；或更换支持浏览器跨域的接口。` +
-                (isAnthropic ? '' : `若接口是本机/局域网地址（127.0.0.1、192.168.x.x 等），网页版浏览器与同域中转都无法访问，请改用 APK 版本。`) +
+                (构建http本地服务提示(apiConfig?.baseUrl || '') ||
+                    (isAnthropic ? '' : `若接口是本机/局域网地址（127.0.0.1、192.168.x.x 等），网页版浏览器与同域中转都无法访问，请改用 APK 版本。`)) +
                 `原始错误：${读取错误消息(error) || 'Failed to fetch'}`
             );
         }

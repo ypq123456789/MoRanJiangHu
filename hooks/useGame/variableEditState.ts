@@ -171,3 +171,32 @@ export const 构建变量撤销补丁 = (before: 响应命令处理状态, after
     });
     return current => ({ ...current, ...Object.fromEntries(roots.map(({ root, restore }) => [root, restore(current[root])])) });
 };
+
+// 程序侧最小改动护栏：模型常顺带推进时间/生理状态（实测「银两+1」附带改时辰、精力、
+// 饱腹、口渴共 6-7 项）。这类字段除非玩家要求里明确提及，否则直接剔除对应命令，
+// 不让整次修改失败；其余命令照常应用。联动收敛（如改上限引起当前值收敛）不在命令层，
+// 由规范化合并处理，不受影响。
+const 受保护字段组: Array<{ 路径: RegExp; 要求关键词: RegExp }> = [
+    { 路径: /^环境\.时间($|\.)/, 要求关键词: /时间|时辰|日期|年月日|几点|天亮|天黑|清晨|夜晚|中午|傍晚|凌晨|黄昏|子时|丑时|寅时|卯时|辰时|巳时|午时|未时|申时|酉时|戌时|亥时/ },
+    { 路径: /^角色\.(当前精力|最大精力)($|\.)/, 要求关键词: /精力|疲劳|疲惫|体力|困倦|精神/ },
+    { 路径: /^角色\.(当前饱腹|最大饱腹)($|\.)/, 要求关键词: /饱腹|饥饿|饿|吃饱|肚子/ },
+    { 路径: /^角色\.(当前口渴|最大口渴)($|\.)/, 要求关键词: /口渴|渴|喝水|水分/ }
+];
+
+export const 过滤无关变量修改命令 = <T extends { key: string }>(
+    request: string,
+    commands: T[]
+): { commands: T[]; rejectedPaths: string[] } => {
+    const kept: T[] = [];
+    const rejectedPaths: string[] = [];
+    for (const command of commands) {
+        const key = String(command?.key || '').trim();
+        const hit = 受保护字段组.find(group => group.路径.test(key));
+        if (hit && !hit.要求关键词.test(request)) {
+            rejectedPaths.push(key);
+            continue;
+        }
+        kept.push(command);
+    }
+    return { commands: kept, rejectedPaths };
+};

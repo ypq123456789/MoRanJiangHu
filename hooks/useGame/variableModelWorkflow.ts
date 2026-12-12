@@ -685,7 +685,13 @@ export const 执行变量模型校准工作流 = async (
             '- 本回合必须补全 `玩家门派.重要成员[]` 完整晋升梯队：最高层级的 `掌门` 严格只有 1 名（若已有掌门则不得再新增第二名掌门），且 `杂役弟子、外门弟子、内门弟子、真传弟子、执事、长老、副掌门、掌门` 这 8 个层级每层至少有 1 名具名成员（可结合世界观与宗门设定现场拟定姓名、身份、境界与性格简介）。'
         ].join('\n');
     })();
-    const mergedExtraPrompt = [
+    // 修改变量是已结算变量的定向修正：额外提示词/世界书/同人摘要里的时间推进与
+    // 状态结算规则会诱导模型顺带改时辰、精力、饱腹、口渴（实测「银两+1」改了 6-7 项），
+    // 编辑模式只保留路径登记与繁体指令。
+    const mergedExtraPrompt = isEdit ? [
+        variableRegistryPrompt,
+        获取繁体输出指令(runtimeGameConfig)
+    ].filter(Boolean).join('\n\n') : [
         runtimeExtraPrompt,
         playerXianxiaAuditPrompt,
         playerPrivateArchiveAuditPrompt,
