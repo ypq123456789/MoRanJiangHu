@@ -12,12 +12,12 @@ import {
     获取记忆总结接口配置,
     获取记忆精炼接口配置,
     获取小说拆分接口配置,
-    构建OpenAI兼容模型列表候选地址,
     接口配置是否可用,
     规范化接口设置
 } from '../../../utils/apiConfig';
 import type { 当前可用接口结构 } from '../../../utils/apiConfig';
-import { 构建模型列表请求头, 读取可复用自定义请求头 } from '../../../utils/customRequestHeaders';
+import { 读取可复用自定义请求头 } from '../../../utils/customRequestHeaders';
+import { 获取OpenAI兼容模型列表 } from '../../../utils/openAIModelListFetcher';
 import { 协议请求错误, 请求模型文本, type 通用消息 } from '../../../services/ai/chatCompletionClient';
 import { 套用主剧情模型到生成阶段 } from '../../../utils/workflowModelFollow';
 import { 功能模型建议说明 } from './FunctionModelAdviceTip';
@@ -612,27 +612,18 @@ const WorkflowGraphSettings: React.FC<{
         setLoadingStageId(stage.id);
         setStageMessage(stage.id, '');
         try {
-            const candidateUrls = 构建OpenAI兼容模型列表候选地址(api.baseUrl);
-            for (const url of candidateUrls) {
-                const res = await fetch(url, {
-                    headers: 构建模型列表请求头({
-                        baseUrl: api.baseUrl,
-                        apiKey: api.apiKey,
-                        自定义请求头: 读取可复用自定义请求头(api.baseUrl, api)
-                    })
-                });
-                if (!res.ok) continue;
-                const data = await res.json();
-                if (Array.isArray(data?.data)) {
-                    const models = data.data.map((m: any) => trim(m?.id)).filter(Boolean);
-                    setModelOptionsByStage((prev) => ({ ...prev, [stage.id]: models }));
-                    setStageMessage(stage.id, '模型列表已刷新。');
-                    return;
-                }
-            }
-            setStageMessage(stage.id, '获取失败：返回格式错误。');
-        } catch (error: any) {
-            setStageMessage(stage.id, `获取失败：${error?.message || '网络异常'}`);
+            // 与接口设置共用逐个候选尝试：直连被浏览器拦截时仍会尝试同源中转。
+            const models = await 获取OpenAI兼容模型列表({
+                baseUrl: api.baseUrl,
+                apiKey: api.apiKey,
+                供应商: api.供应商,
+                自定义请求头: 读取可复用自定义请求头(api.baseUrl, api)
+            });
+            setModelOptionsByStage((prev) => ({ ...prev, [stage.id]: models }));
+            setStageMessage(stage.id, '模型列表已刷新。');
+        } catch (error: unknown) {
+            const detail = error instanceof Error ? error.message : '网络异常';
+            setStageMessage(stage.id, detail.startsWith('获取失败：') ? detail : `获取失败：${detail}`);
         } finally {
             setLoadingStageId('');
         }
