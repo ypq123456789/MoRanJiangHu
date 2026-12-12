@@ -43,9 +43,11 @@ describe('APK latest manifest proxy', () => {
         expect(payload.latest.oneDriveApkUrl).toBe('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive');
         expect(payload.latest.oneDriveDirectApkUrl).toBe('https://msjh.loc.cc/api/apk/latest.apk?provider=onedrive-direct');
         expect(payload.latest.preferredApkProvider).toBe('onedrive');
-        expect(payload.latest.githubRawApkUrl).toBe('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=github-raw');
-        expect(payload.latest.githubRawDirectApkUrl).toBe('https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.528.apk');
-        expect(payload.latest.githubRawAcceleratedApkUrl).toBe('https://cloudflare-proxy-6rw.pages.dev/https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.528.apk');
+        // github-raw 通道已移除：字段不再输出，apkUrls 里也没有 raw 死链。
+        expect(payload.latest.githubRawApkUrl).toBeUndefined();
+        expect(payload.latest.githubRawDirectApkUrl).toBeUndefined();
+        expect(payload.latest.githubRawAcceleratedApkUrl).toBeUndefined();
+        expect(payload.latest.apkUrls.some((url: string) => url.includes('github-raw') || url.includes('raw.githubusercontent.com'))).toBe(false);
         expect(payload.latest.r2ApkUrl).toBe('');
         expect(payload.latest.hi168ApkUrl).toBe('');
         expect(payload.latest.apkUrls).not.toContain('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.528.apk?provider=b2');
@@ -58,7 +60,7 @@ describe('APK latest manifest proxy', () => {
             payload.latest.apkUrls.indexOf(payload.latest.quarkTvApkUrl)
         );
         expect(payload.latest.apkUrls.indexOf(payload.latest.quarkTvApkUrl)).toBeLessThan(
-            payload.latest.apkUrls.indexOf(payload.latest.githubRawAcceleratedApkUrl)
+            payload.latest.apkUrls.indexOf(payload.latest.githubAcceleratedApkUrls[0])
         );
         expect(payload.latest.apkUrls).toContain(payload.latest.githubApkUrl);
         expect(payload.latest.apkUrls).toContain(payload.latest.githubAcceleratedApkUrls[0]);
@@ -108,16 +110,13 @@ describe('APK latest manifest proxy', () => {
         expect(payload.latest.apkUrls[0]).toBe(payload.latest.githubAcceleratedApkUrls[0]);
         // GitHub 加速镜像必须排在 OneDrive 之前，客户端第一个可下载源不能是已废 B2。
         expect(payload.latest.apkUrls.indexOf(payload.latest.githubAcceleratedApkUrls[0])).toBeLessThan(
-            payload.latest.apkUrls.indexOf(payload.latest.githubRawAcceleratedApkUrl)
-        );
-        expect(payload.latest.apkUrls.indexOf(payload.latest.githubRawAcceleratedApkUrl)).toBeLessThan(
             payload.latest.apkUrls.indexOf(payload.latest.oneDriveApkUrl)
         );
         expect(payload.latest.b2ApkUrl).toBe('');
         expect(payload.latest.apkUrls.some((url: string) => url.includes('provider=b2'))).toBe(false);
     });
 
-    it('orders GitHub Raw proxy first when preferredApkProvider is github-raw', async () => {
+    it('falls back to GitHub Release ordering when preferredApkProvider is legacy github-raw', async () => {
         const response = await onRequestGet({
             request: buildRequest(),
             env: buildEnv({
@@ -131,11 +130,9 @@ describe('APK latest manifest proxy', () => {
         expect(response.status).toBe(200);
         const payload = await response.json();
 
-        expect(payload.latest.preferredApkProvider).toBe('github-raw');
-        expect(payload.latest.apkUrls[0]).toBe(payload.latest.githubRawAcceleratedApkUrl);
-        expect(payload.latest.apkUrls.indexOf(payload.latest.githubRawAcceleratedApkUrl)).toBeLessThan(
-            payload.latest.apkUrls.indexOf(payload.latest.githubAcceleratedApkUrls[0])
-        );
+        expect(payload.latest.preferredApkProvider).toBe('github');
+        expect(payload.latest.apkUrls[0]).toBe(payload.latest.githubAcceleratedApkUrls[0]);
+        expect(payload.latest.apkUrls.some((url: string) => url.includes('github-raw') || url.includes('raw.githubusercontent.com'))).toBe(false);
         expect(payload.latest.apkUrls.some((url: string) => url.includes('provider=b2'))).toBe(false);
     });
 
@@ -155,7 +152,7 @@ describe('APK latest manifest proxy', () => {
         // VPS 通道已移除：不再输出死链，也不作为首选下载源。
         expect(payload.latest.vpsApkUrl).toBeUndefined();
         expect(payload.latest.apkUrls).not.toContain('https://moranjianghu.bacon159.pp.ua/latest.apk');
-        // 未知/不支持的 provider 回退到默认排序（github-raw 加速组优先）。
-        expect(payload.latest.apkUrls[0]).toBe(payload.latest.githubRawAcceleratedApkUrl);
+        // 未知/不支持的 provider 回退到默认排序（GitHub 加速组优先）。
+        expect(payload.latest.apkUrls[0]).toBe(payload.latest.githubAcceleratedApkUrls[0]);
     });
 });

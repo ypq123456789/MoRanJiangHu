@@ -222,8 +222,6 @@ const githubReleaseAccelerators = readEnv('GITHUB_RELEASE_ACCELERATORS', 'https:
   .split(',')
   .map((item) => item.trim().replace(/\/+$/, ''))
   .filter((item) => /^https:\/\/[^/]+$/i.test(item));
-const githubRawAccelerator = readEnv('GITHUB_RAW_ACCELERATOR', 'https://cloudflare-proxy-6rw.pages.dev').replace(/\/+$/, '');
-const githubRawBranch = readEnv('GITHUB_RAW_APK_BRANCH', 'apk-dist');
 const providerVerifyTimeoutMs = Math.max(1000, Number(readEnv('MORAN_APK_PROVIDER_VERIFY_TIMEOUT_MS', '120000')));
 
 const releaseRecords = [
@@ -258,15 +256,10 @@ const providerApkUrls = {
   onedrive: !skipOpenListApkUpload && websiteBaseUrl ? `${websiteBaseUrl}/api/apk/latest.apk?provider=onedrive` : '',
   onedriveDirect: !skipOpenListApkUpload && websiteBaseUrl ? `${websiteBaseUrl}/api/apk/latest.apk?provider=onedrive-direct` : '',
   github: websiteBaseUrl ? `${websiteBaseUrl}/api/apk/version/${encodeURIComponent(currentVersionedFileName)}?provider=github` : '',
-  githubDirect: `https://github.com/ypq123456789/MoRanJiangHu/releases/download/v${currentVersionName}/${currentVersionedFileName}`,
-  githubRaw: websiteBaseUrl ? `${websiteBaseUrl}/api/apk/version/${encodeURIComponent(currentVersionedFileName)}?provider=github-raw` : '',
-  githubRawDirect: `https://raw.githubusercontent.com/${owner}/${repo}/${githubRawBranch}/releases/${currentVersionedFileName}`
+  githubDirect: `https://github.com/ypq123456789/MoRanJiangHu/releases/download/v${currentVersionName}/${currentVersionedFileName}`
 };
 const githubAcceleratedApkUrls = githubReleaseAccelerators.map((baseUrl) => `${baseUrl}/${providerApkUrls.githubDirect}`);
-const githubRawAcceleratedApkUrl = githubRawAccelerator && /^https:\/\/[^/]+$/i.test(githubRawAccelerator)
-  ? `${githubRawAccelerator}/${providerApkUrls.githubRawDirect}`
-  : '';
-// VPS 和 GitHub Raw 只有通过远端完整性校验后才允许成为首选。
+// VPS 只有通过远端完整性校验后才允许成为首选；github-raw 通道已移除（apk-dist 分支停更）。
 // 如需强制其他通道，用环境变量 MORAN_RELEASE_PREFERRED_APK_PROVIDER 覆盖。
 // 默认改为 github：VPS 域（moranjianghu.bacon159.pp.ua）2026-08-28 起失联，
 // 且请求时路由不校验 VPS 存活、静默 302 到死链，github 通道最稳。
@@ -274,22 +267,21 @@ const requestedPreferredApkProvider = readEnv('MORAN_RELEASE_PREFERRED_APK_PROVI
 const fallbackPreferredApkProvider = await resolvePreferredApkProvider({
   requestedProvider: requestedPreferredApkProvider,
   vpsUrl: providerApkUrls.vps,
-  githubRawUrl: githubRawAcceleratedApkUrl || providerApkUrls.githubRawDirect,
   apkSize,
   apkSha256,
   timeoutMs: providerVerifyTimeoutMs
 });
 const fallbackProviderUrls = fallbackPreferredApkProvider === 'vps'
-  ? [providerApkUrls.vps, providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, ...githubAcceleratedApkUrls, providerApkUrls.github, githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, providerApkUrls.githubRawDirect, providerApkUrls.githubDirect].filter(Boolean)
+  ? [providerApkUrls.vps, providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
   : fallbackPreferredApkProvider === 'github'
-  ? [...githubAcceleratedApkUrls, providerApkUrls.github, githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.githubDirect].filter(Boolean)
+  ? [...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.githubDirect].filter(Boolean)
   : fallbackPreferredApkProvider === 'onedrive-direct'
-    ? [providerApkUrls.onedriveDirect, providerApkUrls.onedrive, providerApkUrls.quarkTv, githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
+    ? [providerApkUrls.onedriveDirect, providerApkUrls.onedrive, providerApkUrls.quarkTv, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
     : fallbackPreferredApkProvider === 'onedrive'
-      ? [providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.quarkTv, githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
+      ? [providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.quarkTv, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
       : fallbackPreferredApkProvider === 'quark-tv'
-        ? [providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, ...githubAcceleratedApkUrls, providerApkUrls.github, githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, providerApkUrls.githubRawDirect, providerApkUrls.githubDirect].filter(Boolean)
-        : [githubRawAcceleratedApkUrl, providerApkUrls.githubRaw, providerApkUrls.githubRawDirect, providerApkUrls.quarkTv, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.githubDirect].filter(Boolean);
+        ? [providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, ...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.githubDirect].filter(Boolean)
+        : [...githubAcceleratedApkUrls, providerApkUrls.github, providerApkUrls.quarkTv, providerApkUrls.onedrive, providerApkUrls.onedriveDirect, providerApkUrls.githubDirect].filter(Boolean);
 const preferredApkProvider = fallbackPreferredApkProvider;
 const orderedProviderUrls = fallbackProviderUrls;
 
@@ -318,9 +310,6 @@ const manifest = {
     githubApkUrl: providerApkUrls.github,
     githubDirectApkUrl: providerApkUrls.githubDirect,
     githubAcceleratedApkUrls,
-    githubRawApkUrl: providerApkUrls.githubRaw,
-    githubRawDirectApkUrl: providerApkUrls.githubRawDirect,
-    githubRawAcceleratedApkUrl,
     r2DirectApkUrl: '',
     hi168DirectApkUrl: '',
     b2DirectApkUrl: '',

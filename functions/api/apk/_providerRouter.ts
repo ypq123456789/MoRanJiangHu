@@ -2,14 +2,13 @@ import {
     APK_LATEST_CACHE_CONTROL,
     buildVpsApkRedirect,
     buildGitHubApkRedirect,
-    buildGitHubRawApkRedirect,
     buildOneDriveApkRedirect,
     buildQuarkTvApkRedirect,
     isOneDriveDirectProvider,
     isOneDriveProvider
 } from './_shared';
 
-export type ResolvedApkProvider = 'vps' | 'quark-tv' | 'onedrive' | 'onedrive-direct' | 'github' | 'github-raw';
+export type ResolvedApkProvider = 'vps' | 'quark-tv' | 'onedrive' | 'onedrive-direct' | 'github';
 
 export type ResolveApkDownloadInput = {
     env: any;
@@ -31,8 +30,7 @@ const DEFAULT_PROVIDER_ORDER: ResolvedApkProvider[] = [
     'vps',
     'quark-tv',
     'onedrive',
-    'github',
-    'github-raw'
+    'github'
 ];
 
 const buildProviderResponse = async (
@@ -64,7 +62,8 @@ const buildProviderResponse = async (
             isOneDriveDirectProvider(provider) ? 'direct' : 'public'
         );
     }
-    if (provider === 'github') {
+    // github-raw 通道已移除，旧链接回退到 github。
+    if (provider === 'github' || provider === 'github-raw') {
         const accelerator = typeof input.env?.MORAN_GITHUB_RELEASE_ACCELERATOR === 'string'
             ? input.env.MORAN_GITHUB_RELEASE_ACCELERATOR
             : undefined;
@@ -74,12 +73,6 @@ const buildProviderResponse = async (
             cacheControl,
             accelerator
         );
-    }
-    if (provider === 'github-raw') {
-        const accelerator = typeof input.env?.MORAN_GITHUB_RAW_ACCELERATOR === 'string'
-            ? input.env.MORAN_GITHUB_RAW_ACCELERATOR
-            : undefined;
-        return buildGitHubRawApkRedirect(input.downloadFileName, cacheControl, accelerator);
     }
     return null;
 };
@@ -98,7 +91,7 @@ export const resolveApkDownload = async (
     for (const provider of chain) {
         const response = await buildProviderResponse(provider, input);
         if (response) {
-            return { provider: provider as ResolvedApkProvider, response };
+            return { provider: (provider === 'github-raw' ? 'github' : provider) as ResolvedApkProvider, response };
         }
     }
     return null;

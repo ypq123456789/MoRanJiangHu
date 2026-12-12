@@ -86,7 +86,7 @@ describe('APK B2 provider', () => {
         expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-release-accelerated');
     });
 
-    it('uses GitHub Raw proxy for latest.apk when the manifest prefers GitHub Raw', async () => {
+    it('falls back to GitHub Release for latest.apk when the manifest prefers legacy GitHub Raw', async () => {
         const response = await onLatestApkRequestGet({
             request: new Request('https://msjh.loc.cc/api/apk/latest.apk'),
             env: {
@@ -103,8 +103,8 @@ describe('APK B2 provider', () => {
         } as any);
 
         expect(response.status).toBe(302);
-        expect(response.headers.get('Location')).toBe('https://cloudflare-proxy-6rw.pages.dev/https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.604.apk');
-        expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-raw-accelerated');
+        expect(response.headers.get('Location')).toBe('https://gh.ddlc.top/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.604/MoRanJiangHu-v1.0.604.apk');
+        expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-release-accelerated');
     });
 
     it('uses OneDrive for latest.apk when the manifest prefers OneDrive', async () => {
@@ -172,7 +172,7 @@ describe('APK B2 provider', () => {
         expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-release-accelerated');
     });
 
-    it('uses GitHub Raw proxy for the versioned APK when requested explicitly', async () => {
+    it('falls back to GitHub Release for the versioned APK when legacy github-raw is requested explicitly', async () => {
         const response = await onRequestGet({
             request: new Request('https://msjh.loc.cc/api/apk/version/MoRanJiangHu-v1.0.604.apk?provider=github-raw'),
             params: { file: 'MoRanJiangHu-v1.0.604.apk' },
@@ -190,7 +190,7 @@ describe('APK B2 provider', () => {
         } as any);
 
         expect(response.status).toBe(302);
-        expect(response.headers.get('Location')).toBe('https://cloudflare-proxy-6rw.pages.dev/https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/apk-dist/releases/MoRanJiangHu-v1.0.604.apk');
-        expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-raw-accelerated');
+        expect(response.headers.get('Location')).toBe('https://gh.ddlc.top/https://github.com/ypq123456789/MoRanJiangHu/releases/download/v1.0.604/MoRanJiangHu-v1.0.604.apk');
+        expect(response.headers.get('X-Moran-Apk-Source')).toBe('github-release-accelerated');
     });
 });

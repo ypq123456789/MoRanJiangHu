@@ -50,7 +50,7 @@ describe('APK provider selection helper', () => {
         })).resolves.toEqual(expect.objectContaining({ ok: true }));
     });
 
-    it('rejects a GitHub Raw response whose body hash does not match', async () => {
+    it('rejects a remote APK response whose body hash does not match', async () => {
         const expectedBytes = Buffer.from('expected-apk');
         const actualBytes = Buffer.from('tampered-apk');
         const apkSha256 = crypto.createHash('sha256').update(expectedBytes).digest('hex');
@@ -67,36 +67,15 @@ describe('APK provider selection helper', () => {
         }));
     });
 
-    it('falls back to Quark TV when an explicitly requested GitHub Raw APK returns 404', async () => {
-        const warn = vi.fn();
-        const provider = await resolvePreferredApkProvider({
-            requestedProvider: 'github-raw',
-            githubRawUrl: 'https://download.example/missing.apk',
-            apkSize: 123,
-            apkSha256: 'a'.repeat(64),
-            fetchImpl: vi.fn().mockResolvedValue(new Response('Not Found', { status: 404 })),
-            timeoutMs: 1000,
-            logger: { warn }
-        });
+    it('maps legacy github-raw requests to github without remote verification', async () => {
+        const fetchImpl = vi.fn();
 
-        expect(provider).toBe('quark-tv');
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('404'));
-    });
-
-    it('keeps GitHub Raw only after the remote APK passes validation', async () => {
-        const bytes = Buffer.from('published-apk');
-        const apkSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-        const provider = await resolvePreferredApkProvider({
+        await expect(resolvePreferredApkProvider({
             requestedProvider: 'github-raw',
-            githubRawUrl: 'https://download.example/release.apk',
-            apkSize: bytes.byteLength,
-            apkSha256,
-            fetchImpl: vi.fn().mockResolvedValue(new Response(bytes, { status: 200 })),
-            timeoutMs: 1000,
+            fetchImpl,
             logger: { warn: vi.fn() }
-        });
-
-        expect(provider).toBe('github-raw');
+        })).resolves.toBe('github');
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
 
     it('keeps VPS as preferred only after the remote APK passes validation', async () => {

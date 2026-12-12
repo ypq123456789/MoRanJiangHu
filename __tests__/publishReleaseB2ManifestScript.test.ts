@@ -20,10 +20,11 @@ describe('release publish manifest script', () => {
         expect(source).toContain('providerApkUrls.quarkTv');
         expect(source).toContain("import { resolvePreferredApkProvider } from './apk-provider-selection.mjs'");
         expect(source).toContain('await resolvePreferredApkProvider({');
-        expect(source).toContain('githubRawUrl: githubRawAcceleratedApkUrl || providerApkUrls.githubRawDirect');
         expect(source).toContain("readEnv('MORAN_APK_PROVIDER_VERIFY_TIMEOUT_MS', '120000')");
-        expect(source).toContain('githubRawAcceleratedApkUrl');
-        expect(source).toContain('githubRawDirectApkUrl: providerApkUrls.githubRawDirect');
+        // github-raw 通道已移除：清单脚本不再生成 raw 字段/链接。
+        expect(source).not.toContain('githubRaw');
+        expect(source).not.toContain('provider=github-raw');
+        expect(source).not.toContain('raw.githubusercontent.com');
         expect(source).toContain('providerApkUrls.onedrive');
         expect(source).toContain('providerApkUrls.onedriveDirect');
         expect(source).not.toContain('providerApkUrls.b2');

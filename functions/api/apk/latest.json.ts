@@ -14,15 +14,9 @@ const DEFAULT_GITHUB_RELEASE_ACCELERATORS = [
     'https://gh.ddlc.top',
     'https://ghfast.top'
 ];
-const DEFAULT_GITHUB_RAW_ACCELERATOR = 'https://cloudflare-proxy-6rw.pages.dev';
-const GITHUB_RAW_APK_BRANCH = 'apk-dist';
 
 const buildGitHubReleaseDownloadUrl = (versionName: string, fileName: string): string => (
     `https://github.com/ypq123456789/MoRanJiangHu/releases/download/v${versionName}/${fileName}`
-);
-
-const buildGitHubRawDownloadUrl = (fileName: string): string => (
-    `https://raw.githubusercontent.com/ypq123456789/MoRanJiangHu/${GITHUB_RAW_APK_BRANCH}/releases/${fileName}`
 );
 
 const buildGitHubAcceleratedUrls = (versionName: string, fileName: string): string[] => {
@@ -73,13 +67,8 @@ export async function onRequestGet({ request, env }: any): Promise<Response> {
         const githubApkUrl = versionedFileName
             ? `${baseUrl}/api/apk/version/${encodeURIComponent(versionedFileName)}?provider=github`
             : `${baseUrl}/api/apk/latest.apk?provider=github`;
-        const githubRawApkUrl = versionedFileName
-            ? `${baseUrl}/api/apk/version/${encodeURIComponent(versionedFileName)}?provider=github-raw`
-            : `${baseUrl}/api/apk/latest.apk?provider=github-raw`;
         const githubDirectApkUrl = versionedFileName ? buildGitHubReleaseDownloadUrl(versionName, versionedFileName) : '';
         const githubAcceleratedApkUrls = versionedFileName ? buildGitHubAcceleratedUrls(versionName, versionedFileName) : [];
-        const githubRawDirectApkUrl = versionedFileName ? buildGitHubRawDownloadUrl(versionedFileName) : '';
-        const githubRawAcceleratedApkUrl = githubRawDirectApkUrl ? `${DEFAULT_GITHUB_RAW_ACCELERATOR}/${githubRawDirectApkUrl}` : '';
         const manifestPreferredApkProvider = readManifestPreferredApkProvider(payload);
         const hasManifestPreferredApkProvider = Boolean(
             payload?.latest?.preferredApkProvider || payload?.preferredApkProvider
@@ -91,17 +80,16 @@ export async function onRequestGet({ request, env }: any): Promise<Response> {
         // 长期未同步、无可用部署通道，已不再作为可选 provider，未知 provider 回退到默认排序。
         const quarkGroup = [quarkTvApkUrl];
         const githubGroup = [...githubAcceleratedApkUrls, githubApkUrl, githubDirectApkUrl];
-        const githubRawGroup = [githubRawAcceleratedApkUrl, githubRawApkUrl, githubRawDirectApkUrl];
         const oneDriveGroup = [oneDriveApkUrl, oneDriveDirectApkUrl];
         let providerOrderedUrls: string[];
         if (preferredApkProvider === 'quark-tv') {
-            providerOrderedUrls = [...quarkGroup, ...oneDriveGroup, ...githubGroup, ...githubRawGroup];
+            providerOrderedUrls = [...quarkGroup, ...oneDriveGroup, ...githubGroup];
         } else if (preferredApkProvider === 'onedrive' || preferredApkProvider === 'onedrive-direct') {
-            providerOrderedUrls = [...oneDriveGroup, ...quarkGroup, ...githubRawGroup, ...githubGroup];
+            providerOrderedUrls = [...oneDriveGroup, ...quarkGroup, ...githubGroup];
         } else if (preferredApkProvider === 'github') {
-            providerOrderedUrls = [...githubGroup, ...githubRawGroup, ...quarkGroup, ...oneDriveGroup];
+            providerOrderedUrls = [...githubGroup, ...quarkGroup, ...oneDriveGroup];
         } else {
-            providerOrderedUrls = [...githubRawGroup, ...quarkGroup, ...githubGroup, ...oneDriveGroup];
+            providerOrderedUrls = [...githubGroup, ...quarkGroup, ...oneDriveGroup];
         }
         const orderedApkUrls = [
             ...providerOrderedUrls,
@@ -125,9 +113,10 @@ export async function onRequestGet({ request, env }: any): Promise<Response> {
                 githubApkUrl,
                 githubDirectApkUrl,
                 githubAcceleratedApkUrls,
-                githubRawApkUrl,
-                githubRawDirectApkUrl,
-                githubRawAcceleratedApkUrl,
+                // github-raw 通道已移除：清掉旧 KV 清单里残留的 raw 字段。
+                githubRawApkUrl: undefined,
+                githubRawDirectApkUrl: undefined,
+                githubRawAcceleratedApkUrl: undefined,
                 oneDriveApkUrl,
                 oneDriveDirectApkUrl,
                 latestApkUrl,

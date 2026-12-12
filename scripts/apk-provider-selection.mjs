@@ -5,7 +5,6 @@ export const DEFAULT_APK_PROVIDER = 'quark-tv';
 const SUPPORTED_APK_PROVIDERS = new Set([
   'vps',
   'quark-tv',
-  'github-raw',
   'onedrive',
   'onedrive-direct',
   'github'
@@ -72,20 +71,22 @@ export const verifyRemoteApk = async ({
 export const resolvePreferredApkProvider = async ({
   requestedProvider,
   vpsUrl,
-  githubRawUrl,
   apkSize,
   apkSha256,
   fetchImpl = fetch,
   timeoutMs = 120_000,
   logger = console
 } = {}) => {
-  const normalizedProvider = SUPPORTED_APK_PROVIDERS.has(requestedProvider)
-    ? requestedProvider
-    : DEFAULT_APK_PROVIDER;
-  if (normalizedProvider !== 'github-raw' && normalizedProvider !== 'vps') return normalizedProvider;
+  // github-raw 通道已移除，旧配置回退到 github。
+  const normalizedProvider = requestedProvider === 'github-raw'
+    ? 'github'
+    : SUPPORTED_APK_PROVIDERS.has(requestedProvider)
+      ? requestedProvider
+      : DEFAULT_APK_PROVIDER;
+  if (normalizedProvider !== 'vps') return normalizedProvider;
 
   const verification = await verifyRemoteApk({
-    url: normalizedProvider === 'vps' ? vpsUrl : githubRawUrl,
+    url: vpsUrl,
     expectedSize: apkSize,
     expectedSha256: apkSha256,
     fetchImpl,
@@ -93,7 +94,7 @@ export const resolvePreferredApkProvider = async ({
   });
   if (verification.ok) return normalizedProvider;
 
-  const label = normalizedProvider === 'vps' ? 'VPS' : 'GitHub Raw';
+  const label = 'VPS';
   logger?.warn?.(`[APK provider] ${label} validation failed; falling back to Quark TV: ${verification.reason}`);
   return DEFAULT_APK_PROVIDER;
 };
