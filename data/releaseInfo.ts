@@ -22,7 +22,9 @@ export const RELEASE_INFO = {
                 "【经典叙事模式恢复】设置中可自由切换「经典叙事模式（1.x）/ 因果导演模式」：经典模式恢复 1.x 参考文风与开局、润色语气，导演模式保持不变；默认仍为导演模式，存档兼容，切换后下一回合生效。",
                 "感谢 WJT111222 的 PR #180，已加入共创者名单。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSha256": "ce6fa6ef4b2db958305ba6870df4ba0ae023b9e8e53b336f9a2ae2f9f8638caa",
+            "apkSize": 6519363
         },
         {
             "versionName": "2.0.46",
