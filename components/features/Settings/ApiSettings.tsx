@@ -16,6 +16,7 @@ import {
 } from '../../../utils/apiConfig';
 import { 获取OpenAI兼容模型列表 } from '../../../utils/openAIModelListFetcher';
 import { 读取跨域中转模式, 写入跨域中转模式 } from '../../../services/ai/corsRelay';
+import { 构建http本地服务提示 } from '../../../utils/httpLocalServiceHint';
 
 interface Props {
     settings: 接口设置结构;
@@ -889,6 +890,11 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
                                     placeholder="https://api.openai.com/v1"
                                     className="w-full rounded-md border-2 border-transparent bg-black/50 p-3 text-white outline-none transition-all focus:border-wuxia-gold"
                                 />
+                                {构建http本地服务提示(activeConfig.baseUrl) && (
+                                    <div className="text-xs leading-relaxed text-amber-200/90">
+                                        {构建http本地服务提示(activeConfig.baseUrl)}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-2">
