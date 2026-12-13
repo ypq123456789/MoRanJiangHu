@@ -541,14 +541,19 @@ const 对象键路径编码 = (value: string): string => value
     .map((part) => encodeURIComponent(decodeURIComponent(part)).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`))
     .join('/');
 
-const 构建直连对象存储地址 = (config: 对象存储同步配置, segments: string[] = []): URL => {
+const 构建直连对象存储地址 = (config: 对象存储同步配置, segments: string[] = [], list = false): URL => {
     const endpoint = new URL(config.endpoint.replace(/\/+$/, ''));
     const key = 构建对象键(config, segments);
-    endpoint.pathname = [endpoint.pathname.replace(/\/+$/, ''), encodeURIComponent(config.bucket), 对象键路径编码(key)]
+    endpoint.pathname = [endpoint.pathname.replace(/\/+$/, ''), encodeURIComponent(config.bucket), list ? '' : 对象键路径编码(key)]
         .filter(Boolean)
         .join('/')
         .replace(/\/+/g, '/');
     endpoint.search = '';
+    if (list) {
+        endpoint.searchParams.set('list-type', '2');
+        endpoint.searchParams.set('prefix', key);
+        endpoint.searchParams.set('max-keys', '1000');
+    }
     return endpoint;
 };
 
@@ -587,6 +592,13 @@ const 格式化Amz时间 = (date: Date): { amzDate: string; dateStamp: string } 
     return { amzDate: iso, dateStamp: iso.slice(0, 8) };
 };
 
+const 编码AWS查询值 = (value: string): string => encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
+const 构建AWS规范查询串 = (url: URL): string => Array.from(url.searchParams.entries())
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) => leftKey.localeCompare(rightKey) || leftValue.localeCompare(rightValue))
+    .map(([key, value]) => `${编码AWS查询值(key)}=${编码AWS查询值(value)}`)
+    .join('&');
+
 const 构建对象存储授权头 = async (params: {
     method: string;
     url: URL;
@@ -606,7 +618,7 @@ const 构建对象存储授权头 = async (params: {
         `x-amz-date:${params.amzDate}\n`
     ].join('');
     const signedHeaders = `${params.contentType ? 'content-type;' : ''}host;x-amz-content-sha256;x-amz-date`;
-    const canonicalRequest = [params.method, params.url.pathname, '', canonicalHeaders, signedHeaders, params.bodyHash].join('\n');
+    const canonicalRequest = [params.method, params.url.pathname, 构建AWS规范查询串(params.url), canonicalHeaders, signedHeaders, params.bodyHash].join('\n');
     const credentialScope = `${params.dateStamp}/${region}/${service}/aws4_request`;
     const stringToSign = ['AWS4-HMAC-SHA256', params.amzDate, credentialScope, await sha256Hex(canonicalRequest)].join('\n');
     const signingKey = await 构建签名密钥(params.secretKey, params.dateStamp, region, service);
@@ -694,11 +706,11 @@ const objectStorageFetch = async (
     init?: { headers?: Record<string, string>; body?: BodyInit | null }
 ): Promise<Response> => {
     const objectKey = 构建对象键(config, segments);
+    const methodUpper = method.toUpperCase();
+    const directMethod = methodUpper === 'LIST' ? 'GET' : methodUpper;
     try {
-        const methodUpper = method.toUpperCase();
-        if (methodUpper === 'LIST') throw new Error('LIST uses Worker proxy for S3 ListObjectsV2 compatibility');
-        const directUrl = 构建直连对象存储地址(config, segments);
-        const body = methodUpper === 'GET' || methodUpper === 'HEAD' ? undefined : init?.body ?? null;
+        const directUrl = 构建直连对象存储地址(config, segments, methodUpper === 'LIST');
+        const body = ['GET', 'HEAD', 'LIST'].includes(methodUpper) ? undefined : init?.body ?? null;
         const bodyBuffer = await body转ArrayBuffer(body);
         const contentType = 读取文本(init?.headers?.['Content-Type']) || (body ? 'application/octet-stream' : '');
         const bodyHash = await sha256Hex(bodyBuffer);
@@ -708,7 +720,7 @@ const objectStorageFetch = async (
         headers.set('x-amz-date', amzDate);
         if (contentType) headers.set('Content-Type', contentType);
         headers.set('Authorization', await 构建对象存储授权头({
-            method: methodUpper,
+            method: directMethod,
             url: directUrl,
             bodyHash,
             accessKey: config.accessKey,
@@ -717,7 +729,7 @@ const objectStorageFetch = async (
             dateStamp,
             contentType
         }));
-        const response = await fetch(directUrl, { method: methodUpper, headers, body, cache: 'no-store' });
+        const response = await fetch(directUrl, { method: directMethod, headers, body, cache: 'no-store' });
         记录对象存储日志('对象存储直连请求完成', {
             method: methodUpper,
             key: objectKey,
@@ -731,7 +743,7 @@ const objectStorageFetch = async (
             key: objectKey,
             error: error instanceof Error ? error.message : String(error)
         }, 'debug');
-        // 直连可能被对象存储 CORS、浏览器策略或网络环境拦截；保留 Worker 代理作为兼容兜底。
+        // 直连遇到 CORS 或网络层错误时，切换 Worker 代理兜底。
     }
 
     let lastTransientFailure: Response | null = null;

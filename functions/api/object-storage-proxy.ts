@@ -1,10 +1,10 @@
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Object-Storage-Method, X-Object-Storage-Endpoint, X-Object-Storage-Bucket, X-Object-Storage-Key, X-Object-Storage-Access-Key, X-Object-Storage-Secret-Key, X-Object-Storage-Username'
+    'Access-Control-Allow-Headers': 'Content-Type, Cache-Control, Pragma, X-MSJH-No-Cache, X-Object-Storage-Method, X-Object-Storage-Endpoint, X-Object-Storage-Bucket, X-Object-Storage-Key, X-Object-Storage-Access-Key, X-Object-Storage-Secret-Key, X-Object-Storage-Username'
 };
 
-const ALLOWED_METHODS = new Set(['GET', 'PUT', 'HEAD', 'LIST']);
+const ALLOWED_METHODS = new Set(['GET', 'PUT', 'HEAD', 'DELETE', 'LIST']);
 const encoder = new TextEncoder();
 
 const buildJsonResponse = (payload: unknown, status = 200): Response => (

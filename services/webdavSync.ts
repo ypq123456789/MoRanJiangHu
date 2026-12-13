@@ -308,6 +308,20 @@ const webdavFetch = async (
     segments: string[] = [],
     init?: { headers?: Record<string, string>; body?: BodyInit | null }
 ): Promise<Response> => {
+    const targetUrl = 构建WebDAV地址(config, segments);
+    try {
+        return await fetch(targetUrl, {
+            method,
+            headers: {
+                Authorization: 基础认证头(config),
+                ...init?.headers
+            },
+            body: method === 'GET' ? undefined : init?.body ?? null
+        });
+    } catch {
+        // 直连遇到 CORS 或网络层错误时，改用 Worker 代理。
+    }
+
     const proxyUrls = 构建WebDAV代理地址列表();
     let lastTransientFailure: Response | null = null;
     for (const proxyUrl of proxyUrls) {
@@ -317,7 +331,7 @@ const webdavFetch = async (
                     method: 'POST',
                     headers: {
                         'X-WebDAV-Method': method,
-                        'X-WebDAV-Target-Url': 构建WebDAV地址(config, segments),
+                        'X-WebDAV-Target-Url': targetUrl,
                         Authorization: 基础认证头(config),
                         ...init?.headers
                     },
