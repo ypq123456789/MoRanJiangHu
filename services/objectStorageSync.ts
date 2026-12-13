@@ -729,7 +729,14 @@ const objectStorageFetch = async (
             dateStamp,
             contentType
         }));
-        const response = await fetch(directUrl, { method: directMethod, headers, body, cache: 'no-store' });
+        const response = await fetch(directUrl, {
+            method: directMethod,
+            headers,
+            body,
+            cache: 'no-store',
+            // 连接被静默丢包时及时超时降级中继；PUT 分片最大约 768KB，给足上传时间。
+            signal: AbortSignal.timeout(directMethod === 'PUT' ? 120_000 : 30_000)
+        });
         记录对象存储日志('对象存储直连请求完成', {
             method: methodUpper,
             key: objectKey,

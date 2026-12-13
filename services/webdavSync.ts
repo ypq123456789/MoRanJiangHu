@@ -316,7 +316,11 @@ const webdavFetch = async (
                 Authorization: 基础认证头(config),
                 ...init?.headers
             },
-            body: method === 'GET' ? undefined : init?.body ?? null
+            body: method === 'GET' ? undefined : init?.body ?? null,
+            // 清单等文件不能吃浏览器 HTTP 缓存，否则跨设备同步可能读到旧清单。
+            cache: 'no-store',
+            // 连接被静默丢包时及时超时降级中继；PUT 分片最大约 768KB，给足上传时间。
+            signal: AbortSignal.timeout(method === 'PUT' ? 120_000 : 30_000)
         });
     } catch {
         // 直连遇到 CORS 或网络层错误时，改用 Worker 代理。
