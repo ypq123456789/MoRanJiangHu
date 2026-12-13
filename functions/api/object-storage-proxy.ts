@@ -1,10 +1,10 @@
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Object-Storage-Method, X-Object-Storage-Endpoint, X-Object-Storage-Bucket, X-Object-Storage-Key, X-Object-Storage-Access-Key, X-Object-Storage-Secret-Key, X-Object-Storage-Username'
+    'Access-Control-Allow-Headers': 'Content-Type, Cache-Control, Pragma, X-MSJH-No-Cache, X-Object-Storage-Method, X-Object-Storage-Endpoint, X-Object-Storage-Bucket, X-Object-Storage-Key, X-Object-Storage-Access-Key, X-Object-Storage-Secret-Key, X-Object-Storage-Username'
 };
 
-const ALLOWED_METHODS = new Set(['GET', 'PUT', 'HEAD', 'LIST']);
+const ALLOWED_METHODS = new Set(['GET', 'PUT', 'HEAD', 'DELETE', 'LIST']);
 const encoder = new TextEncoder();
 
 const buildJsonResponse = (payload: unknown, status = 200): Response => (
@@ -40,10 +40,20 @@ const normalizeEndpoint = (raw: string): URL => {
     return endpoint;
 };
 
+// 客户端传来的对象键段已做过 encodeURIComponent，先解码再编码与直连路径对齐，
+// 避免空格/非 ASCII 键在中继时被二次编码指向另一个对象（DELETE 会删错键）。
 const encodeS3Path = (value: string): string => value
     .split('/')
     .filter(Boolean)
-    .map((part) => encodeURIComponent(part).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`))
+    .map((part) => {
+        let decoded = part;
+        try {
+            decoded = decodeURIComponent(part);
+        } catch {
+            // 含裸 % 等非法编码时按原样编码。
+        }
+        return encodeURIComponent(decoded).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    })
     .join('/');
 
 const encodeAwsQueryValue = (value: string): string => encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
