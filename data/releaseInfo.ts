@@ -19,7 +19,9 @@ export const RELEASE_INFO = {
             "releaseNotes": [
                 "【生图视觉年龄统一】统一主角与 NPC 各生图工作流的视觉年龄解析口径，按真实年龄、超凡驻颜境界与明确外貌证据准确推导年龄段提示词，避免成年角色因外貌或简介措辞被误判降级，同时自动刷新过期的 AI 角色锚点。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSha256": "991007126a5ee005e38d588fc475566762296ddbf0ca58d420e04a116069d2d8",
+            "apkSize": 6540944
         },
         {
             "versionName": "2.0.50",
@@ -2353,8 +2355,8 @@ export const RELEASE_INFO = {
     ],
     "notes": "【生图视觉年龄统一】统一主角与 NPC 各生图工作流的视觉年龄解析口径，按真实年龄、超凡驻颜境界与明确外貌证据准确推导年龄段提示词，避免成年角色因外貌或简介措辞被误判降级，同时自动刷新过期的 AI 角色锚点。\n官网：https://msjh.loc.cc/",
     "releasePublishedAt": "2026-12-14T12:49:23.034Z",
-    "apkSize": 6468211,
-    "apkSha256": "97408b9efe9907d4f372d429ac4d246a7f3285c33ecbfe66fa298a7d42fdca45"
+    "apkSize": 6540944,
+    "apkSha256": "991007126a5ee005e38d588fc475566762296ddbf0ca58d420e04a116069d2d8"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
