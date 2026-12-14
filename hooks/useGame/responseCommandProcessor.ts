@@ -42,6 +42,7 @@ import { consumeScriptedMoneyDelta, peekScriptedMoneyDelta } from '../../utils/s
 import { 提取金钱命令字段, 同步金钱命令写入 } from './stateTransforms';
 import { 收集在档人物名集合, 校准规划关联人物一致性 } from '../../utils/planningConsistency';
 import { 净化主角姓名命令 } from '../../utils/protagonistNameGuard';
+import { 净化开局建档硬字段命令 } from '../../utils/openingProfileGuard';
 import { 物品本体是储物容器 } from '../../utils/storageCarry';
 
 /** 判断是否为具体地点变更命令（多货币汇率系统用） */
@@ -1465,7 +1466,8 @@ const 净化社交生理命令 = (
 
 const 净化角色天赋背景命令 = (
     cmd: any,
-    currentChar: any
+    currentChar: any,
+    openingProfileGuard = false
 ): any | null => {
     const normalizedKey = normalizeStateCommandKey(typeof cmd?.key === 'string' ? cmd.key : '');
     if (!normalizedKey.startsWith('gameState.角色.天赋列表')
@@ -1482,6 +1484,15 @@ const 净化角色天赋背景命令 = (
             if (!name) return item;
             const match = existingList.find((e: any) => e?.名称 === name);
             if (!match) return item;
+            if (openingProfileGuard) {
+                // 开局阶段玩家原文优先：AI 只能补玩家留空的字段，不能改写描述/效果。
+                return {
+                    ...item,
+                    ...Object.fromEntries(
+                        Object.entries(match).filter(([, v]) => v !== undefined && v !== null && v !== '')
+                    )
+                };
+            }
             return {
                 ...match,
                 ...Object.fromEntries(
@@ -1492,21 +1503,36 @@ const 净化角色天赋背景命令 = (
                 )
             };
         });
+        if (openingProfileGuard) {
+            // AI 漏写/删掉的玩家天赋必须保留，不能在开局被静默删除。
+            const mergedNames = new Set(merged.map((item: any) => item?.名称));
+            for (const existing of existingList) {
+                if (existing?.名称 && !mergedNames.has(existing.名称)) merged.push(existing);
+            }
+        }
         return { ...cmd, value: merged };
     }
     if (normalizedKey === 'gameState.角色.出身背景') {
         const existing = currentChar?.出身背景 || {};
         const newValue = cmd?.value;
         if (!newValue || typeof newValue !== 'object' || Array.isArray(newValue)) return cmd;
-        const merged = {
-            ...existing,
-            ...Object.fromEntries(
-                Object.entries(newValue).filter(([k, v]) => {
-                    if (k === '名称') return true;
-                    return v !== undefined && v !== null && v !== '';
-                })
-            )
-        };
+        const merged = openingProfileGuard
+            ? {
+                // 开局阶段玩家原文优先：AI 只能补玩家留空的字段。
+                ...newValue,
+                ...Object.fromEntries(
+                    Object.entries(existing).filter(([, v]) => v !== undefined && v !== null && v !== '')
+                )
+            }
+            : {
+                ...existing,
+                ...Object.fromEntries(
+                    Object.entries(newValue).filter(([k, v]) => {
+                        if (k === '名称') return true;
+                        return v !== undefined && v !== null && v !== '';
+                    })
+                )
+            };
         return { ...cmd, value: merged };
     }
     return cmd;
@@ -2062,11 +2088,17 @@ export const 执行响应命令处理 = (
             }
             let safeCmd: any = cmd;
             // 普通执行与审查共用相同净化步骤；审查额外记录具体拒绝环节。
+            // 开局变量阶段（含补写/全量重 Roll 的预检与落地）：玩家建档硬字段已由系统落地，
+            // AI 只读不写；正常回合不启用，年龄推进/称号变化不受影响。
+            const openingProfileGuard = openingValidation || options?.isOpeningRound === true;
             const stages: Array<[string, (value: any) => any]> = [
                 // 主角姓名只由玩家决定：AI 静默改名/整对象覆盖冲掉姓名时，丢弃或保留原姓名。
                 ['主角姓名被保护', value => 净化主角姓名命令(value, charBuffer)],
+                ...(openingProfileGuard
+                    ? [['开局建档硬字段被保护', (value: any) => 净化开局建档硬字段命令(value, charBuffer)] as [string, (value: any) => any]]
+                    : []),
                 ['装备修改缺少正文依据', value => isApprovedEquipmentReviewCommand(value, equipmentReviewMoves) ? value : 净化角色装备命令(value, charBuffer?.装备 || {}, responseFactText)],
-                ['天赋/背景修改缺少正文依据', value => 净化角色天赋背景命令(value, charBuffer)],
+                ['天赋/背景修改缺少正文依据', value => 净化角色天赋背景命令(value, charBuffer, openingProfileGuard)],
                 ['生理字段缺少正文依据', value => 净化社交生理命令(value, responseFactText)],
                 ['物品命令未通过安全净化', value => {
                     const match = normalizeStateCommandKey(value.key).match(/^gameState\.角色\.物品列表\[(\d+)\]$/u);
