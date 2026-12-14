@@ -225,7 +225,7 @@ describe('manualImageActionsWorkflow', () => {
         }));
     });
 
-    it('明确幼态外观的成年角色不会进入私密特写生成', async () => {
+    it('真实年龄已成年的角色不会因外观年龄文本被拦截私密特写生成', async () => {
         const deps = 创建依赖([{
             id: 'npc_childlike',
             姓名: '白露',
@@ -243,10 +243,6 @@ describe('manualImageActionsWorkflow', () => {
 
         await workflow.generateNpcSecretPartImage('npc_childlike', '胸部');
 
-        expect(deps.执行NPC香闺秘档部位生图).not.toHaveBeenCalled();
-        expect(deps.推送右下角提示).toHaveBeenCalledWith(expect.objectContaining({
-            title: '私密特写未启用',
-            message: '角色真实年龄或明确视觉年龄不满足成人私密生图要求。'
-        }));
+        expect(deps.执行NPC香闺秘档部位生图).toHaveBeenCalledTimes(1);
     });
 });

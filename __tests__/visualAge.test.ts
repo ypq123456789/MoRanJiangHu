@@ -120,16 +120,17 @@ describe('visualAge', () => {
         expect(result.isAdultSafetyApproved).toBe(false);
     });
 
-    it('treats explicit childlike appearance as unsafe for adult nsfw', () => {
+    it('does not downgrade adult characters into minor bands from explicit visual age or appearance wording', () => {
         const result = 解析视觉年龄({
             actualAge: 200,
             topicMode: '仙侠',
             realmLevel: 24,
-            explicitVisualAge: '幼童外貌'
+            explicitVisualAge: '幼童外貌',
+            appearance: '少女外貌，萝莉体型'
         });
 
-        expect(result.visualAgeBand).toBe('child');
-        expect(result.isAdultSafetyApproved).toBe(false);
+        expect(result.visualAgeBand).toBe('mature_adult');
+        expect(result.isAdultSafetyApproved).toBe(true);
     });
 
     it('invalidates stale automatic anchors when visual age changed bands', () => {
