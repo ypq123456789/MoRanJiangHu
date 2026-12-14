@@ -11,7 +11,7 @@ export const RELEASE_INFO = {
         {
             "versionName": "2.0.52",
             "versionCode": 771,
-            "releasePublishedAt": "2026-12-14T17:08:22.820Z",
+            "releasePublishedAt": "2026-12-14T17:11:46.927Z",
             "changes": [
                 "【命令块未闭合容错】AI 回复的命令块漏写结束标签时自动补闭合继续解析，弱模型（如 DS）跑开局变量不再因未闭合整批失败、反复重试；命令格式与路径校验照常，残行仍会拦截补写。",
                 "官网：https://msjh.loc.cc/"
@@ -19,7 +19,9 @@ export const RELEASE_INFO = {
             "releaseNotes": [
                 "【命令块未闭合容错】AI 回复的命令块漏写结束标签时自动补闭合继续解析，弱模型（如 DS）跑开局变量不再因未闭合整批失败、反复重试；命令格式与路径校验照常，残行仍会拦截补写。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSha256": "c601a51c4ae3749323911fc57202f6d0b91b14b21e4573b87540d9c94adbf030",
+            "apkSize": 6533995
         },
         {
             "versionName": "2.0.51",
@@ -2367,7 +2369,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【命令块未闭合容错】AI 回复的命令块漏写结束标签时自动补闭合继续解析，弱模型（如 DS）跑开局变量不再因未闭合整批失败、反复重试；命令格式与路径校验照常，残行仍会拦截补写。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-14T17:08:22.820Z",
+    "releasePublishedAt": "2026-12-14T17:11:46.927Z",
     "apkSize": 6540944,
     "apkSha256": "991007126a5ee005e38d588fc475566762296ddbf0ca58d420e04a116069d2d8"
 } as const;
