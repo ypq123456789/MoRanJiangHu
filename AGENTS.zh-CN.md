@@ -663,9 +663,9 @@
   - `MORAN_E2E_AI_BASE_URL`
   - `MORAN_E2E_AI_API_KEY`
   - `MORAN_E2E_AI_MODEL`
-- 当前非密钥配置记录：
-  - Base URL：`https://ai.bacon123.eu.org/v1`
-  - 模型：`流式抗截断/gemini-3.1-pro-preview-search`
+- 当前非密钥配置记录（已更新为 Robin）：
+  - Base URL：`https://robin.bacon123.eu.org/v1`
+  - 模型：`gemini-auto`（另可用：`gemini-neon`、`gemini-hydrogen`、`gemini-flash-lite`、`gemini-carbon`）
 - API key 只能保存在本机用户环境变量 `MORAN_E2E_AI_API_KEY` 中。
 - 不要把密钥写入仓库文件、提交、日志、截图、客户更新说明或聊天总结。
 - 测试调用方式按 OpenAI 兼容 Chat Completions 处理，并从上述环境变量读取配置。

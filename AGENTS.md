@@ -671,9 +671,9 @@ If the task is "confirm this UI works" and the opening flow depends on external 
   - `MORAN_E2E_AI_BASE_URL`
   - `MORAN_E2E_AI_API_KEY`
   - `MORAN_E2E_AI_MODEL`
-- Current non-secret endpoint/model memory:
-  - Base URL: `https://ai.bacon123.eu.org/v1`
-  - Model: `流式抗截断/gemini-3.1-pro-preview-search`
+- Current non-secret endpoint/model memory (updated to Robin):
+  - Base URL: `https://robin.bacon123.eu.org/v1`
+  - Model: `gemini-auto` (also available: `gemini-neon`, `gemini-hydrogen`, `gemini-flash-lite`, `gemini-carbon`)
 - The API key must stay only in the local user environment variable `MORAN_E2E_AI_API_KEY`.
 - Never write the key into repository files, commits, logs, screenshots, customer changelogs, or chat summaries.
 - Test calls should treat the endpoint as OpenAI-compatible Chat Completions and read configuration from the variables above.
