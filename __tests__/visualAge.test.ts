@@ -14,7 +14,6 @@ describe('visualAge', () => {
         });
 
         expect(result.visualAgeBand).toBe('mature_adult');
-        expect(result.isAdultSafetyApproved).toBe(true);
         expect(result.positiveTags).not.toContain('85 years old');
         expect(result.negativeTags).toContain('elderly appearance');
     });
@@ -107,7 +106,8 @@ describe('visualAge', () => {
         expect(result.visualAgeBand).not.toBe('elderly');
     });
 
-    it('never upgrades a real minor into an adult visual age', () => {
+    it('keeps a real minor in the teen band instead of forcing a minor-only branch', () => {
+        // 硬边界移除后：16 岁不再被 early return 拦截，而是走完整流程（此处无驻颜证据，最终仍落在 late_teen）。
         const result = 解析视觉年龄({
             actualAge: 16,
             topicMode: '仙侠',
@@ -117,20 +117,20 @@ describe('visualAge', () => {
         });
 
         expect(result.visualAgeBand).toBe('late_teen');
-        expect(result.isAdultSafetyApproved).toBe(false);
+        expect(result.isMinorVisual).toBe(true);
+        expect(result.positiveTags).toContain('16 years old');
     });
 
-    it('does not downgrade adult characters into minor bands from explicit visual age or appearance wording', () => {
+    it('still maps explicit childlike appearance to the child band', () => {
         const result = 解析视觉年龄({
             actualAge: 200,
             topicMode: '仙侠',
             realmLevel: 24,
-            explicitVisualAge: '幼童外貌',
-            appearance: '少女外貌，萝莉体型'
+            explicitVisualAge: '幼童外貌'
         });
 
-        expect(result.visualAgeBand).toBe('mature_adult');
-        expect(result.isAdultSafetyApproved).toBe(true);
+        expect(result.visualAgeBand).toBe('child');
+        expect(result.positiveTags).toContain('child');
     });
 
     it('invalidates stale automatic anchors when visual age changed bands', () => {
@@ -143,7 +143,7 @@ describe('visualAge', () => {
 
         expect(自动角色锚点视觉年龄是否过期({
             来源: 'ai_extract',
-            视觉年龄签名: 'v2:elderly:85:actual:adult',
+            视觉年龄签名: 'v3:elderly:85:actual',
             正面提示词: 'elderly woman, wrinkles',
             负面提示词: ''
         }, current)).toBe(true);

@@ -54,7 +54,6 @@ export type 视觉年龄解析结果 = {
     reasons: string[];
     isMinorVisual: boolean;
     isAdultVisual: boolean;
-    isAdultSafetyApproved: boolean;
 };
 
 const 视觉年龄分段中文名映射: Record<视觉年龄分段, string> = {
@@ -81,6 +80,11 @@ const 老态否定词正则 = /不得(?!不)|并不能|不能|不可以|禁止|�
 const 老态转折词正则 = /而是|却是|但是|但|却|可是|不过|然而/u;
 const 句子分隔正则 = /[。！？!?；;\n]+/u;
 const 否定回溯窗口字数 = 24;
+const 明确幼态正则 = /幼童外貌|孩童外貌|儿童外貌|幼女外貌|幼男外貌|childlike appearance|幼童|孩童|儿童|萝莉体型|正太体型/u;
+const 明确少年正则 = /少年外貌|少女外貌|teen(?:age)? appearance|青春期外貌|青涩少年|青涩少女/u;
+const 明确年轻正则 = /青年外貌|年轻外貌|二十岁上下|二十来岁|年轻貌美|年轻英俊|young adult|young-looking adult/u;
+const 明确成熟正则 = /成熟外貌|成熟青年|三十岁上下|三十来岁|三旬上下|adult appearance|mature adult/u;
+const 明确中年正则 = /中年外貌|四十岁上下|五十岁上下|middle-aged/u;
 const 驻颜长生正则 = /驻颜|返老还童|不老|长生|青春药剂|身体机能保持巅峰|血统强化|基因强化|青春永驻|寿元悠长/u;
 const 超凡强化正则 = /修士|修仙|修真|金丹|元婴|化神|炼虚|合体|渡劫|大乘|飞升|轮回者|主神|觉醒者|法师|术士|圣职|牧师|血统|异能|超凡|魔力|神格|半神|精灵|妖族|龙族|血族/u;
 const 明确衰败正则 = /寿元枯竭|油尽灯枯|病骨支离|衰败不堪|风烛残年|残年败相/gu;
@@ -209,9 +213,9 @@ const 解析明确外观年龄 = (
     explicitVisualAge: unknown
 ): { band?: 视觉年龄分段; suggestedAge?: number; exactAge?: number; reason?: string; text?: string } => {
     const directNumber = 读取整数(explicitVisualAge);
-    if (typeof directNumber === 'number' && directNumber > 0 && 从年龄映射分段(directNumber) === 'elderly') {
+    if (typeof directNumber === 'number' && directNumber > 0) {
         return {
-            band: 'elderly',
+            band: 从年龄映射分段(directNumber),
             suggestedAge: directNumber,
             exactAge: directNumber,
             reason: '使用明确外观年龄数值',
@@ -223,9 +227,9 @@ const 解析明确外观年龄 = (
     const numericMatch = text.match(/(\d{1,3})\s*岁/u);
     if (numericMatch) {
         const parsed = 读取整数(numericMatch[1]);
-        if (typeof parsed === 'number' && parsed > 0 && 从年龄映射分段(parsed) === 'elderly') {
+        if (typeof parsed === 'number' && parsed > 0) {
             return {
-                band: 'elderly',
+                band: 从年龄映射分段(parsed),
                 suggestedAge: parsed,
                 exactAge: parsed,
                 reason: '使用明确外观年龄文本',
@@ -234,6 +238,11 @@ const 解析明确外观年龄 = (
         }
     }
     if (文本含明确老态(text)) return { band: 'elderly', suggestedAge: 72, reason: '档案明确老态外观', text };
+    if (明确幼态正则.test(text)) return { band: 'child', suggestedAge: 10, reason: '档案明确幼态外观', text };
+    if (明确少年正则.test(text)) return { band: 'late_teen', suggestedAge: 16, reason: '档案明确少年外观', text };
+    if (明确年轻正则.test(text)) return { band: 'young_adult', suggestedAge: 24, reason: '档案明确青年外观', text };
+    if (明确成熟正则.test(text)) return { band: 'mature_adult', suggestedAge: 34, reason: '档案明确成熟外观', text };
+    if (明确中年正则.test(text)) return { band: 'middle_aged', suggestedAge: 50, reason: '档案明确中年外观', text };
     return { text };
 };
 
@@ -279,13 +288,13 @@ const 从分段生成负向提示词 = (band: 视觉年龄分段): string[] => {
     }
 };
 
+// 未成年分段不再附加叙事约束：硬边界已移除，外貌只由年龄段提示词控制。
 const 从分段生成叙事约束 = (band: 视觉年龄分段): string[] => {
     switch (band) {
         case 'child':
-            return ['外貌按儿童描写，不得视为成年人。'];
         case 'early_teen':
         case 'late_teen':
-            return ['外貌按未成年描写，不得视为成年人。'];
+            return [];
         case 'young_adult':
             return ['真实年龄只代表经历；外貌按青年成年人描写。', '不得仅因真实年龄称为老妇、老妪或老太婆。'];
         case 'mature_adult':
@@ -343,8 +352,7 @@ const 从分段构建结果 = (
         narrativeConstraints: Array.from(new Set(narrativeConstraints.filter(Boolean))),
         reasons: Array.from(new Set(options.reasons.filter(Boolean))),
         isMinorVisual,
-        isAdultVisual,
-        isAdultSafetyApproved: Boolean(isAdultVisual && (options.actualAge === undefined || options.actualAge >= 18))
+        isAdultVisual
     };
 };
 
@@ -360,7 +368,6 @@ const 估算超凡视觉年龄 = (
         if (model === 'conditional') return longevityFactor >= 5 ? 40 : 48;
         return undefined;
     }
-    if (actualAge < 18) return actualAge;
     if (model === 'immortal') {
         if (realmLevel >= 16 || longevityFactor >= 5 || hasPreservation) {
             if (actualAge >= 200) return 33;
@@ -405,22 +412,11 @@ export const 解析视觉年龄 = (context: 视觉年龄上下文): 视觉年龄
     const explicit = 解析明确外观年龄(context.explicitVisualAge);
     const modeModel = 判断题材衰老模型(context, combinedText);
     const hasExplicitElderly = 文本含明确老态(combinedText) || 文本含非否定的匹配(combinedText, 明确衰败正则);
+    const hasExplicitChild = 明确幼态正则.test(combinedText);
+    const hasExplicitTeen = 明确少年正则.test(combinedText);
     const hasPreservation = 驻颜长生正则.test(combinedText);
     const hasSupernaturalEvidence = 超凡强化正则.test(combinedText) || realmLevel >= 10 || hasPreservation;
     const longevityFactor = 读取长寿种族倍率(combinedText);
-
-    if (typeof actualAge === 'number' && actualAge < 18) {
-        const band = 从年龄映射分段(actualAge);
-        return 从分段构建结果(band, {
-            actualAge,
-            suggestedAge: actualAge,
-            exactTagAge: actualAge,
-            shouldUseExactAgeTag: true,
-            shouldUseAgeAccurateFace: true,
-            source: 'actual',
-            reasons: ['真实年龄未满18岁，必须按未成年视觉年龄处理。']
-        });
-    }
 
     if (hasExplicitElderly) {
         return 从分段构建结果('elderly', {
@@ -432,6 +428,37 @@ export const 解析视觉年龄 = (context: 视觉年龄上下文): 视觉年龄
             source: explicit.band ? 'explicit' : 'status',
             reasons: [explicit.reason || '正文存在明确老态或寿元衰败证据。'],
             explicitVisualAgeText: explicit.text
+        });
+    }
+
+    if (explicit.band) {
+        return 从分段构建结果(explicit.band, {
+            actualAge,
+            suggestedAge: explicit.suggestedAge,
+            exactTagAge: explicit.exactAge,
+            shouldUseExactAgeTag: typeof explicit.exactAge === 'number',
+            shouldUseAgeAccurateFace: typeof explicit.exactAge === 'number',
+            source: 'explicit',
+            reasons: [explicit.reason || '使用明确外观年龄。'],
+            explicitVisualAgeText: explicit.text
+        });
+    }
+
+    if (hasExplicitChild) {
+        return 从分段构建结果('child', {
+            actualAge,
+            suggestedAge: 10,
+            source: 'status',
+            reasons: ['正文存在明确幼态外观证据。']
+        });
+    }
+
+    if (hasExplicitTeen) {
+        return 从分段构建结果('late_teen', {
+            actualAge,
+            suggestedAge: 16,
+            source: 'status',
+            reasons: ['正文存在明确少年外观证据。']
         });
     }
 
@@ -481,16 +508,15 @@ export const 解析视觉年龄 = (context: 视觉年龄上下文): 视觉年龄
     });
 };
 
-export const 构建视觉年龄签名 = (result: Pick<视觉年龄解析结果, 'visualAgeBand' | 'suggestedVisualAge' | 'exactTagAge' | 'isAdultSafetyApproved' | 'source'>): string => {
+export const 构建视觉年龄签名 = (result: Pick<视觉年龄解析结果, 'visualAgeBand' | 'suggestedVisualAge' | 'exactTagAge' | 'source'>): string => {
     const agePart = typeof result.exactTagAge === 'number'
         ? result.exactTagAge
         : (typeof result.suggestedVisualAge === 'number' ? Math.round(result.suggestedVisualAge) : 'na');
     return [
-        'v2',
+        'v3',
         result.visualAgeBand,
         String(agePart),
-        result.source,
-        result.isAdultSafetyApproved ? 'adult' : 'restricted'
+        result.source
     ].join(':');
 };
 

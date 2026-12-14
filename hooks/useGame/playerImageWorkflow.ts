@@ -567,15 +567,6 @@ export const 创建主角图片工作流 = (deps: 主角图片工作流依赖) =
 
     const generatePlayerSecretPartImage = async (part: string) => {
         const player = deps.获取角色();
-        const 主角视觉年龄 = 解析主角视觉年龄(player);
-        if (!主角视觉年龄.isAdultSafetyApproved) {
-            deps.推送右下角提示({
-                title: `主角${part}图片生成失败`,
-                message: '角色真实年龄或明确视觉年龄不满足成人私密生图要求。',
-                tone: 'error'
-            });
-            return;
-        }
         const secretKey = `player_secret_${part}`;
         if (deps.主角生图进行中集合.has(secretKey)) return;
         deps.主角生图进行中集合.add(secretKey);

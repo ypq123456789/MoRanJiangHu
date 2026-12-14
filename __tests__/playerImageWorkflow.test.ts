@@ -280,7 +280,8 @@ describe('playerImageWorkflow', () => {
         }));
     });
 
-    it('blocks player secret part generation for real minors even at high realm', async () => {
+    it('runs player secret part generation for a real minor instead of blocking it', async () => {
+        const 执行香闺秘档部位生图 = vi.fn(async () => true);
         const deps = 创建依赖(vi.fn());
         deps.获取角色 = () => ({
             姓名: '未成年的主角',
@@ -290,18 +291,21 @@ describe('playerImageWorkflow', () => {
             境界层级: 24,
             胸部描述: '已有描述。'
         } as any);
+        deps.加载NPC生图工作流 = vi.fn(async () => ({
+            执行NPC香闺秘档部位生图: 执行香闺秘档部位生图
+        }));
         const workflow = 创建主角图片工作流(deps as any);
 
         await workflow.generatePlayerSecretPartImage('胸部');
 
-        expect(deps.加载NPC生图工作流).not.toHaveBeenCalled();
+        expect(deps.加载NPC生图工作流).toHaveBeenCalled();
+        expect(执行香闺秘档部位生图).toHaveBeenCalledTimes(1);
         expect(deps.推送右下角提示).toHaveBeenCalledWith(expect.objectContaining({
-            title: '主角胸部图片生成失败',
-            message: '角色真实年龄或明确视觉年龄不满足成人私密生图要求。'
+            title: '主角胸部图片生成完成'
         }));
     });
 
-    it('allows player secret part generation for real adults regardless of explicit visual age text', async () => {
+    it('runs player secret part generation for an explicit childlike appearance', async () => {
         const 执行香闺秘档部位生图 = vi.fn(async () => true);
         const deps = 创建依赖(vi.fn());
         deps.获取角色 = () => ({
@@ -320,7 +324,7 @@ describe('playerImageWorkflow', () => {
 
         await workflow.generatePlayerSecretPartImage('胸部');
 
-        expect(deps.加载NPC生图工作流).toHaveBeenCalledTimes(1);
+        expect(deps.加载NPC生图工作流).toHaveBeenCalled();
         expect(执行香闺秘档部位生图).toHaveBeenCalledTimes(1);
     });
 });
