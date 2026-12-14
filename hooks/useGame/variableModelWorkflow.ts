@@ -839,7 +839,9 @@ export const 执行变量模型校准工作流 = async (
                 if (!params.signal?.aborted) {
                     const block = typeof discardedStreamText === 'string' ? inspectVariableCommandBlock(discardedStreamText) : undefined;
                     const detail = block && block.kind !== 'complete' && block.kind !== 'absent'
-                        ? describeVariableCommandBlockIssue(block.kind) + ' ' : '';
+                        ? describeVariableCommandBlockIssue(block.kind) + ' '
+                        : block?.kind === 'complete' && block.recoveredUnclosed
+                            ? describeVariableCommandBlockIssue('unclosed') + ' ' : '';
                     integrityFailureReason = `${detail}${describeVariableReplyInterruption(info) || 'AI 流式响应疑似中断。'}`;
                     记录变量校验失败(control ? '开局变量流式生成' : '变量流式生成',
                         `${integrityFailureReason}已改用非流式重新请求。`, discardedStreamText);

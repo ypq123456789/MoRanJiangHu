@@ -163,7 +163,8 @@ const readClosedCommandBlock = (rawText: string, end?: OpeningReplyEnd, allowCom
         if (thinkingTag.test(block[2])) return { reason: '思考标签嵌套或没有正确配对，无法确认命令区块的起点。' };
         text = text.slice(block[0].length);
     }
-    const tagged = /^<(说明|校准说明|校准报告)>([\s\S]*?)<\/\1>\s*<命令>([\s\S]*?)<\/命令>$/u.exec(text);
+    // 命令块结尾缺 </命令> 时与 inspectVariableCommandBlock 同口径容错补闭合。
+    const tagged = /^<(说明|校准说明|校准报告)>([\s\S]*?)<\/\1>\s*<命令>([\s\S]*?)(?:<\/命令>)?$/u.exec(text);
     let block = tagged && !protocolTag.test(tagged[2]) ? tagged[3] : undefined;
     if (block === undefined && allowCompatibility) {
         // 无标签的命令列表也被生产解析器兼容，但必须逐项核对，不能从任意文字捞子集。

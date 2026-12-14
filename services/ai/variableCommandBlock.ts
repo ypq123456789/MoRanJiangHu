@@ -1,5 +1,5 @@
 type CommandBlockInspection =
-    | { kind: 'complete'; content: string }
+    | { kind: 'complete'; content: string; recoveredUnclosed?: true }
     | { kind: 'absent' | 'unclosed' | 'unexpectedClose' | 'malformed' | 'ambiguous' | 'nestedProtocol' };
 
 // 专用 Subtext 标记必须优先匹配；普通 HTML 注释（包括未闭合至结尾）作为一个不透明区块扫描。
@@ -40,7 +40,13 @@ export const stripVariableOuterHtmlComments = (rawText: string): string => {
     return parts.length ? parts.join('') + source.slice(offset) : source;
 };
 
-/** 只截取一对明确配对的外层命令标签内部，不修复、不重排原始文本。 */
+/**
+ * 截取外层命令标签内部，不重排原始文本。
+ * 唯一容错：单个命令块在回复结尾缺 </命令>（弱模型漏写闭合标签）时自动补闭合，
+ * 把开头标签之后到结尾的内容作为命令块继续解析，后续命令格式/路径校验照常拦截残行；
+ * 嵌套协议、多区块、块内再开新块等边界不明的情形仍严格判定。
+ * 是否真被截断（输出上限/断流）由调用方的结束状态检查负责，不在此放行。
+ */
 export const inspectVariableCommandBlock = (rawText: string): CommandBlockInspection => {
     if (typeof rawText !== 'string' || !rawText || isBareJsonReply(rawText)) return { kind: 'absent' };
     const tokens = [...rawText.matchAll(replyTokenPattern)];
@@ -81,7 +87,13 @@ export const inspectVariableCommandBlock = (rawText: string): CommandBlockInspec
             continue;
         }
         if (hidden.length) continue;
-        if (!token[4]) return { kind: start === undefined ? 'malformed' : 'unclosed' };
+        if (!token[4]) {
+            // 结尾只剩半截闭合标签（如 </命令 缺 >）：与缺闭合标签同等容错，内容截止到残片之前。
+            if (start !== undefined && token[2] === '/' && !nestedProtocol && pairs === 0) {
+                return { kind: 'complete', content: rawText.slice(start, token.index), recoveredUnclosed: true };
+            }
+            return { kind: start === undefined ? 'malformed' : 'unclosed' };
+        }
         if (!token[2]) {
             if (start !== undefined) return { kind: 'unclosed' };
             start = token.index + token[0].length;
@@ -91,7 +103,12 @@ export const inspectVariableCommandBlock = (rawText: string): CommandBlockInspec
             start = undefined;
         }
     }
-    if (start !== undefined) return { kind: 'unclosed' };
+    if (start !== undefined) {
+        if (nestedProtocol) return { kind: 'nestedProtocol' };
+        // 已有完整区块后又开新块未闭合：多区块边界不明，保持严格。
+        if (pairs > 0) return { kind: 'unclosed' };
+        return { kind: 'complete', content: rawText.slice(start), recoveredUnclosed: true };
+    }
     if (nestedProtocol) return { kind: 'nestedProtocol' };
     if (pairs > 1) return { kind: 'ambiguous' };
     return content === undefined ? { kind: 'absent' } : { kind: 'complete', content };
