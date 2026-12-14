@@ -267,13 +267,13 @@ describe('真实开局变量校准与全量重 Roll', () => {
         expect(rig.story).toHaveBeenCalledTimes(1);
     });
 
-    it('无可核对边界时仍为普通生成失败，不能误显示可 reroll 的补写请求', async () => {
+    it('未闭合命令块容错恢复边界后，非法命令转可 reroll 的定向补写', async () => {
         const rig = createOpeningRig();
         const transport = scriptTransport(['<说明>错误回复，命令未闭合</说明><命令>set 世界.势力列表[0].主角声望 = 999']);
         const opening = rig.start();
         await vi.waitFor(() => expect(rig.requests).toHaveLength(1));
-        expect(rig.requests[0]).toMatchObject({ kind: 'stage', canReroll: false });
-        expect(transport.repairs()).toHaveLength(0);
+        expect(rig.requests[0]).toMatchObject({ kind: 'variable-repair', canReroll: true });
+        expect(transport.repairs()).toHaveLength(1);
         rig.answer(0, 'skip');
         await opening;
         expect(result(rig).history[0].structuredResponse.tavern_commands).toEqual([]);

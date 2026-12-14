@@ -70,7 +70,7 @@ import {
     解析动态世界块,
     解析命令块
 } from './storyResponseParser';
-import { stripVariableOuterHtmlComments } from './variableCommandBlock';
+import { inspectVariableCommandBlock, stripVariableOuterHtmlComments } from './variableCommandBlock';
 
 export interface ConnectionTestResult {
     ok: boolean;
@@ -880,7 +880,11 @@ const 解析变量校准响应 = (rawText: string): { commands: TavernCommand[];
         || 提取首个标签内容(textWithoutThinking, '校准说明')
         || 提取首个标签内容(textWithoutThinking, '校准报告')
         || 提取首个标签内容(textWithoutThinking, '说明');
-    const commandBlock = 提取首个标签内容(textWithoutThinking, '命令');
+    // 未闭合命令块经 inspect 容错补闭合后取其内容，避免整段文本兜底解析混入说明文字。
+    const inspectedBlock = inspectVariableCommandBlock(textWithoutThinking);
+    const commandBlock = inspectedBlock.kind === 'complete'
+        ? inspectedBlock.content
+        : 提取首个标签内容(textWithoutThinking, '命令');
     const reports = 解析动态世界块(reportBlock);
 
     const commands = 解析命令块((commandBlock || textWithoutThinking).trim())

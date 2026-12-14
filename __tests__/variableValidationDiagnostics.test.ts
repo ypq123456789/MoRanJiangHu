@@ -79,8 +79,6 @@ describe('变量校验日志的响应边界', () => {
     });
 
     it.each([
-        ['<命令>不可记录', 'unclosed'],
-        ['<命令>不可记录</命令', 'unclosed'],
         ['<命令>完整段</命令><命令>不可记录', 'unclosed'],
         ['<命令>不可记录<命令>另一段</命令>', 'unclosed'],
         ['不可记录</命令>', 'unexpectedClose'],
@@ -106,6 +104,24 @@ describe('变量校验日志的响应边界', () => {
     });
 });
 
+describe('未闭合命令块容错', () => {
+    it('结尾缺 </命令> 时补闭合取内容', () => {
+        expect(inspectVariableCommandBlock('<说明>校准</说明><命令>set 角色.年龄 = 21'))
+            .toEqual({ kind: 'complete', content: 'set 角色.年龄 = 21', recoveredUnclosed: true });
+    });
+    it('结尾半截闭合标签同样容错，内容截止残片之前', () => {
+        expect(inspectVariableCommandBlock('<命令>set 角色.年龄 = 21</命令'))
+            .toEqual({ kind: 'complete', content: 'set 角色.年龄 = 21', recoveredUnclosed: true });
+    });
+    it('未闭合块内混入协议标签仍严格判定', () => {
+        expect(inspectVariableCommandBlock('<命令>set 角色.年龄 = 21<正文>混入').kind).toBe('nestedProtocol');
+    });
+    it('开局未闭合回复的完整命令可通过逐项核对', () => {
+        expect(inspectOpeningVariableReply('<说明>校准</说明><命令>set 角色.年龄 = 21',
+            [{ action: 'set', key: '角色.年龄', value: 21 }])).toEqual({ slots: [{ command: { action: 'set', key: '角色.年龄', value: 21 } }] });
+    });
+});
+
 describe('开局变量的失败原因', () => {
     it.each([
         ['', /空响应/],
@@ -128,7 +144,7 @@ describe('开局变量的失败原因', () => {
     });
 
     it('区分未闭合、输出上限与接口审核，不把合法空命令误判为失败', () => {
-        expect(inspectOpeningVariableReply('<命令>部分结果', [], { sawDone: false })).toEqual({ reason: expect.stringContaining('标签未正常闭合') });
+        expect(inspectOpeningVariableReply('<命令>部分结果', [], { sawDone: false })).toEqual({ reason: expect.stringContaining('没有收到结束标记') });
         expect(inspectOpeningVariableReply(tagged('[]'), [], { sawDone: true, finishReason: 'length' })).toEqual({ reason: expect.stringContaining('长度上限') });
         expect(inspectOpeningVariableReply(tagged('[]'), [], { sawDone: true, finishReason: 'safety' })).toEqual({ reason: expect.stringContaining('安全规则') });
         expect(inspectOpeningVariableReply(tagged('[]'), [])).toEqual({ slots: [] });
@@ -152,14 +168,26 @@ describe('开局变量的失败原因', () => {
         ]);
     });
 
-    it('格式失败转交真实开局决策；即使日志开着，也不保存未闭合回复的残片', async () => {
+    it('开局命令块未闭合时容错补闭合落地，不再整批拒绝', async () => {
+        const rig = createOpeningRig();
+        setVariableValidationLoggingEnabled(true);
+        vi.mocked(aiClient.请求模型文本).mockResolvedValue('<说明>校准开局</说明><命令>add 角色.金钱.银子 = 7');
+        const opening = rig.start();
+        await vi.waitFor(() => expect(rig.deps.performAutoSave.mock.calls.length + rig.requests.length).toBeGreaterThan(0));
+        expect(rig.requests).toHaveLength(0);
+        await opening;
+        const saved = rig.deps.performAutoSave.mock.calls[0]?.[0];
+        expect(saved.role.金钱.银子).toBe(17);
+    });
+
+    it('未闭合容错不放宽命令校验：残行仍转交开局决策且日志不写残片', async () => {
         const rig = createOpeningRig();
         setVariableValidationLoggingEnabled(true);
         vi.mocked(aiClient.请求模型文本).mockResolvedValue('<说明>说明占位-不记录</说明><命令>set 角色.年龄 = "残片-不记录"');
         const opening = rig.start();
         await vi.waitFor(() => expect(rig.requests).toHaveLength(1));
-        expect(rig.requests[0]).toMatchObject({ kind: 'stage', errorText: expect.stringContaining('<命令> 标签未正常闭合') });
-        expect(diagnosticEntries()).toEqual([expect.objectContaining({ detail: '<命令> 标签未正常闭合，缺少与之配对的 </命令>。' })]);
+        expect(rig.requests[0].kind).toBe('variable-repair');
+        expect(diagnosticEntries().every(entry => !entry.detail.includes('残片-不记录'))).toBe(true);
         expect(rig.deps.performAutoSave).not.toHaveBeenCalled();
         rig.answer(0, 'skip');
         await opening;
@@ -183,16 +211,15 @@ describe('开局变量的失败原因', () => {
         await opening;
     });
 
-    it('普通回合显式未闭合的命令不落地，维持既有自动重试且日志不写残片', async () => {
+    it('普通回合命令块未闭合时容错补闭合解析，不再重试整批', async () => {
         const rig = createOpeningRig();
         setVariableValidationLoggingEnabled(true);
-        vi.mocked(aiClient.请求模型文本).mockResolvedValueOnce('<命令>set 角色.年龄 = 995')
-            .mockResolvedValueOnce(tagged('set 角色.年龄 = 21'));
+        vi.mocked(aiClient.请求模型文本).mockResolvedValueOnce('<命令>set 角色.年龄 = 21');
         const result = await 执行变量模型校准工作流({ playerInput: '等待', parsedResponse: { logs: [], tavern_commands: [] },
             baseState: rig.context, promptPool: [], worldEvolutionEnabled: false }, { apiConfig: rig.deps.apiConfig, gameConfig: rig.deps.gameConfig });
         expect(result?.commands).toEqual([{ action: 'set', key: '角色.年龄', value: 21 }]);
-        expect(vi.mocked(aiClient.请求模型文本)).toHaveBeenCalledTimes(2);
-        expect(diagnosticEntries()).toEqual([expect.objectContaining({ detail: '<命令> 标签未正常闭合，缺少与之配对的 </命令>。' })]);
+        expect(vi.mocked(aiClient.请求模型文本)).toHaveBeenCalledTimes(1);
+        expect(diagnosticEntries()).toHaveLength(0);
     });
 
     it('流式断流且降级失败时保留标签和断流原因，不记录半截响应', async () => {
