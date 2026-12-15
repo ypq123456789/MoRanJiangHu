@@ -1,4 +1,6 @@
 import { runVariableSteps, type VariableStepCache, type VariableStepDetail } from './variableStepRunner';
+import { normalizeStepCommand } from './variableStepContext';
+export { normalizeStepCommand };
 import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, collectVariableCommandSafetyDiagnostics } from './variableCommandValidation';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { normalizeNpcNameKey, isMultilingualNpcName } from '../../utils/npcName';
@@ -29,33 +31,6 @@ import { createOpeningVariableRepairTarget, inspectOpeningVariableReply, type Op
 import { describeVariableCommandBlockIssue, describeVariableReplyInterruption, inspectVariableCommandBlock } from '../../services/ai/variableCommandBlock';
 import { 记录变量校验失败 } from './variableValidationDiagnostics';
 import { 创建开局变量补写执行器, 开局变量补写失败, 开局变量补写复验失败, type 开局变量补写控制, type 开局变量补写摘要, type 重新生成开局变量 } from './openingVariableRepairWorkflow';
-
-// 分步模型常把示例索引误带到 push 末尾。只处理结构确定的一维集合，
-// 不改写 set/delete 或嵌套字段；结果仍须通过原有权限、类型、身份及落地预检。
-export function normalizeStepCommand(command: TavernCommand, state: 变量模型校准参数['baseState']): TavernCommand {
-    if (command.action === 'set' && normalizeStateCommandKey(command.key) === 'gameState.世界.性别比例'
-        && typeof state.世界?.性别比例 === 'string' && command.value && typeof command.value === 'object'
-        && Object.keys(command.value).length === 2) {
-        const { 男, 女 } = command.value;
-        if (Number.isSafeInteger(男) && Number.isSafeInteger(女) && 男 >= 0 && 女 >= 0 && 男 + 女 > 0) {
-            const ratio = /^(\d+):(\d+)$/u.exec(state.世界.性别比例);
-            const same = ratio && Number(ratio[1]) + Number(ratio[2]) > 0 && 男 * Number(ratio[2]) === 女 * Number(ratio[1]);
-            return { ...command, value: same ? state.世界.性别比例 : `${男}:${女}` };
-        }
-    }
-    if (command.action !== 'push') return command;
-    const key = normalizeStateCommandKey(command.key).replace(/^gameState\./u, '').replace(/\[\d+\]$/u, '');
-    const value = command.value;
-    if (key === '环境.环境变量' && Array.isArray(state.环境?.环境变量)) {
-        if (typeof value === 'string' && value.trim()) return { ...command, key, value: { 名称: '环境线索', 描述: value.trim(), 效果: '' } };
-        if (value && typeof value === 'object' && !Array.isArray(value)) return { ...command, key };
-    }
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-        if (key === '社交' && Array.isArray(state.社交) && typeof value.姓名 === 'string' && value.姓名.trim()) return { ...command, key };
-        if (key === '角色.物品列表' && Array.isArray(state.角色?.物品列表) && typeof value.名称 === 'string' && value.名称.trim()) return { ...command, key };
-    }
-    return command;
-}
 
 export { 检测NPC死亡判定风险命令 } from '../../utils/npcDeathGuard';
 
@@ -645,7 +620,7 @@ export const 执行变量模型校准工作流 = async (
     const isEdit = Boolean(params.variableEditRequest?.trim());
     // 在首个 await 前复制；姓名上下文异步读取期间，前台也可能完成文章优化或改变设置。
     const mode = deps.apiConfig?.功能模型占位?.变量生成模式;
-    const split = !isEdit && mode !== 'single' && typeof params.prefetchedRawText !== 'string';
+    let split = !isEdit && mode !== 'single' && typeof params.prefetchedRawText !== 'string';
     if (split || (!isEdit && params.isOpeningRound === true && params.openingVariableRepair)) {
         params = 冻结开局变量输入(params);
         deps = 冻结开局变量输入(deps);
@@ -671,16 +646,19 @@ export const 执行变量模型校准工作流 = async (
         runtimeGameConfig
     );
     let preparedOpeningRequest: ReturnType<typeof textAIService.prepareVariableCalibrationRequest> | undefined;
+    // 分步入口统一走这里：首次分步与省次数预取失败后的全量重 Roll 共用同一套
+    // 并发/额外提示/校验，避免重 Roll 悄悄退回单步而违背玩家选择的变量模式。
+    const runSplitSteps = (stepParams: 变量模型校准参数) => runVariableSteps({
+        params: stepParams, api: variableApi, gameConfig: runtimeGameConfig,
+        concurrency: mode === 'serial' ? 1 : deps.apiConfig?.功能模型占位?.变量生成并发数 ?? 3,
+        extra: [按功能开关过滤提示词内容(
+            构建运行时额外提示词(runtimeGameConfig.额外提示词 || '', undefined), runtimeGameConfig),
+            获取繁体输出指令(runtimeGameConfig)].filter(Boolean).join('\n'),
+        validate: (result, control) => 校验并规整变量结果(result, control, false),
+        checkBatch: commands => collectVariableCommandSafetyDiagnostics(commands, { ...stepParams, npcNameContext })
+    });
     // 在拼接旧的全域规则、审计、世界书和状态 JSON 之前分流。
-    if (split) {
-        return runVariableSteps({
-            params, api: variableApi, gameConfig: runtimeGameConfig,
-            concurrency: mode === 'serial' ? 1 : deps.apiConfig?.功能模型占位?.变量生成并发数 ?? 3,
-            extra: [runtimeExtraPrompt, 获取繁体输出指令(runtimeGameConfig)].filter(Boolean).join('\n'),
-            validate: (result, control) => 校验并规整变量结果(result, control, false),
-            checkBatch: commands => collectVariableCommandSafetyDiagnostics(commands, { ...params, npcNameContext })
-        });
-    }
+    if (split) return runSplitSteps(params);
     const worldPrompt = (() => {
         const hit = (Array.isArray(params.promptPool) ? params.promptPool : []).find((item) => item?.id === 'core_world');
         return typeof hit?.内容 === 'string' ? hit.内容.trim() : '';
@@ -1106,6 +1084,15 @@ export const 执行变量模型校准工作流 = async (
             };
             batchControl.assertCurrent();
             params.signal?.throwIfAborted();
+            // 省次数预取的首批只能单步解析，但全量重 Roll 是独立生成，
+            // 必须回到玩家选择的变量模式（并发/串行分步），不能沿用单步请求。
+            if (typeof prefetchedRawText !== 'string' && mode !== 'single') {
+                split = true;
+                return runSplitSteps({
+                    ...params, prefetchedRawText: undefined, prefetchedFirstRound: undefined,
+                    openingVariableRepair: batchControl, stepCache: undefined
+                });
+            }
             const result = await 请求变量模型('', prefetchedRawText, batchControl);
             return 校验并规整变量结果(result, batchControl, typeof prefetchedRawText === 'string');
         };

@@ -4,9 +4,10 @@ import { executePreparedVariableCalibrationUpdate } from '../../services/ai/text
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import { getVariableStepPrompt } from '../../prompts/runtime/variableSteps';
 import { normalizeStateCommandKey } from '../../utils/stateHelpers';
-import { calculateVariableReviewCapacity } from '../../utils/variableReviewBudget';
+import { calculateVariableReviewCapacity, VariableReviewCapacityError } from '../../utils/variableReviewBudget';
 import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
-import { buildVariableSteps, variablePathOwner, variableStepScope } from './variableStepContext';
+import { buildVariableSteps, normalizeStepCommand, variablePathOwner, variableStepScope } from './variableStepContext';
+import { 执行带完整性校验的请求 } from './streamIntegrity';
 import { 记录变量校验失败 } from './variableValidationDiagnostics';
 import { inspectOpeningVariableReply } from './openingVariableRepair';
 import type { 开局变量补写控制, 重试开局变量补写 } from './openingVariableRepairWorkflow';
@@ -17,8 +18,8 @@ import type { collectVariableCommandSafetyDiagnostics } from './variableCommandV
 function variableFinishReason(error: unknown) {
     return error instanceof Error ? /finish_reason=([a-z_]{1,48})\b/i.exec(error.message)?.[1] : undefined;
 }
-function variableInterruption(finishReason?: string) {
-    return describeVariableReplyInterruption({ finishReason });
+function variableInterruption(end?: { sawDone?: boolean; finishReason?: string }, finishReason?: string) {
+    return describeVariableReplyInterruption(end?.finishReason || end?.sawDone === false ? end : { finishReason });
 }
 
 type Step = ReturnType<typeof buildVariableSteps>[number];
@@ -65,9 +66,16 @@ function prepare(step: Step, opts: Options, control: 开局变量补写控制 | 
     const feedback = hint ? `前次回答未通过：${hint.slice(0, 500)}。纠正错误，重新给出本步骤完整命令，不要继续残缺的命令。` : '';
     const messages = [{ role: 'system' as const, content: system }, { role: 'user' as const, content: step.context }];
     const fits = (candidate: Array<{ role: string; content: string }>) => {
-        const capacity = calculateVariableReviewCapacity({ messages: candidate, model: api.model, maxOutputTokens: 1,
-            metadata: control?.getModelCapacity?.(api), cacheTokenEstimates: false });
-        return capacity.withinBudget || capacity.source === 'fallback';
+        try {
+            const capacity = calculateVariableReviewCapacity({ messages: candidate, model: api.model, maxOutputTokens: 1,
+                metadata: control?.getModelCapacity?.(api), cacheTokenEstimates: false });
+            return capacity.withinBudget || capacity.source === 'fallback';
+        } catch (error) {
+            // 历史回答把重试顶过工程字符上限时只丢历史草稿，仍发送不带历史的重试；
+            // 若基础上下文本身超限，下面的预算检查仍会明确报错。
+            if (error instanceof VariableReviewCapacityError) return false;
+            throw error;
+        }
     };
     // 仅整步重写使用最近一次回答。上下文不足时保留玩家原文，不为历史草稿裁剪事实。
     const retry = feedback && previous ? [...messages, { role: 'assistant' as const, content: previous }, { role: 'user' as const, content: feedback }] : undefined;
@@ -92,11 +100,23 @@ async function requestStep(request: Request, opts: Options, delta?: (text: strin
     };
     arm(firstResponseMs);
     try {
-        const result = await executePreparedVariableCalibrationUpdate(request, controller.signal, delta ? (_chunk, text) => {
-            if (controller.signal.aborted) return;
-            arm(idleMs);
-            delta(text);
-        } : undefined);
+        const send = (stream: boolean, onStreamEnd?: Parameters<typeof executePreparedVariableCalibrationUpdate>[3]) =>
+            executePreparedVariableCalibrationUpdate(request, controller.signal, stream && delta ? (_chunk, text) => {
+                if (controller.signal.aborted) return;
+                arm(idleMs);
+                delta(text);
+            } : undefined, onStreamEnd);
+        // 与旧单步流程一致：流式缺结束标记（sawDone:false）或命中内容过滤时，
+        // 自动改用非流式重发一次，而不是等手动重试再走流式。无流式回调时本就是非流式。
+        const { 结果: result } = await 执行带完整性校验的请求({
+            功能名: '分步变量生成',
+            强制非流式: !delta,
+            重试失败处置: '抛出错误',
+            发起流式请求: options => send(true, options.onStreamEnd),
+            发起非流式请求: () => send(false),
+            // 非流式重试不产生增量，计时切回首响应预算，并清掉截断的流式预览。
+            重试前重置超时: () => { arm(firstResponseMs); delta?.(''); }
+        });
         controller.signal.throwIfAborted();
         return result;
     } catch (error) {
@@ -198,12 +218,14 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
                         params.onStreamDelta?.('', previews.filter(Boolean).join('\n'));
                     } : undefined);
                     assertCurrent();
-                    const interrupted = variableInterruption(reply.openingRequest?.end?.finishReason);
+                    const interrupted = variableInterruption(reply.openingRequest?.end);
                     if (interrupted) throw Object.assign(new Error(interrupted), { 不可重试: true });
                     if (!/^\s*<命令>(?:(?!<\/?命令>)[\s\S])*<\/命令>\s*$/u.test(reply.rawText)) throw new Error('必须且只能返回一个完整的 <命令>...</命令> 块');
                     const inspected = inspectOpeningVariableReply(reply.rawText, reply.commands, reply.openingRequest?.end);
                     if ('reason' in inspected) throw new Error(inspected.reason);
-                    checkScope(step, inspected.slots.map(s => s.command), independent);
+                    // 先规整可纠正的追加命令（push 社交[6] 等），再做分批索引检查；
+                    // 带 issue 的命令与校验层一致不规整。非首批规整后仍会被分批权限拦下。
+                    checkScope(step, inspected.slots.map(s => s.issue ? s.command : normalizeStepCommand(s.command, params.baseState)), independent);
                     if (!control && inspected.slots.some(s => s.issue)) throw new Error('命令缺少合法动作或值');
                     result = await opts.validate(reply, control && { ...control, upstreamOutput: true, onPrepared: retry => { slot.repair = retry; } });
                 }
@@ -218,10 +240,10 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
                 assertCurrent();
                 if (err instanceof Error && err.name === 'AbortError') throw err;
                 const finishReason = reply?.openingRequest?.end?.finishReason || variableFinishReason(err);
-                const interruption = variableInterruption(finishReason);
+                const interruption = variableInterruption(reply?.openingRequest?.end, finishReason);
                 slot.previous = !slot.repair && !interruption && reply?.rawText.trim() && reply.rawText.length <= 32000 ? reply.rawText : undefined;
                 slot.noRetry = !!(err as any)?.不可重试 || !!interruption;
-                slot.error = interruption ? `${interruption}（${finishReason}）` : !reply && !slot.repair && !(err instanceof Error && /超时|预算/u.test(err.message))
+                slot.error = interruption ? `${interruption}（${finishReason}）` : !reply && !slot.repair && !(err instanceof Error && (/超时|预算/u.test(err.message) || err.name === 'StreamIntegrityError'))
                     ? '模型请求失败，请检查接口或稍后重试' : err instanceof Error ? err.message : '校验失败';
                 if (reply) 记录变量校验失败(`分步变量 · ${step.label}`, slot.error, reply.rawText);
             } finally {

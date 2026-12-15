@@ -111,4 +111,44 @@ describe('分域上下文', () => {
         expect(player.context).toContain('测试文本1');
         expect(player.context).not.toMatch(/测试文本[0234]|内力|口渴|隐藏/);
     });
+    it('开局性别硬约束传给所有创建人物步骤，预设图清单与门派梯队按域注入', () => {
+        const p = make();
+        p.isOpeningRound = true;
+        p.openingConfig = { 题材模式: '武侠', 允许生成性别: ['女'], 开局生成同门: true };
+        p.openingTaskContext = {
+            openingPartnerSetupText: '初始伙伴设定',
+            openingConfigText: '- AI 生成角色性别硬约束：本次只允许新生成的 NPC、开局伙伴、组织成员、队友、路人、敌人与任务人物使用这些性别：女。不得生成未允许性别的新角色；不得用“未知性别/待定/不详”绕过限制。'
+        };
+        p.baseState.角色.所属门派ID = 'sect1';
+        p.baseState.玩家门派 = { ID: 'sect1', 名称: '寒山门', 重要成员: [] };
+        p.baseState.战斗 = { 是否战斗中: true, 敌方: [{ 姓名: '对手' }] };
+        p.baseState.任务列表 = [{ 标题: '送信', 当前状态: '进行中' }];
+        const steps = run(p);
+        const byId = (id: string) => steps.filter(step => step.id === id).map(step => step.context).join('\n');
+        for (const id of ['social', 'world', 'battle', 'tasks']) {
+            expect(byId(id), id).toContain('AI 生成角色性别硬约束');
+            expect(byId(id), id).toContain('使用这些性别：女');
+        }
+        for (const id of ['environment', 'player', 'inventory']) expect(byId(id), id).not.toContain('性别硬约束');
+        for (const id of ['inventory', 'social', 'world']) expect(byId(id), id).toContain('预设图物品优先');
+        expect(byId('environment')).not.toContain('预设图物品优先');
+        expect(byId('world')).toContain('8 个层级每层至少 1 名具名成员');
+        expect(byId('world')).toContain('`掌门` 严格只有 1 名');
+        expect(byId('social')).not.toContain('门派梯队初始化');
+    });
+    it('世界书按领域选规则时保留命中行之后的正文续行', () => {
+        const p = make();
+        p.worldbooks = [{ id: 'book', 标题: '测试', 启用: true, 条目: [{
+            id: 'rule', 标题: '自定义规则', 启用: true, 作用域: ['variable_calibration'], 注入模式: 'always',
+            内容: 'NPC 好感规则：\n增量固定为五点，不得重复累计。\n天气变化时同步更新时辰。'
+        }] }];
+        p.parsedResponse.t_var_plan = '更新 NPC 好感；天气转阴';
+        const steps = run(p);
+        const social = steps.find(step => step.id === 'social')!.context;
+        expect(social).toContain('NPC 好感规则');
+        expect(social).toContain('增量固定为五点');
+        expect(social).not.toContain('天气变化时同步更新时辰');
+        expect(steps.find(step => step.id === 'environment')!.context).toContain('天气变化时同步更新时辰');
+    });
+
 });

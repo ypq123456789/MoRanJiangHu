@@ -1,4 +1,6 @@
 import type { 变量模型校准参数 } from './variableModelWorkflow';
+import type { TavernCommand } from '../../types';
+import { 构建预设图物品优先提示词 } from '../../prompts/runtime/presetItemNames';
 import { variableStepIds, type VariableStepId } from '../../prompts/runtime/variableSteps';
 import { 构建数值公式速查提示词, 构建难度速查提示词 } from '../../prompts/runtime/variableCalibrationReference';
 import { normalizeStateCommandKey } from '../../utils/stateHelpers';
@@ -59,6 +61,34 @@ export function variablePathOwner(path: string, worldEvolutionEnabled = true): V
         case '玩家门派': return 'world';
         case '世界': return worldFields(worldEvolutionEnabled).includes(field) ? 'world' : undefined;
     }
+}
+
+// 分步模型常把示例索引误带到 push 末尾。只处理结构确定的一维集合，
+// 不改写 set/delete 或嵌套字段；结果仍须通过原有权限、类型、身份及落地预检。
+// 放在本模块供分批权限检查在校验前先规整，避免 push 社交[6] 这类可纠正追加被误判越批。
+export function normalizeStepCommand(command: TavernCommand, state: 变量模型校准参数['baseState']): TavernCommand {
+    if (command.action === 'set' && normalizeStateCommandKey(command.key) === 'gameState.世界.性别比例'
+        && typeof state.世界?.性别比例 === 'string' && command.value && typeof command.value === 'object'
+        && Object.keys(command.value).length === 2) {
+        const { 男, 女 } = command.value;
+        if (Number.isSafeInteger(男) && Number.isSafeInteger(女) && 男 >= 0 && 女 >= 0 && 男 + 女 > 0) {
+            const ratio = /^(\d+):(\d+)$/u.exec(state.世界.性别比例);
+            const same = ratio && Number(ratio[1]) + Number(ratio[2]) > 0 && 男 * Number(ratio[2]) === 女 * Number(ratio[1]);
+            return { ...command, value: same ? state.世界.性别比例 : `${男}:${女}` };
+        }
+    }
+    if (command.action !== 'push') return command;
+    const key = normalizeStateCommandKey(command.key).replace(/^gameState\./u, '').replace(/\[\d+\]$/u, '');
+    const value = command.value;
+    if (key === '环境.环境变量' && Array.isArray(state.环境?.环境变量)) {
+        if (typeof value === 'string' && value.trim()) return { ...command, key, value: { 名称: '环境线索', 描述: value.trim(), 效果: '' } };
+        if (value && typeof value === 'object' && !Array.isArray(value)) return { ...command, key };
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (key === '社交' && Array.isArray(state.社交) && typeof value.姓名 === 'string' && value.姓名.trim()) return { ...command, key };
+        if (key === '角色.物品列表' && Array.isArray(state.角色?.物品列表) && typeof value.名称 === 'string' && value.名称.trim()) return { ...command, key };
+    }
+    return command;
 }
 
 const cues: Record<VariableStepId, RegExp> = {
@@ -169,15 +199,46 @@ export function buildVariableSteps(params: 变量模型校准参数, gameConfig:
             const title = entry.标题.split(' / ').pop() || '';
             if (!applicable(entry.标题)) continue;
             const targeted = variableStepIds.some(domain => cues[domain].test(title));
-            const lines = 按功能开关过滤提示词内容(entry.内容, config).split('\n').filter(line => applicable(line) && cues[id].test(targeted ? title : line));
-            if (!targeted && !lines.length && !variableStepIds.some(domain => cues[domain].test(entry.内容))) {
-                // 明确启用于变量作用域但无法判域的自定义全局约束不能静默丢弃。
-                lines.push(...按功能开关过滤提示词内容(entry.内容, config).split('\n').filter(applicable));
+            const contentLines = 按功能开关过滤提示词内容(entry.内容, config).split('\n');
+            let lines: string[];
+            if (targeted) {
+                lines = contentLines.filter(line => applicable(line) && cues[id].test(title));
+            } else {
+                // 规则常是「标题行 + 正文续行」：只取命中行会丢掉正文。
+                // 命中本域后保留后续续行，直到出现明确属于其他领域的行。
+                lines = [];
+                let continuing = false;
+                for (const line of contentLines) {
+                    if (!applicable(line)) { continuing = false; continue; }
+                    if (cues[id].test(line)) { lines.push(line); continuing = true; }
+                    else if (continuing && !variableStepIds.some(domain => domain !== id && cues[domain].test(line))) lines.push(line);
+                    else continuing = false;
+                }
+                if (!lines.length && !variableStepIds.some(domain => cues[domain].test(entry.内容))) {
+                    // 明确启用于变量作用域但无法判域的自定义全局约束不能静默丢弃。
+                    lines.push(...contentLines.filter(applicable));
+                }
             }
             if (lines.length) rules.push(`${title}：${lines.join('\n')}`);
         }
         return [...new Set(rules)].join('\n');
     };
+    // 开局性别硬约束只随 openingConfigText 下发；分步时须传给所有会创建人物的步骤
+    // （社交/门派成员/敌方/任务人物），不能只给社交的原始性别列表。
+    // openingConfigText 已提供但为空表示配置约束被关闭，不得再用 setup 列表重新施加。
+    const genderConstraint = (() => {
+        if (!opening) return '';
+        const fromText = initial?.openingConfigText?.split('\n').find(line => line.includes('AI 生成角色性别硬约束'));
+        if (fromText) return fromText.replace(/^\s*-\s*/u, '');
+        if (initial?.openingConfigText !== undefined) return '';
+        const allowed = [...new Set(list(setup?.允许生成性别).filter(g => ['男', '女', '男娘', '扶她'].includes(g)))];
+        return allowed.length
+            ? `AI 生成角色性别硬约束：本次只允许新生成的 NPC、开局伙伴、组织成员、队友、路人、敌人与任务人物使用这些性别：${allowed.join('、')}。不得生成未允许性别的新角色；不得用“未知性别/待定/不详”绕过限制。`
+            : '';
+    })();
+    // 预设图名称清单只注入会新建物品的步骤（物品/NPC 装备背包/门派兑换），且分批时只有首批能新建。
+    let presetItemPrompt: string | undefined;
+    const getPresetItemPrompt = () => presetItemPrompt ??= 构建预设图物品优先提示词(setup);
     const modeFacts: Record<VariableStepId, unknown> = {
         environment: pick(mode.time, ['calendarName', 'displayFormat', 'progressionPrompt']),
         player: pick(mode.ability, ['primaryAxis', 'attributePointRules', 'progressionNames']),
@@ -243,6 +304,11 @@ export function buildVariableSteps(params: 变量模型校准参数, gameConfig:
             const registry = (social || inventory) && i === 0 ? source.flatMap((p: any, index) => indices.includes(index) ? [] : [[index, p?.id || p?.ID, p?.姓名 || p?.名称]]) : [];
             const context = [
                 common,
+                i === 0 && genderConstraint && ['social', 'world', 'battle', 'tasks'].includes(id)
+                    && `【生成性别硬约束】${genderConstraint}主角性别保持建档值。`,
+                opening && id === 'world' && hasSect
+                    && '【开局门派梯队初始化】已有所属门派时，`玩家门派.重要成员[]` 必须补全完整晋升梯队：`杂役弟子、外门弟子、内门弟子、真传弟子、执事、长老、副掌门、掌门` 8 个层级每层至少 1 名具名成员，最高层级的 `掌门` 严格只有 1 名（已有掌门不得再新增第二名）；已有成员按原索引保留，只补缺失层级，不得只保留主角本人。',
+                i === 0 && ['inventory', 'social', 'world'].includes(id) && getPresetItemPrompt(),
                 (social || inventory) && `【${root}原索引详档】${JSON.stringify(Object.fromEntries(rows.map(r => [`${root}[${r.index}]`, r.data])))}`,
                 registry.length && `【其余只读防重索引：序号、ID、名称】${JSON.stringify(registry)}`,
                 batch && `【分批权限】仅处理${root}原索引${JSON.stringify(indices)}；${batch.first ? '仅本批允许新建和处理其他本域路径。' : '不得新建或处理其他路径。'}`,

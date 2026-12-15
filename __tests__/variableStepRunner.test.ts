@@ -8,8 +8,18 @@ import { 创建变量校准协调器 } from '../hooks/useGame/variableCalibratio
 vi.mock('../services/ai/chatCompletionClient', async original => ({
     ...await original<typeof import('../services/ai/chatCompletionClient')>(), 请求模型文本: vi.fn()
 }));
+const capacityGate = vi.hoisted(() => ({ throwOnHistory: false }));
+vi.mock('../utils/variableReviewBudget', async original => {
+    const actual = await original<typeof import('../utils/variableReviewBudget')>();
+    return { ...actual, calculateVariableReviewCapacity: (params: any) => {
+        if (capacityGate.throwOnHistory && params.messages.length > 2) {
+            throw new actual.VariableReviewCapacityError('变量审查上下文过大：超过工程字符安全上限，未发起请求。');
+        }
+        return actual.calculateVariableReviewCapacity(params);
+    } };
+});
 const model = vi.mocked(请求模型文本);
-afterEach(() => { model.mockReset(); vi.restoreAllMocks(); });
+afterEach(() => { model.mockReset(); capacityGate.throwOnHistory = false; vi.restoreAllMocks(); });
 const block = (cmd = '') => `<命令>${cmd}</命令>`;
 const custom = (opening: boolean) => variableStepIds.map(id => ({ 槽位ID: variableStepSlot(id, opening), 启用: true, 内容: `STEP:${id}` }));
 function fixture(mode?: string) {
@@ -254,4 +264,68 @@ describe('分步变量实际请求与结算', () => {
         expect(Math.max(...lengths)).toBeLessThan(old * 0.3);
         console.info(genre, { old, lengths, total: lengths.reduce((a,b) => a+b,0) });
     });
+    it('流式缺结束标记时自动非流式重发该步，降级仍失败则保留可重试错误', async () => {
+        const f = fixture();
+        f.params.onStreamDelta = vi.fn();
+        let envCalls = 0;
+        model.mockImplementation(async (_, msgs, options) => {
+            if (!msgs[0].content.includes('STEP:environment')) return answer(msgs[0].content);
+            envCalls++;
+            if (options.streamOptions?.stream) {
+                options.streamOptions?.onStreamEnd?.({ sawDone: false, accumulatedLength: 4 });
+                return '<命令>set 环境.具体地点 = "截断"';
+            }
+            return answer(msgs[0].content);
+        });
+        const result = await f.run();
+        expect(result?.commands.map(c => c.key)).toEqual(['环境.具体地点', '角色.金钱.银子']);
+        expect(envCalls).toBe(2);
+        const envOptions = model.mock.calls.filter(([, m]) => m[0].content.includes('STEP:environment')).map(([, , o]) => o.streamOptions?.stream);
+        expect(envOptions).toEqual([true, false]);
+
+        const g = fixture();
+        g.params.onStreamDelta = vi.fn();
+        model.mockReset();
+        model.mockImplementation(async (_, msgs, options) => {
+            if (!msgs[0].content.includes('STEP:environment')) return answer(msgs[0].content);
+            if (options.streamOptions?.stream) {
+                options.streamOptions?.onStreamEnd?.({ sawDone: false, accumulatedLength: 4 });
+                return '<命令>set';
+            }
+            throw new Error('非流式接口不可用');
+        });
+        const error: any = await g.run().catch(e => e);
+        expect(error.message).toMatch(/环境与时间.*非流式重新生成仍失败/);
+        expect(error.不可重试).toBeFalsy();
+    });
+    it('分批首批 push 带下一索引先规整再查分批权限', async () => {
+        const f = fixture('serial');
+        f.params.baseState.社交 = Array.from({ length: 14 }, (_, i) => ({ id: `npc${i}`, 姓名: `旅客${i}`, 是否在场: true })) as any;
+        let socialCalls = 0;
+        model.mockImplementation(async (_, msgs) => {
+            if (!msgs[0].content.includes('STEP:social')) return answer(msgs[0].content);
+            socialCalls++;
+            return block(socialCalls === 1 ? 'push 社交[6] = {"id":"new","姓名":"新客","性别":"女","是否在场":true}' : '');
+        });
+        const result = await f.run();
+        expect(result?.commands).toContainEqual(expect.objectContaining({ action: 'push', key: '社交' }));
+        expect(socialCalls).toBe(3);
+    });
+    it('历史回答顶过字符上限时丢弃历史、仍发送不带历史的重试', async () => {
+        const f = fixture();
+        let playerCalls = 0;
+        model.mockImplementation(async (_, msgs) => {
+            if (!msgs[0].content.includes('STEP:player')) return answer(msgs[0].content);
+            playerCalls++;
+            return block(playerCalls === 1 ? 'set 角色.年龄 = "21"' : 'set 角色.年龄 = 21');
+        });
+        await expect(f.run()).rejects.toThrow();
+        capacityGate.throwOnHistory = true;
+        const result = await f.run();
+        expect(result?.commands).toContainEqual(expect.objectContaining({ key: '角色.年龄', value: 21 }));
+        const retry = model.mock.calls.at(-1)![1];
+        expect(retry.map(m => m.role)).toEqual(['system', 'user']);
+        expect(retry[1].content).toContain('前次回答未通过');
+    });
+
 });
