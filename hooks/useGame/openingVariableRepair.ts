@@ -519,6 +519,15 @@ export const createOpeningVariableRepairTarget = (input: {
     const add = (key: string) => { if (isWritableKey(key)) scopes.add(key); };
     // 整根强制改成小范围的字段写入。任务奖励可由下方的专门规则仅修改占位字段。
     const path = readPath(originalKey);
+    // push 误指数组元素时只能追加到已存在的数组，不能用 set 覆盖那个元素。
+    if (path && command.action === 'push' && typeof path.at(-1) === 'number' && !rewardOnly) {
+        const parent = path.slice(0, -1);
+        const key = writePath(parent);
+        if (['gameState.社交', 'gameState.角色.物品列表', 'gameState.环境.环境变量'].includes(key)
+            && Array.isArray(readOwnPathValue(baseState, parent)) && !Array.isArray(readOwnPathValue(baseState, path)) && isWritableKey(key)) {
+            return { ...fallback, paths: [key], appendPath: key };
+        }
+    }
     if (path && (path.length > 1 || command.action === 'push' || rewardOnly)) add(originalKey);
     if (path && command.action === 'set' && isRecord(command.value) && !rewardOnly) {
         // 不因一条坏命令扩大到其未提及的字段，候选仍会经过正式登记、冲突和保护校验。
@@ -530,6 +539,9 @@ export const createOpeningVariableRepairTarget = (input: {
 
     if (issues.some(issue => issue.code === 'unregisteredPath') && !rewardOnly) {
         if (path && readOwnPathValue(baseState, path) === undefined) {
+            scopes.delete(originalKey);
+            // 不将未登记的场所账本改写到别的世界字段。
+            if (originalKey === 'gameState.世界.场所交易账本') return fallback;
             const parent = path.slice(0, -1);
             const owner = readOwnPathValue(baseState, parent);
             if (path.length > 1 && isRecord(owner) && typeof path.at(-1) === 'string') {

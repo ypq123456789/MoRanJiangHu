@@ -37,6 +37,7 @@ import { 核心_思维链, } from '../prompts/core/cot';
 import { 核心_思维链_女主规划版, 核心_思维链_NTL女主规划版 } from '../prompts/core/cotHeroine';
 import { 核心_女主剧情规划, 核心_女主剧情规划_NTL } from '../prompts/core/heroinePlan';
 import { 核心_女主剧情规划_思考, 核心_女主剧情规划_思考_NTL } from '../prompts/core/heroinePlanCot';
+import { variableStepTemplates } from '../prompts/runtime/variableSteps';
 import { 构建变量模型系统提示词, 构建变量模型用户附加规则提示词 } from '../prompts/runtime/variableModel';
 import { 写作_风格 } from '../prompts/writing/style';
 import { 写作_避免极端情绪 } from '../prompts/writing/emotionGuard';
@@ -580,6 +581,15 @@ export const 创建内置预设世界书 = (): 世界书结构 => {
                 作用域: ['main'],
                 内容: 构建变量校准提示词({ worldEvolutionEnabled: true })
             }),
+            ...variableStepTemplates.map(({ slot, title, content }) => 创建内置预设条目({
+                id: slot,
+                内置槽位: slot,
+                标题: title,
+                内置分类: '变量生成',
+                类型: 'system_rule',
+                作用域: ['variable_calibration'],
+                内容: content
+            })),
             创建内置预设条目({
                 id: 世界书本体槽位.变量模型系统_常规,
                 内置槽位: 世界书本体槽位.变量模型系统_常规,

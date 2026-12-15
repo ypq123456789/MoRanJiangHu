@@ -55,7 +55,8 @@ const ActiveFailureModal: React.FC<{ failure: OpeningFailureDisplay; onDecision:
     const titleId = useId(), descriptionId = useId();
     const repair = failure.stageId === 'variable' && failure.kind === 'variable-repair' && failure.canReroll;
     const stageLabel = failure.stageLabel.startsWith('开局') ? failure.stageLabel : `开局${failure.stageLabel}`;
-    const heading = repair ? '开局变量补写失败' : failure.stageId === 'variable' ? '开局变量生成失败' : `${stageLabel}失败`;
+    const split = repair && stageLabel === '开局变量分步生成';
+    const heading = split ? '开局变量分步生成失败' : repair ? '开局变量补写失败' : failure.stageId === 'variable' ? '开局变量生成失败' : `${stageLabel}失败`;
 
     useEffect(() => {
         const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -120,14 +121,15 @@ const ActiveFailureModal: React.FC<{ failure: OpeningFailureDisplay; onDecision:
                     <p>本阶段第 {failure.manualAttempt} 次尝试</p>
                     <div className="opening-stage-failure-error" role="region" aria-label="失败详情" tabIndex={0}>{failure.errorText}</div>
                     {repair ? <>
-                        <p><strong>重试补写：</strong>保留通过校验的命令，继续修复剩余失败项。</p>
-                        <p><strong>全量重 Roll 变量：</strong>放弃本批变量及补写结果，按原初始化上下文重新生成全部开局变量；保留开局正文，将重新消耗一次完整变量生成额度。</p>
+                        {split ? <p><strong>重试失败步骤：</strong>保留已完成的步骤，只重新请求或补写失败项。</p>
+                            : <p><strong>重试补写：</strong>保留通过校验的命令，继续修复剩余失败项。</p>}
+                        <p><strong>全量重 Roll 变量：</strong>放弃本批变量及补写结果，按原初始化上下文重新生成全部开局变量；保留开局正文，{split ? '将再次发起多个请求。' : '将重新消耗一次完整变量生成额度。'}</p>
                         <p><strong>跳过：</strong>本批变量不会写入，继续后续阶段。</p>
                     </> : <p>重试会重新执行当前阶段；跳过会放弃本阶段结果，继续后续阶段。</p>}
                 </div>
                 <div className="opening-stage-failure-actions" data-repair={repair}>
                     <GameButton type="button" className="opening-stage-failure-action" disabled={deciding} onClick={() => decide('retry')}>
-                        {repair ? '重试补写' : '重试'}
+                        {split ? '重试失败步骤' : repair ? '重试补写' : '重试'}
                     </GameButton>
                     {repair && <GameButton type="button" variant="secondary" className="opening-stage-failure-action" disabled={deciding} onClick={() => decide('reroll')}>
                         全量重 Roll 变量

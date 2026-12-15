@@ -37,7 +37,7 @@ export const createOpeningRig = (options: {
     const path = options.path || 'v2';
     const api = { id: 'main', 名称: '测试主剧情', baseUrl: 'https://opening.test/v1', apiKey: 'mock-only', model: 'test-model', 供应商: 'openai', 协议覆盖: 'auto', maxTokens: 8192 } as any;
     const configs = [api, ...['polish', 'variable', 'world', 'planning', 'map'].map(id => ({ ...api, id, 名称: id, baseUrl: `https://${id}.test/v1` }))];
-    const feature: any = { 变量计算独立模型开关: true, 变量计算渠道ID: 'variable', 变量计算使用模型: api.model,
+    const feature: any = { 变量生成模式: 'single', 变量计算独立模型开关: true, 变量计算渠道ID: 'variable', 变量计算使用模型: api.model,
         文章优化独立模型开关: Boolean(options.polish), 文章优化渠道ID: 'polish', 文章优化使用模型: api.model,
         世界演变功能启用: Boolean(options.postStages), 世界演变独立模型开关: true, 世界演变渠道ID: 'world', 世界演变使用模型: api.model,
         规划分析功能启用: Boolean(options.postStages), 规划分析独立模型开关: true, 规划分析渠道ID: 'planning', 规划分析使用模型: api.model,

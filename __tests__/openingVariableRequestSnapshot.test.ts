@@ -37,7 +37,7 @@ const 创建夹具 = (prefetchedRawText?: string) => {
         apiConfig: {
             configs: [{ id: 'main', 名称: '快照接口', apiKey: 'fixture', model: 'snapshot-model', baseUrl: 'https://example.test/v1',
                 供应商: 'openai', 协议覆盖: 'auto', maxTokens: 2048, temperature: 0.7, topP: 0.8, 自定义请求头: [{ 名称: 'X-Fixture', 值: 'original' }] }],
-            activeConfigId: 'main', 功能模型占位: { 变量计算独立模型开关: true, 变量计算渠道ID: 'main', 变量计算使用模型: 'snapshot-model' }
+            activeConfigId: 'main', 功能模型占位: { 变量生成模式: 'single', 变量计算独立模型开关: true, 变量计算渠道ID: 'main', 变量计算使用模型: 'snapshot-model' }
         }, gameConfig: { 启用NSFW模式: false, 启用饱腹口渴系统: false, 启用修炼体系: false, 独立APIGPT模式: { 变量生成: false } }
     };
     return { params, deps, control, full: () => { expect(full).toBeTypeOf('function'); return full!; } };
@@ -117,6 +117,27 @@ describe('开局变量首次请求快照与全量执行器', () => {
         await expect(fixture.full()(新批控制())).rejects.toThrow('全量网络错误');
         await fixture.full()(新批控制());
         expect(请求快照()).toEqual([first, first, first]);
+    });
+
+
+    it('省次数预取后的全量重 Roll 回到玩家选择的分步模式', async () => {
+        const fixture = 创建夹具(完整输出('add 角色.当前精力 = 2'));
+        fixture.deps.apiConfig.功能模型占位.变量生成模式 = 'parallel';
+        const initial = await 执行变量模型校准工作流(fixture.params, fixture.deps);
+        expect(initial?.commands[0].value).toBe(2);
+        expect(请求模型文本).not.toHaveBeenCalled();
+        vi.mocked(请求模型文本).mockResolvedValue('<命令></命令>');
+        const next = { ...新批控制(), onFullGenerationPrepared: vi.fn() };
+        const result = await fixture.full()(next);
+        expect(result.commands).toEqual([]);
+        // 分步模式按领域发多个独立请求，而不是旧的单步全量请求。
+        expect(vi.mocked(请求模型文本).mock.calls.length).toBeGreaterThan(1);
+        for (const [, messages] of vi.mocked(请求模型文本).mock.calls) {
+            expect(messages.map(m => m.role)).toEqual(['system', 'user']);
+            expect(messages[0].content).toContain('可写范围');
+        }
+        // 新批次重新注册全量入口，后续重 Roll 仍走分步。
+        expect(next.onFullGenerationPrepared).toHaveBeenCalledTimes(1);
     });
 
     it('每次全量独立建立 repair 并只调用该批 control，校验仍使用冻结基态', async () => {

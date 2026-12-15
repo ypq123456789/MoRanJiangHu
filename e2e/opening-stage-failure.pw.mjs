@@ -60,7 +60,7 @@ async function prepare(page, theme, parallel) {
     await page.evaluate(async ({ theme, parallel, preset }) => {
         const channel = (id, model) => ({ id, 名称: `HTTP模拟-${id}`, 供应商: 'openai_compatible', 协议覆盖: 'openai', baseUrl: `${location.origin}/e2e-model/${id}/v1`, apiKey: 'mock-only', model, maxTokens: 8192 });
         const api = { activeConfigId: 'main', configs: [channel('main', 'opening-story'), channel('variable', 'opening-variable'), channel('polish', 'opening-polish')], 功能模型占位: {
-            主剧情使用模型: 'opening-story', 变量计算独立模型开关: true, 变量计算渠道ID: 'variable', 变量计算使用模型: 'opening-variable', 变量计算非流式输出: true,
+            主剧情使用模型: 'opening-story', 变量生成模式: 'single', 变量计算独立模型开关: true, 变量计算渠道ID: 'variable', 变量计算使用模型: 'opening-variable', 变量计算非流式输出: true,
             文章优化独立模型开关: parallel, 文章优化渠道ID: 'polish', 文章优化使用模型: parallel ? 'opening-polish' : '', 文章优化非流式输出: true,
             世界演变功能启用: false, 规划分析功能启用: false, 地图生成功能启用: false, 文生图功能启用: false, 省次数模式启用: false
         } };

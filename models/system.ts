@@ -289,6 +289,8 @@ export interface 功能模型占位配置结构 {
     世界演变功能启用: boolean;
     世界演变独立模型开关: boolean;
     变量计算独立模型开关: boolean;
+    变量生成模式: 'parallel' | 'serial' | 'single';
+    变量生成并发数: number;
     规划分析功能启用: boolean;
     规划分析独立模型开关: boolean;
     女主规划独立模型开关: boolean;

@@ -1,5 +1,6 @@
 
 import React from 'react';
+import type { VariableStepEditorProps } from './VariableStepEditor';
 import type { VariableReviewActions } from '../../../hooks/useGame/variableReviewActions';
 import { OrnateBorder } from '../../ui/decorations/OrnateBorder';
 import { lazyImportWithReload } from '../../../utils/lazyImportWithReload';
@@ -67,7 +68,7 @@ type ContextSnapshot = {
     }>;
 };
 
-interface Props {
+interface Props extends VariableStepEditorProps {
     activeTab: SettingsTab;
     onTabChange: (tab: SettingsTab) => void;
     onClose: () => void;
@@ -128,7 +129,7 @@ interface Props {
 
 const SettingsModal: React.FC<Props> = ({ 
     activeTab, onTabChange, onClose,
-    variableReviewActions, variableReviewRevision,
+    variableReviewActions, variableReviewRevision, builtinPromptEntries, onSaveBuiltinPromptEntries,
     apiConfig, visualConfig, gameConfig, memoryConfig, prompts, festivals, currentTheme, history, memorySystem, socialList, runtimeState, gameInitialTime, currentGameTime, journeyDayCount, currentStory, openingConfig, contextSnapshot, 当前叙事平静值 = null,
     onSaveApi, onSaveVisual, onSaveGame, onSaveMemory, onDeleteMemory, onRefineMemories, onRegenerateMapFromMemory, onCreateNpc, onSaveNpc, onDeleteNpc, onRestoreNpcBackup, onStartNpcMemorySummary, npcMemorySummaryQueueLength = 0, npcMemorySummaryError = '', onUploadNpcImage, onReplaceVariableSection, onApplyVariableCommand, onRepairGameInitialTime, onUpdatePrompts, onUpdateFestivals, onThemeChange,
     onReturnToHome, isHome, returnHomeSaving = false, requestConfirm
@@ -217,7 +218,10 @@ const SettingsModal: React.FC<Props> = ({
         if (activeTab === 'polish') return <PolishModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'role_chat') return <RoleChatModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'world_evolution') return <WorldEvolutionModelSettings settings={apiConfig} onSave={onSaveApi} />;
-        if (activeTab === 'variable_model') return <VariableModelSettings settings={apiConfig} onSave={onSaveApi} />;
+        if (activeTab === 'variable_model') return <VariableModelSettings
+            settings={apiConfig} onSave={onSaveApi} requestConfirm={requestConfirm}
+            builtinPromptEntries={builtinPromptEntries} onSaveBuiltinPromptEntries={onSaveBuiltinPromptEntries}
+        />;
         if (activeTab === 'planning_model') return <PlanningModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'independent_api_gpt' && gameConfig && onSaveGame) return <IndependentApiGptModeSettings settings={gameConfig} onSave={onSaveGame} />;
         if (activeTab === 'novel_decomposition') return <NovelDecompositionApiSettings settings={apiConfig} onSave={onSaveApi} />;

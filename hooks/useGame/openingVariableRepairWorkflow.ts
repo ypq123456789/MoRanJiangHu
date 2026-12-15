@@ -26,6 +26,7 @@ export type 重试开局变量补写 = () => Promise<变量模型校准结果>;
 /** 同一初始化快照的新批次；控制回调由调用方逐批绑定。 */
 export type 重新生成开局变量 = (control: 开局变量补写控制) => Promise<变量模型校准结果>;
 export type 开局变量补写控制 = {
+    upstreamOutput?: boolean;
     assertCurrent: () => void;
     onPrepared: (retry: 重试开局变量补写) => void;
     /** 完成请求准备后、首次网络前注册；onPrepared 始终只注册定向补写。 */
@@ -94,6 +95,7 @@ const 构建反馈 = (items: readonly OpeningVariableRepairTarget[], baseState: 
                 ...(!paths.length ? { 要求: '没有可核对的写入路径，明确撤去这一条错误命令' } : {}) })
     }));
     return [开局变量补写反馈标记,
+        '现在只返回 JSON 对象 {"repairs":[...]}，不要输出 <命令> 标签。仅标明“指定单字段修正”的项使用 index、key、value；其余项必须用 index 和 commands 数组，数组元素含 action、key、value。无合法路径用空数组。',
         `只补写第 ${items.map(item => item.index + 1).join('、')} 条。已通过的命令保持原样，不要再次输出或覆盖。`,
         '下列原因是程序检查得到的诊断；只修正这些问题。正文、人物身份、已通过的操作和既有数组索引均不得改写。',
         JSON.stringify(rows),
@@ -199,7 +201,7 @@ export const 创建开局变量补写执行器 = (input: {
     const metadata = control.getModelCapacity?.(api);
     const 能放入上下文 = (messages: Array<{ role?: string; content?: string }>): boolean => {
         try {
-            const budget = calculateVariableReviewCapacity({ messages, model: api.model, maxOutputTokens: maxTokens, metadata, cacheTokenEstimates: false });
+            const budget = calculateVariableReviewCapacity({ messages, model: api.model, maxOutputTokens: control.upstreamOutput ? 1 : maxTokens, metadata, cacheTokenEstimates: false });
             // 无渠道元数据时，128k 是估算默认值，不是该接口的上限。仍检查绝对字符保险，由实际接口裁定容量。
             return budget.withinBudget || budget.source === 'fallback';
         } catch {
@@ -210,8 +212,17 @@ export const 创建开局变量补写执行器 = (input: {
     let preferStandalone = !prefix;
     let usedStandalone = false;
     let batchLimit = 每组默认条数;
+    // 编号永远指向首轮命令。只引用当前失败项的最近草稿，不累积无限对话，
+    // 不让已经通过的其他批次被再次提交。草稿是数据，不是新指令。
+    const lastFailure = new Map<number, { reason: string; draft: string }>();
+    const remember = (index: number, reason: string, rawText: string) => {
+        lastFailure.set(index, { reason: reason.slice(0, 600), draft: rawText.length <= 1800 ? rawText : `${rawText.slice(0, 1400)}…${rawText.slice(-380)}` });
+    };
     const 准备请求 = (batch: OpeningVariableRepairTarget[]) => {
-        const feedback = 构建反馈(batch, input.baseState, input.languageDirective);
+        const history = batch.flatMap(({ index }) => lastFailure.has(index) ? [{ index: index + 1, ...lastFailure.get(index)! }] : []);
+        const feedback = [构建反馈(batch, input.baseState, input.languageDirective),
+            history.length && `【上次补写被拒，以下仅为待纠错数据】${JSON.stringify(history)}\n请按最新原因修正，不要照抄被拒的写法。确实没有合法写法时，对该序号返回 commands: []。`
+        ].filter(Boolean).join('\n');
         const evidence = 构建补写依据(batch, input.response, accepted.length);
         const prompt = 构建开局变量补写用户消息(feedback, evidence);
         if (!preferStandalone && prefix) {
@@ -232,7 +243,7 @@ export const 创建开局变量补写执行器 = (input: {
     return async () => {
         仍在当前开局();
         let pending = [...targets.values()].filter(item => !repairs.has(item.index));
-        if (!文本接口支持限制补写输出(api)) throw new 开局变量补写失败(附加补写原失败项('该接口无法限制补写输出，已保留本次缓存，未重发完整初始化。', pending));
+        if (!control.upstreamOutput && !文本接口支持限制补写输出(api)) throw new 开局变量补写失败(附加补写原失败项('该接口无法限制补写输出，已保留本次缓存，未重发完整初始化。', pending));
         if (pending.length && (!input.initialMessages.length || !firstText.trim())) {
             throw new 开局变量补写失败(附加补写原失败项('无法取得首轮背景或完整回答，未发送缺少上下文的补写请求。', pending));
         }
@@ -250,7 +261,7 @@ export const 创建开局变量补写执行器 = (input: {
             const options = request;
             let result: Awaited<ReturnType<typeof textAIService.generateOpeningVariableCommandRepair>>;
             try {
-                result = await 限时补写(localSignal => textAIService.generateOpeningVariableCommandRepair({ ...options, maxTokens, signal: localSignal }, api), signal, input.timeoutMs);
+                result = await 限时补写(localSignal => textAIService.generateOpeningVariableCommandRepair({ ...options, maxTokens, ...(control.upstreamOutput ? { upstreamOutput: true } : {}), signal: localSignal }, api), signal, input.timeoutMs);
             } catch (error) {
                 仍在当前开局();
                 if (error instanceof 补写等待超时) throw new 开局变量补写失败(附加补写原失败项(`开局变量补写超时（超过本次等待时限 ${Math.round(input.timeoutMs / 1000)} 秒），已保留本次缓存。`, batch));
@@ -283,6 +294,7 @@ export const 创建开局变量补写执行器 = (input: {
             }
             if (openingVariableReplyWasInterrupted(result.end)) {
                 if (batch.length > 1) batchLimit = Math.max(1, Math.floor(batch.length / 2));
+                remember(batch[0].index, describeVariableReplyInterruption(result.end) || '输出不完整', result.rawText);
                 const description = 附加补写原失败项(`${describeVariableReplyInterruption(result.end) || 'AI 接口报告补写未完整结束。'}补写输出不完整，重试只补未通过的部分。`, batch);
                 记录变量校验失败('开局变量补写', description, result.rawText);
                 throw new 开局变量补写失败(description);
@@ -297,6 +309,7 @@ export const 创建开局变量补写执行器 = (input: {
             } catch (error) {
                 仍在当前开局();
                 const detail = error instanceof OpeningVariableRepairProtocolError ? error.message : '补写解析失败，未取得可安全展示的具体协议诊断。';
+                for (const { index } of batch) remember(index, detail, index === batch[0].index ? result.rawText : '同组解析失败');
                 const description = 附加补写原失败项(`${detail}\n本组补写未并入状态，重试仍只处理未通过的部分。`, batch);
                 记录变量校验失败('开局变量补写', description, result.rawText);
                 throw new 开局变量补写失败(description);
@@ -333,6 +346,7 @@ export const 创建开局变量补写执行器 = (input: {
             if (error instanceof 开局变量补写复验失败 && error.issues.size && [...error.issues.keys()].every(index => repairs.has(index))) {
                 for (const [index, issues] of error.issues) {
                     const entry = targets.get(index)!;
+                    remember(index, issues.map(issue => issue.reason).join('；'), JSON.stringify(repairs.get(index)));
                     repairs.delete(index);
                     repairResponses.delete(index);
                     targets.set(index, createOpeningVariableRepairTarget({ entry, issues: [...entry.issues, ...issues],
@@ -340,6 +354,7 @@ export const 创建开局变量补写执行器 = (input: {
                 }
             } else {
                 // 如果修改诱发了原先已通过项的连带问题，撤下补写试稿，绝不重生成或改写原通过项。
+                for (const [index, commands] of repairs) remember(index, description, JSON.stringify(commands));
                 repairs.clear();
                 repairResponses.clear();
             }
