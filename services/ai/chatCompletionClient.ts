@@ -168,6 +168,7 @@ const 去除续接末尾预填充 = <T,>(messages: readonly T[]): readonly T[] =
 };
 
 type 文本请求附加选项 = 模型请求附加选项 & {
+    upstreamOutput?: boolean;
     reportActualFinishReason?: boolean;
     continuation?: { maxTokens: number; serialized: 序列化文本消息链 };
 };
@@ -2486,9 +2487,9 @@ const 请求OpenAI家族文本 = async (
         };
         if (是否小米MiMo接口配置(apiConfig)) {
             if (!requestOptions?.variableReviewSampling) body.top_p = 计算小米MiMoTopP(apiConfig, String(requestModel || apiConfig.model));
-            body.max_completion_tokens = maxOutputTokens;
+            if (!requestOptions?.upstreamOutput) body.max_completion_tokens = maxOutputTokens;
             body.thinking = { type: 'disabled' };
-        } else {
+        } else if (!requestOptions?.upstreamOutput) {
             body.max_tokens = maxOutputTokens;
         }
         const configuredTopP = 读取自定义TopP(apiConfig);
@@ -2801,7 +2802,7 @@ const 请求Anthropic原生文本 = async (
     };
 
     const requestModel = 规范化请求模型名称(apiConfig.model) || apiConfig.model;
-    const maxOutputTokens = continuation?.maxTokens ?? 计算最大输出Token(apiConfig);
+    const maxOutputTokens = requestOptions?.upstreamOutput ? 计算最大输出Token(apiConfig) : continuation?.maxTokens ?? 计算最大输出Token(apiConfig);
     const safeTemperature = 约束数值范围(temperature, 0, 1);
     const requestHeaders = 构建Anthropic请求头(apiConfig);
 
@@ -3001,6 +3002,8 @@ export const 请求模型文本 = async (
         omitProviderErrorFromLogs?: boolean;
         /** 只关闭通用重试，不改变采样参数和中转策略。 */
         disableAutoRetry?: boolean;
+        /** 分步变量交由上游决定输出长度。Anthropic 原生协议强制要求 max_tokens。 */
+        upstreamOutput?: boolean;
         /** 非流式时返回上游结束原因，不默认填 stop。 */
         reportActualFinishReason?: boolean;
         /** 成功后回传实际采用的兼容前缀；不支持限制输出的接口不会回调。 */
@@ -3066,6 +3069,7 @@ export const 请求模型文本 = async (
         : 请求OpenAI家族文本(apiConfig, protocol, requestMessages, resolvedTemperature, signal, streamOptions, effectiveResponseFormat, errorDetailLimit, requestOptions);
 
     const initialRequestOptions: 文本请求附加选项 = {
+        upstreamOutput: options.upstreamOutput,
         variableReviewSampling: options.variableReviewSampling,
         includeReasoning: options.includeReasoning,
         disableThinking: options.disableThinking,
@@ -3131,6 +3135,7 @@ export const 请求模型文本 = async (
                 // 调用方需要识别明确的上下文或角色协议拒绝；只透传有限详情，不写入日志。
                 const continued = await 带重试执行('请求模型文本(续接)',
                     () => 发送文本请求([...prefix, ...suffix], signal, { stream: false, onStreamEnd: onEnd }, 1024, {
+                        upstreamOutput: options.upstreamOutput,
                         continuation: { maxTokens: Math.min(Math.floor(maxTokens), 读取模型最大输出上限(apiConfig)), serialized },
                         disableThinking: true,
                         omitProviderErrorFromLogs: true,

@@ -1,8 +1,8 @@
+import { describeVariableReplyInterruption } from '../../services/ai/variableCommandBlock';
 import type { TavernCommand } from '../../types';
 import { executePreparedVariableCalibrationUpdate } from '../../services/ai/text';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import { getVariableStepPrompt } from '../../prompts/runtime/variableSteps';
-import { 开局变量补写条件协议 } from '../../prompts/runtime/variableModel';
 import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import { calculateVariableReviewCapacity } from '../../utils/variableReviewBudget';
 import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
@@ -13,11 +13,19 @@ import type { 开局变量补写控制, 重试开局变量补写 } from './openi
 import type { 变量模型校准参数, 变量模型校准结果 } from './variableModelWorkflow';
 import type { collectVariableCommandSafetyDiagnostics } from './variableCommandValidation';
 
+// 只提取规范结束码，不透传可能含供应商凭据的错误正文。
+function variableFinishReason(error: unknown) {
+    return error instanceof Error ? /finish_reason=([a-z_]{1,48})\b/i.exec(error.message)?.[1] : undefined;
+}
+function variableInterruption(finishReason?: string) {
+    return describeVariableReplyInterruption({ finishReason });
+}
+
 type Step = ReturnType<typeof buildVariableSteps>[number];
 type Request = Parameters<typeof executePreparedVariableCalibrationUpdate>[0];
 type Reply = Awaited<ReturnType<typeof executePreparedVariableCalibrationUpdate>>;
 export type VariableStepDetail = { label: string; count: number; skip?: string; attempts: number; inputChars: number; elapsedMs: number };
-type Slot = { result?: 变量模型校准结果; repair?: 重试开局变量补写; error?: string; detail: VariableStepDetail };
+type Slot = { previous?: string; noRetry?: boolean; result?: 变量模型校准结果; repair?: 重试开局变量补写; error?: string; detail: VariableStepDetail };
 /** 归属于一次队列阶段，用户放弃/重开后随阶段释放，不在回合间共享。 */
 export type VariableStepCache = Map<string, Slot>;
 type Options = {
@@ -44,27 +52,29 @@ function checkScope(step: Step, commands: TavernCommand[], worldEvolutionEnabled
     }
 }
 
-const outputRules = '只输出一个完整的 <命令>...</命令>，无变化输出 <命令></命令>。每行一条 set|add|push|delete 路径 = 值，对象和数组用单行 JSON。先改字段再追加，最后逆序删除。禁止解释、思考标签、代码围栏、跨域写入及整树替换。';
-function prepare(step: Step, opts: Options, control: 开局变量补写控制 | undefined, hint?: string): Request {
+const outputRules = '本轮回答从 <命令> 开始，到 </命令> 结束。无变化只写 <命令></命令>。不要说明、思考、代码围栏或补写 JSON。每行一条：动作 路径 = 值。动作四选一：set、add、push、delete。仅使用本步已知路径，修改已有条目才带实际索引；push 直接写数组路径，末尾不带索引。禁止覆盖整树。数值、布尔值不加引号；文本用双引号，对象和数组用单行合法 JSON。同一数值只结算一次。先改字段再追加，最后逆序删除。';
+function prepare(step: Step, opts: Options, control: 开局变量补写控制 | undefined, hint?: string, previous?: string): Request {
     const { params, api } = opts;
     const opening = !!params.isOpeningRound;
     const independent = params.worldEvolutionEnabled || params.worldEvolutionUpdated === true;
     const system = [...new Set([
         getVariableStepPrompt(params.builtinPromptEntries, 'shared', opening),
         getVariableStepPrompt(params.builtinPromptEntries, step.id, opening),
-        opts.extra, `【${step.label}可写范围】${variableStepScope(step.id, independent)}`, control ? 开局变量补写条件协议 : '', outputRules
+        opts.extra, `【${step.label}可写范围】${variableStepScope(step.id, independent)}`, outputRules
     ].filter(Boolean))].join('\n');
-    const messages = [
-        { role: 'system' as const, content: system },
-        { role: 'user' as const, content: [step.context, hint && `上次未通过校验：${hint.slice(0, 400)}。请重新给出本步骤完整命令。`].filter(Boolean).join('\n') }
-    ];
-    const limit = step.id === 'social' ? 16384 : step.id === 'environment' ? 2048 : 8192;
-    const capacity = calculateVariableReviewCapacity({ messages, model: api.model, maxOutputTokens: 1,
-        metadata: control?.getModelCapacity?.(api), cacheTokenEstimates: false });
-    const available = capacity.contextWindowTokens - capacity.estimatedInputTokens - capacity.safetyReserveTokens;
-    if (!capacity.withinBudget || available < 256) throw new Error('该步骤超过模型上下文预算，请缩短自定义内容或使用更大上下文。');
-    const maxTokens = Math.min(limit, available, api.maxTokens && api.maxTokens > 0 ? api.maxTokens : limit);
-    return { messages, apiConfig: { ...api, maxTokens }, temperature: 0.2, captureOpeningRequest: true, variableStep: true };
+    const feedback = hint ? `前次回答未通过：${hint.slice(0, 500)}。纠正错误，重新给出本步骤完整命令，不要继续残缺的命令。` : '';
+    const messages = [{ role: 'system' as const, content: system }, { role: 'user' as const, content: step.context }];
+    const fits = (candidate: Array<{ role: string; content: string }>) => {
+        const capacity = calculateVariableReviewCapacity({ messages: candidate, model: api.model, maxOutputTokens: 1,
+            metadata: control?.getModelCapacity?.(api), cacheTokenEstimates: false });
+        return capacity.withinBudget || capacity.source === 'fallback';
+    };
+    // 仅整步重写使用最近一次回答。上下文不足时保留玩家原文，不为历史草稿裁剪事实。
+    const retry = feedback && previous ? [...messages, { role: 'assistant' as const, content: previous }, { role: 'user' as const, content: feedback }] : undefined;
+    const selected = retry && fits(retry) ? retry : messages;
+    if (selected === messages && feedback) messages[1].content += `\n${feedback}`;
+    if (!fits(selected)) throw new Error('该步骤超过模型上下文预算，请使用更大上下文。');
+    return { messages: selected, apiConfig: { ...api }, temperature: 0.2, captureOpeningRequest: true, variableStep: true };
 }
 
 /** 每个请求有自己的首包与空闲计时，不能让其他并行步骤的流量掩盖卡住的请求。 */
@@ -170,6 +180,7 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
             if (step.skip || slot.result) return;
             const detail = slot.detail;
             const hint = slot.error;
+            slot.noRetry = false;
             slot.error = undefined;
             detail.attempts++;
             progress();
@@ -179,7 +190,7 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
                 let result: 变量模型校准结果;
                 if (slot.repair) result = await slot.repair();
                 else {
-                    const request = prepare(step, opts, control, hint);
+                    const request = prepare(step, opts, control, hint, slot.previous);
                     detail.inputChars = request.messages.reduce((n, m) => n + m.content.length, 0);
                     reply = await requestStep(request, opts, params.onStreamDelta ? text => {
                         assertCurrent();
@@ -187,23 +198,30 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
                         params.onStreamDelta?.('', previews.filter(Boolean).join('\n'));
                     } : undefined);
                     assertCurrent();
+                    const interrupted = variableInterruption(reply.openingRequest?.end?.finishReason);
+                    if (interrupted) throw Object.assign(new Error(interrupted), { 不可重试: true });
                     if (!/^\s*<命令>(?:(?!<\/?命令>)[\s\S])*<\/命令>\s*$/u.test(reply.rawText)) throw new Error('必须且只能返回一个完整的 <命令>...</命令> 块');
                     const inspected = inspectOpeningVariableReply(reply.rawText, reply.commands, reply.openingRequest?.end);
                     if ('reason' in inspected) throw new Error(inspected.reason);
                     checkScope(step, inspected.slots.map(s => s.command), independent);
                     if (!control && inspected.slots.some(s => s.issue)) throw new Error('命令缺少合法动作或值');
-                    result = await opts.validate(reply, control && { ...control, onPrepared: retry => { slot.repair = retry; } });
+                    result = await opts.validate(reply, control && { ...control, upstreamOutput: true, onPrepared: retry => { slot.repair = retry; } });
                 }
                 assertCurrent();
                 slot.repair = undefined;
                 checkScope(step, result.commands, independent);
+                slot.previous = undefined;
                 slot.result = result;
                 detail.count = result.commands.length;
                 previews[index] = `【${step.label}】已完成 ${detail.count} 条`;
             } catch (err) {
                 assertCurrent();
                 if (err instanceof Error && err.name === 'AbortError') throw err;
-                slot.error = !reply && !slot.repair && !(err instanceof Error && /超时|预算/u.test(err.message))
+                const finishReason = reply?.openingRequest?.end?.finishReason || variableFinishReason(err);
+                const interruption = variableInterruption(finishReason);
+                slot.previous = !slot.repair && !interruption && reply?.rawText.trim() && reply.rawText.length <= 32000 ? reply.rawText : undefined;
+                slot.noRetry = !!(err as any)?.不可重试 || !!interruption;
+                slot.error = interruption ? `${interruption}（${finishReason}）` : !reply && !slot.repair && !(err instanceof Error && /超时|预算/u.test(err.message))
                     ? '模型请求失败，请检查接口或稍后重试' : err instanceof Error ? err.message : '校验失败';
                 if (reply) 记录变量校验失败(`分步变量 · ${step.label}`, slot.error, reply.rawText);
             } finally {
@@ -225,7 +243,7 @@ export async function runVariableSteps(opts: Options): Promise<变量模型校�
             await Promise.all(Array.from({ length: Math.min(limit, steps.length) }, worker));
             assertCurrent();
             const failures = slots.filter(s => s.error);
-            if (failures.length) throw Object.assign(new Error(`${failures.map(s => `${s.detail.label}：${s.error}`).join('\n')}\n已保留成功步骤，本批未写入。`), { variableStepFailure: true, 不可重试: failures.some(s => !!s.repair) });
+            if (failures.length) throw Object.assign(new Error(`${failures.map(s => `${s.detail.label}：${s.error}`).join('\n')}\n已保留成功步骤，本批未写入。`), { variableStepFailure: true, 不可重试: failures.some(s => !!s.repair || s.noRetry) });
             return merge(slots, opts, control);
         };
         control?.onPrepared(resume);

@@ -30,6 +30,33 @@ import { describeVariableCommandBlockIssue, describeVariableReplyInterruption, i
 import { 记录变量校验失败 } from './variableValidationDiagnostics';
 import { 创建开局变量补写执行器, 开局变量补写失败, 开局变量补写复验失败, type 开局变量补写控制, type 开局变量补写摘要, type 重新生成开局变量 } from './openingVariableRepairWorkflow';
 
+// 分步模型常把示例索引误带到 push 末尾。只处理结构确定的一维集合，
+// 不改写 set/delete 或嵌套字段；结果仍须通过原有权限、类型、身份及落地预检。
+export function normalizeStepCommand(command: TavernCommand, state: 变量模型校准参数['baseState']): TavernCommand {
+    if (command.action === 'set' && normalizeStateCommandKey(command.key) === 'gameState.世界.性别比例'
+        && typeof state.世界?.性别比例 === 'string' && command.value && typeof command.value === 'object'
+        && Object.keys(command.value).length === 2) {
+        const { 男, 女 } = command.value;
+        if (Number.isSafeInteger(男) && Number.isSafeInteger(女) && 男 >= 0 && 女 >= 0 && 男 + 女 > 0) {
+            const ratio = /^(\d+):(\d+)$/u.exec(state.世界.性别比例);
+            const same = ratio && Number(ratio[1]) + Number(ratio[2]) > 0 && 男 * Number(ratio[2]) === 女 * Number(ratio[1]);
+            return { ...command, value: same ? state.世界.性别比例 : `${男}:${女}` };
+        }
+    }
+    if (command.action !== 'push') return command;
+    const key = normalizeStateCommandKey(command.key).replace(/^gameState\./u, '').replace(/\[\d+\]$/u, '');
+    const value = command.value;
+    if (key === '环境.环境变量' && Array.isArray(state.环境?.环境变量)) {
+        if (typeof value === 'string' && value.trim()) return { ...command, key, value: { 名称: '环境线索', 描述: value.trim(), 效果: '' } };
+        if (value && typeof value === 'object' && !Array.isArray(value)) return { ...command, key };
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (key === '社交' && Array.isArray(state.社交) && typeof value.姓名 === 'string' && value.姓名.trim()) return { ...command, key };
+        if (key === '角色.物品列表' && Array.isArray(state.角色?.物品列表) && typeof value.名称 === 'string' && value.名称.trim()) return { ...command, key };
+    }
+    return command;
+}
+
 export { 检测NPC死亡判定风险命令 } from '../../utils/npcDeathGuard';
 
 type 变量模型基态 = Pick<
@@ -907,7 +934,7 @@ export const 执行变量模型校准工作流 = async (
         const slots: Array<{ command: TavernCommand; issue?: OpeningVariableRepairIssue }> = inspected && 'slots' in inspected
             ? inspected.slots : originalCommands.map(command => ({ command }));
         const allEntries = slots.map(({ command, issue }, index) => ({
-            command: 归一化亲密边界档案命令键(command, params.baseState), index, issue
+            command: 归一化亲密边界档案命令键(split && !issue ? normalizeStepCommand(command, params.baseState) : command, params.baseState), index, issue
         }));
         let accepted: OpeningVariableCommandEntry[] = [];
         const issues = new Map<number, OpeningVariableRepairIssue[]>();
@@ -920,6 +947,9 @@ export const 执行变量模型校准工作流 = async (
         const rejectedReports: string[] = [];
         for (const entry of allEntries) {
             const { command, index } = entry;
+            // 空对象没有交易事实，不创建缺失账本，更不能清空已有账本。
+            if (split && !entry.issue && command.action === 'set' && normalizeStateCommandKey(command.key) === 'gameState.世界.场所交易账本'
+                && command.value && typeof command.value === 'object' && !Array.isArray(command.value) && !Object.keys(command.value).length) continue;
             const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState, split || Boolean(openingRepair));
             if (validation) {
                 addIssue(issues, index, { ...validation, source: 'basic' });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { 请求模型文本 } from '../services/ai/chatCompletionClient';
-import { 执行变量模型校准工作流, type 变量模型校准参数 } from '../hooks/useGame/variableModelWorkflow';
+import { 请求模型文本, 构建空正文结束原因错误 } from '../services/ai/chatCompletionClient';
+import { normalizeStepCommand, 执行变量模型校准工作流, type 变量模型校准参数 } from '../hooks/useGame/variableModelWorkflow';
 import { variableStepIds, variableStepSlot } from '../prompts/runtime/variableSteps';
 import { createOpeningRig, deferred, variableReply } from './helpers/openingWorkflowFixture';
 import { 创建变量校准协调器 } from '../hooks/useGame/variableCalibrationCoordinator';
@@ -69,6 +69,22 @@ describe('分步变量实际请求与结算', () => {
         expect(model).toHaveBeenCalledTimes(n + 1);
         expect(model.mock.calls[n][1][0].content).toContain('STEP:player');
     });
+    it.each(['empty', 'partial'])('保留 %s 的长度诊断，阻止重复消耗，手动重试只请求失败步骤', async mode => {
+        const f = fixture();
+        f.params.isOpeningRound = true;
+        f.params.builtinPromptEntries = custom(true) as any;
+        model.mockImplementation(async (_, msgs, options) => {
+            if (!msgs[0].content.includes('STEP:environment')) return block();
+            if (mode === 'empty') throw 构建空正文结束原因错误('length');
+            options.streamOptions?.onStreamEnd?.({ finishReason: 'length', sawDone: true, accumulatedLength: 7 });
+            return '<命令>set';
+        });
+        await expect(f.run()).rejects.toMatchObject({ 不可重试: true, message: expect.stringMatching(/环境与时间.*上限.*length/) });
+        const count = model.mock.calls.length;
+        model.mockResolvedValue(block());
+        await f.run();
+        expect(model).toHaveBeenCalledTimes(count + 1);
+    });
     it('重解析时只对没有玩家输入的第 0 轮初始化，不对第一轮行动再次初始化', async () => {
         const run = vi.fn(async () => null);
         const coordinator = 创建变量校准协调器({
@@ -132,6 +148,10 @@ describe('分步变量实际请求与结算', () => {
         rig.answer(0, 'retry');
         await pending;
         expect(model).toHaveBeenCalledTimes(n + 1);
+        const retry = model.mock.calls[n][1];
+        expect(retry.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+        expect(retry[2].content).toBe('<命令>');
+        expect(retry[3].content).toContain('必须且只能返回');
         expect(rig.store.角色.金钱.银子).toBe(12);
     });
     it.each(['skip', 'reroll'] as const)('开局选择 %s 不会提交旧批的成功结果', async decision => {
@@ -152,6 +172,49 @@ describe('分步变量实际请求与结算', () => {
         await pending;
         expect(batch).toBe(decision === 'skip' ? 1 : 2);
         expect(rig.store.角色.金钱.银子).toBe(decision === 'skip' ? 10 : 12);
+    });
+    it('开局错误索引只纠正 push，已有 NPC 的字段不覆盖，空账本不阻塞', async () => {
+        const f = fixture();
+        const p = f.params;
+        p.isOpeningRound = true;
+        p.builtinPromptEntries = custom(true) as any;
+        p.parsedResponse.t_var_plan = '场所交易账本、NPC、天气';
+        Object.assign(p.baseState.世界, { 性别比例: '1:1' });
+        Object.assign(p.baseState.环境, { 环境变量: [] });
+        p.baseState.社交 = [{ id: 'old', 姓名: '旧识', 年龄: 30 }] as any;
+        model.mockImplementation(async (_, msgs) => {
+            const prompt = msgs[0].content;
+            if (prompt.includes('STEP:environment')) return block('push 环境.环境变量[0] = "潮湿"');
+            if (prompt.includes('STEP:social')) return block('set 社交[0].年龄 = 31\npush 社交[0] = {"id":"new","姓名":"新客"}');
+            if (prompt.includes('STEP:world')) return block('set 世界.场所交易账本 = {}\nset 世界.性别比例 = {"男":50,"女":50}');
+            return block();
+        });
+        const commands = (await f.run())!.commands;
+        expect(commands.map(c => c.key)).toEqual(['社交[0].年龄', '世界.性别比例', '环境.环境变量', '社交']);
+        expect(commands[1].value).toBe('1:1');
+        expect(commands[2].value).toMatchObject({ 描述: '潮湿' });
+        const cmd = { action: 'set' as const, key: '社交[0]', value: { 姓名: '甲' } };
+        expect(normalizeStepCommand(cmd, p.baseState)).toBe(cmd);
+    });
+    it('补写再次失败时保留首轮编号并提供最近被拒的草稿和新原因', async () => {
+        const rig = createOpeningRig();
+        rig.deps.apiConfig.功能模型占位.变量生成模式 = 'parallel';
+        rig.deps.builtinPromptEntries = custom(true);
+        const feedback: string[] = [];
+        model.mockImplementation(async (_, msgs) => {
+            if (msgs[0].content.includes('STEP:player')) return block('set 角色.年龄 = "21"');
+            if (msgs[0].content.includes('STEP:')) return block();
+            feedback.push(msgs.at(-1)!.content);
+            return JSON.stringify({ repairs: [{ index: 1, commands: [{ action: 'set', key: 'gameState.角色.年龄', value: feedback.length === 1 ? '坏草稿' : 21 }] }] });
+        });
+        const pending = rig.start();
+        await vi.waitFor(() => expect(rig.requests).toHaveLength(1));
+        rig.answer(0, 'retry');
+        await pending;
+        expect(feedback).toHaveLength(2);
+        expect(feedback[1]).toContain('上次补写被拒');
+        expect(feedback[1]).toContain('坏草稿');
+        expect(rig.store.角色.年龄).toBe(21);
     });
     it('开局定向补写只带失败步骤的首轮对话，整批通过后一次落地', async () => {
         const rig = createOpeningRig();

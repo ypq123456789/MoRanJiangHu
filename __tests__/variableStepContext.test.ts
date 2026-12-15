@@ -36,6 +36,20 @@ describe('分域上下文', () => {
         expect(steps[3].context).toContain('新朋友');
         expect(steps[1].context).not.toMatch(/新朋友|买了茶|铜钱|禁止整包注入|地图秘密/);
     });
+    it('每步保留长背景原文，不因局部否定语句漏掉其他线索', () => {
+        const p = make();
+        p.isOpeningRound = true;
+        p.playerInput = '|旧年|历史事件：战斗、接任务|\n'.repeat(100) + '|今年|到达村庄|\n开局地点：竹林';
+        p.parsedResponse.t_var_plan = '本回合未启用战斗状态，未接受任务，未立约定。';
+        const steps = run(p);
+        expect(steps.map(s => s.id)).toEqual(expect.arrayContaining(['tasks', 'battle']));
+        for (const step of steps) expect(step.context).toContain(p.playerInput);
+    });
+    it('模糊的打赏也核对经济与社交', () => {
+        const p = make();
+        p.parsedResponse.logs[0].text = '临走时，他随手打赏了店小二。';
+        expect(run(p).map(s => s.id)).toEqual(expect.arrayContaining(['inventory', 'social']));
+    });
     it('命中尾部保留真实索引，过滤媒体和旧档详情', () => {
         const p = make();
         p.baseState.社交 = Array.from({ length: 85 }, (_, i) => ({ 姓名: `路人${i}号`, 简介: `详情${i}号`, 图片档案: '图片秘密' }));

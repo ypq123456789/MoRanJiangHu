@@ -64,8 +64,8 @@ export function variablePathOwner(path: string, worldEvolutionEnabled = true): V
 const cues: Record<VariableStepId, RegExp> = {
     environment: /环境|地点|时辰|时间|日期|昼夜|天色|天气|位置|到达|迁移|行程|地名/,
     player: /玩家|主角|角色|属性|六维|技能|技艺|体力|精力|内力|功法|修炼|境界|经验|血量|受伤|饱腹|口渴|恢复|突破|buff/i,
-    inventory: /物品|背包|行囊|装备|储物|道具|钱|银两|铜钱|金币|灵石|货币|余额|收入|支出|转账|支付|付款|交易|兑换|买|卖|入账|收下|收到|获得|获取|得到|拾|捡|递给|赠|交付|交出|丢失|遗失|消耗|服用|吃|饮|穿上|脱下|采集|炼制|制作|奖励|领奖|战利品|掉落|耐久|弹药|补给|物资/,
-    social: /NPC|社交|人物|关系|好感|记忆|在场|队友|同伴|伙伴|同门|同行|交谈|对话|搭话|结识|相遇|遇见|出现|问道|说道|答道|告别|离场|赠|递给|交给|交易|商贩|掌柜|陌生人|男子|女子|少女|少年|老人|[“「]/i,
+    inventory: /物品|背包|行囊|装备|储物|道具|打赏|赏了|赏给|小费|赏银|赏金|碎银|几文|盘缠|花费|付了|结账|钱|银两|铜钱|金币|灵石|货币|余额|收入|支出|转账|支付|付款|交易|兑换|买|卖|入账|收下|收到|获得|获取|得到|拾|捡|递给|赠|交付|交出|丢失|遗失|消耗|服用|吃|饮|穿上|脱下|采集|炼制|制作|奖励|领奖|战利品|掉落|耐久|弹药|补给|物资/,
+    social: /NPC|社交|人物|关系|好感|记忆|在场|队友|同伴|伙伴|同门|同行|交谈|对话|搭话|结识|相遇|遇见|出现|问道|说道|答道|告别|离场|赠|递给|交给|交易|打赏|赏给|店小二|商贩|掌柜|陌生人|男子|女子|少女|少年|老人|[“「]/i,
     battle: /战斗|战况|敌方|交手|攻击|防御|迎击|对战|打斗|打架|开战|交战|迎战|战败|战胜|敌人|出招|袭击|击中|击败|击杀|挥剑|挥刀|挥拳|刺向|砍向|扑向|开火|开枪|厮杀|围攻|脱战|撤退|逃跑|停战|收招|切磋/,
     tasks: /任务|约定|承诺|委托|差事|交差|接取|履约|践约|违约|赴约|约好|答应|许诺|誓言|悬赏|目标|期限|托付|交付|领奖|提交|奖励/,
     world: /玩家门派|门派|宗门|帮派|组织|公会|阵营|势力|拜师|入门|入会|退会|晋升|职位|贡献|师门|同门|加入|退出|场所交易账本|性别比例|世界\./
@@ -192,6 +192,7 @@ export function buildVariableSteps(params: 变量模型校准参数, gameConfig:
         if (line.includes(' = floor(') && !line.includes('EXP')) return line.includes('境界层级') === config.启用修炼体系;
         return /EXP|睡眠|短歇|打坐/.test(line);
     });
+    // 宁可多核对一次，也不以否定词否决其他线索（例如未接新任务，但旧任务已完成）。
     const active = (id: VariableStepId) => needed[id] || cues[id].test(evidence) || paths.some(path => owner(path) === id);
     const env = pick(state.环境, ['时间', '大地点', '中地点', '小地点', '区地点', '子地点', '具体地点']);
     const anchor = pick(role, ['姓名', '性别', '年龄']);
@@ -228,7 +229,7 @@ export function buildVariableSteps(params: 变量模型校准参数, gameConfig:
         const references = [...localDifficulty, ...(multipliers || []), ...(id === 'player' ? formulas : [])].filter(applicable);
         const common = [
             `【${opening ? '第0轮，核对初始化缺口' : '本轮增量'}·${mode.identity.displayName}】${JSON.stringify(clean(modeFacts[id]))}`,
-            opening && params.playerInput && `【开局要求，仅供核对，不据此提前结算】${params.playerInput}`,
+            opening && params.playerInput && `【玩家开局背景与履历原文，参考现状，不重复结算往事】${params.playerInput}`,
             `【正文】\n${story || '无'}`,
             lines.length && `【相关变量规划】\n${lines.join('\n')}`,
             `【只读定位】${JSON.stringify(clean({ 主角: id === 'player' ? undefined : anchor, 环境: id === 'environment' ? undefined : env }))}`,

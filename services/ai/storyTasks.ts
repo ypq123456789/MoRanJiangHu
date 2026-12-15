@@ -1164,7 +1164,7 @@ export const executePreparedVariableCalibrationUpdate = async (
         ? String(prefetchedRawText)
         : await 请求模型文本(apiConfig, messages, {
             temperature: prepared.temperature,
-            ...(prepared.variableStep ? { disableThinking: true, disableAutoRetry: true } : {}),
+            ...(prepared.variableStep ? { disableThinking: true, disableAutoRetry: true, upstreamOutput: true } : {}),
             signal,
             errorDetailLimit: Number.POSITIVE_INFINITY,
             ...(openingRequest ? {
@@ -1260,6 +1260,7 @@ export const generateVariableCalibrationUpdate = async (
 export const generateOpeningVariableCommandRepair = async (input: {
     feedback: string;
     evidence: string;
+    upstreamOutput?: boolean;
     maxTokens: number;
     signal?: AbortSignal;
 } & (
@@ -1278,7 +1279,7 @@ export const generateOpeningVariableCommandRepair = async (input: {
                 signal: input.signal,
                 onEnd
             })
-            : await 请求模型文本({ ...apiConfig, maxTokens: input.maxTokens }, [
+            : await 请求模型文本(input.upstreamOutput ? apiConfig : { ...apiConfig, maxTokens: input.maxTokens }, [
                 { role: 'system', content: 开局变量补写条件协议 },
                 { role: 'user', content: userText }
             ], {
@@ -1286,6 +1287,7 @@ export const generateOpeningVariableCommandRepair = async (input: {
                 signal: input.signal,
                 disableThinking: true,
                 disableAutoRetry: true,
+                ...(input.upstreamOutput ? { upstreamOutput: true } : {}),
                 reportActualFinishReason: true,
                 errorDetailLimit: 1024,
                 omitProviderErrorFromLogs: true,
