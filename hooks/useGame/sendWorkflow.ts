@@ -1554,6 +1554,7 @@ type 主剧情发送依赖 = {
         snapshot: 回合快照结构;
         parsedResponse: GameResponse;
         mergeTargetResponse?: GameResponse;
+        stepCache?: import('./variableStepRunner').VariableStepCache;
         displayResponse?: GameResponse;
         rawText: string;
         playerInput: string;
@@ -2453,6 +2454,7 @@ export const 执行主剧情发送工作流 = async (
                         const v2VarStartIndex = (Array.isArray(workingDisplayResponseV2.tavern_commands)
                             ? workingDisplayResponseV2.tavern_commands.length
                             : 0) + 1;
+                        const stepCache = new Map();
                         const varStage = await 执行可重试独立阶段({
                             stageId: 'variable',
                             stageLabel: '变量生成',
@@ -2491,6 +2493,8 @@ export const 执行主剧情发送工作流 = async (
                                     worldbooks: currentState.世界书列表,
                                     signal: controller.signal,
                                     openingConfig: currentState.开局配置,
+                                    stepCache,
+                                    onStepProgress: text => options?.onVariableGenerationProgress?.({ phase: 'start', text }),
                                     onStreamDelta: v2VarNonStream
                                         ? undefined
                                         : (_delta, accumulated) => {
@@ -3789,6 +3793,7 @@ export const 执行主剧情发送工作流 = async (
             try {
                 let variableGenerationResult: Awaited<ReturnType<typeof deps.执行变量生成并合并响应>> = null;
                 const 变量生成前命令数 = Array.isArray(responseForExecution.tavern_commands) ? responseForExecution.tavern_commands.length : 0;
+                const stepCache = new Map();
                 const 执行变量生成阶段 = async (baseDisplayResponse: GameResponse) => 执行可重试独立阶段({
                     stageId: "variable",
                     stageLabel: "变量生成",
@@ -3797,6 +3802,7 @@ export const 执行主剧情发送工作流 = async (
                             phase: "start",
                             text: attempt > 1
                                 ? `正在重新执行变量生成...（第 ${attempt} 次手动重试）`
+                                : 使用省次数模式 && !省次数分节.variable ? "省次数未返回变量分节，按所选模式独立生成。"
                                 : (文章优化变量可并行 ? "正在并行执行变量生成..." : "正在执行变量生成...")
                         });
                     },
@@ -3816,6 +3822,7 @@ export const 执行主剧情发送工作流 = async (
                         inputTokens,
                         responseDurationSec: deps.计算回复耗时秒(mainRequestStartedAt),
                         worldEvolutionUpdated: false,
+                        stepCache,
                         prefetchedRawText: 省次数分节.variable,
                         onProgress: options?.onVariableGenerationProgress
                     }),

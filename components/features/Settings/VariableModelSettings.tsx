@@ -2,18 +2,20 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { 接口设置结构, 单接口配置结构, 功能模型占位配置结构 } from '../../../types';
 import GameButton from '../../ui/GameButton';
 import ToggleSwitch from '../../ui/ToggleSwitch';
-import InlineSelect from '../../ui/InlineSelect';
+import VariableStepEditor, { type VariableStepEditorProps } from './VariableStepEditor';
 import { 构建OpenAI兼容模型列表候选地址, 获取变量计算接口配置, 规范化接口设置 } from '../../../utils/apiConfig';
 import { 构建模型列表请求头, 读取可复用自定义请求头 } from '../../../utils/customRequestHeaders';
 import StageApiModelSelector from './StageApiModelSelector';
 import { 功能模型建议说明 } from './FunctionModelAdviceTip';
 
-interface Props {
+interface Props extends VariableStepEditorProps {
     settings: 接口设置结构;
     onSave: (settings: 接口设置结构) => void;
 }
 
-const VariableModelSettings: React.FC<Props> = ({ settings, onSave }) => {
+const VariableModelSettings: React.FC<Props> = ({ settings, onSave, ...editorProps }) => {
+    // 桌面和移动面板可能同时挂载，不能让隐藏面板重置可见面板的单选组。
+    const modeGroup = React.useId();
     const [form, setForm] = useState<接口设置结构>(() => 规范化接口设置(settings));
     const [modelOptions, setModelOptions] = useState<string[]>([]);
     const [loadingModels, setLoadingModels] = useState(false);
@@ -37,6 +39,8 @@ const VariableModelSettings: React.FC<Props> = ({ settings, onSave }) => {
     }, [activeConfig?.model, form.功能模型占位.主剧情使用模型]);
 
     const 独立模型开启 = Boolean(form.功能模型占位.变量计算独立模型开关);
+    const 模式名称 = ({ parallel: '并发分步', serial: '串行分步', single: '单步' } as const)[form.功能模型占位.变量生成模式];
+    const 合并模式 = form.功能模型占位.省次数模式启用;
     const 独立API地址 = (form.功能模型占位.变量计算API地址 || '').trim();
     const 独立API密钥 = (form.功能模型占位.变量计算API密钥 || '').trim();
 
@@ -161,6 +165,36 @@ const VariableModelSettings: React.FC<Props> = ({ settings, onSave }) => {
                         ariaLabel="切换变量生成"
                     />
                 </label>
+
+                <fieldset className="space-y-2 text-xs leading-5 text-gray-300">
+                    <legend className="font-bold">变量生成模式</legend>
+                    {([
+                        ['parallel', '并发分步（默认）', '七类按需请求，无关步骤跳过；大批人物、物品会再拆分，可能增加调用费或触发限流。'],
+                        ['serial', '串行分步', '逐步请求，等待时间更长，适合限制并发的接口。'],
+                        ['single', '单步（旧版）', '一次请求处理所有变量，节省调用次数，沿用旧模板。']
+                    ] as const).map(([mode, label, description]) => (
+                        <label key={mode} className="flex items-start gap-2 cursor-pointer">
+                            <input type="radio" className="mt-1" name={modeGroup} value={mode}
+                                checked={form.功能模型占位.变量生成模式 === mode}
+                                onChange={() => updatePlaceholder('变量生成模式', mode)} />
+                            <span>{label}：{description}</span>
+                        </label>
+                    ))}
+                    {form.功能模型占位.变量生成模式 === 'parallel' && (
+                        <label className="flex items-center gap-3">最大并发数（默认 3）
+                            <select className="rounded border border-gray-500 bg-black/50 px-3 py-1 text-gray-300"
+                                aria-label="变量生成并发数" value={form.功能模型占位.变量生成并发数}
+                                onChange={event => updatePlaceholder('变量生成并发数', Number(event.target.value))}>
+                                {[2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+                            </select>
+                        </label>
+                    )}
+                    <p>保存后：{独立模型开启
+                        ? `开局 ${合并模式 && form.功能模型占位.省次数模式包含开局 !== false ? '省次数优先' : 模式名称} · 后续 ${合并模式 ? '省次数优先' : 模式名称}`
+                        : '变量生成已关闭'}</p>
+                    <p>省次数模式优先于变量生成模式。关闭省次数模式、不包含开局或缺少变量分节需独立兜底时，才按这里的模式执行。</p>
+                </fieldset>
+                <VariableStepEditor {...editorProps} />
 
                 <StageApiModelSelector
                     form={form}

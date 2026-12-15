@@ -987,11 +987,12 @@ export const 执行开场剧情生成工作流 = async (
                         if (error?.name === 'AbortError') throw error;
                         const errorText = error?.message || '开局变量生成失败';
                         const canReroll = Boolean(retryRepair && runFullGeneration);
+                        const splitFailure = error?.variableStepFailure === true;
                         设置开局变量生成进度({ phase: 'error', text: `${errorText}\n${canReroll
-                            ? '等待选择：重试补写、全量重 Roll 变量，或跳过继续。'
+                            ? splitFailure ? '等待选择：重试失败步骤、全量重 Roll 变量，或跳过继续。' : '等待选择：重试补写、全量重 Roll 变量，或跳过继续。'
                             : '等待选择：重试当前阶段，或跳过继续。'}` });
                         const decision = await 请求开局阶段失败决策({
-                            stageId: 'variable', stageLabel: '开局变量生成', errorText, manualAttempt, signal: controller.signal,
+                            stageId: 'variable', stageLabel: splitFailure ? '开局变量分步生成' : '开局变量生成', errorText, manualAttempt, signal: controller.signal,
                             ...(canReroll ? { kind: 'variable-repair' as const, canReroll: true as const }
                                 : { kind: 'stage' as const, canReroll: false as const })
                         });
@@ -1487,23 +1488,25 @@ export const 执行开场剧情生成工作流 = async (
                     async (openingVariableRepair) => {
                         const base = 构建2_0开局命令基态();
                         const openingCurrentGameTime = 环境时间转标准串(base.环境) || initialGameTime;
-                        const openingVariableAudit = 构建开局变量生成审计重点({ fandomEnabled: false });
-                        const variableWorldbookExtra = 按功能开关过滤提示词内容(构建世界书注入文本({
-                            books: deps.worldbooks,
-                            scopes: ['variable_calibration'],
-                            environment: base.环境,
-                            social: base.社交,
-                            history: [],
-                            extraTexts: [openingBodyForVar, openingVarPlanForVar],
-                            gameConfig: openingGameConfig
-                        }).combinedText, openingGameConfig);
-                        const variableExtraPrompt = [
-                            构建开局变量生成附加提示词(options?.开局配置),
-                            openingVariableAudit,
-                            variableWorldbookExtra
-                        ]
-                            .filter(Boolean)
-                            .join('\n\n');
+                        const variableExtraPrompt = (deps.apiConfig?.功能模型占位?.变量生成模式 === 'single') ? (() => {
+                            const openingVariableAudit = 构建开局变量生成审计重点({ fandomEnabled: false });
+                            const variableWorldbookExtra = 按功能开关过滤提示词内容(构建世界书注入文本({
+                                books: deps.worldbooks,
+                                scopes: ['variable_calibration'],
+                                environment: base.环境,
+                                social: base.社交,
+                                history: [],
+                                extraTexts: [openingBodyForVar, openingVarPlanForVar],
+                                gameConfig: openingGameConfig
+                            }).combinedText, openingGameConfig);
+                            return [
+                                构建开局变量生成附加提示词(options?.开局配置),
+                                openingVariableAudit,
+                                variableWorldbookExtra
+                            ]
+                                .filter(Boolean)
+                                .join('\n\n');
+                        })() : '';
                         return 执行变量模型校准工作流(
                             {
                                 playerInput: options?.开局额外要求 || '',
@@ -1533,6 +1536,7 @@ export const 执行开场剧情生成工作流 = async (
                                     openingPartnerSetupText,
                                     openingConfigText
                                 },
+                                onStepProgress: text => 设置开局变量生成进度({ phase: 'start', text }),
                                 onStreamDelta: 开局变量计算非流式输出
                                     ? undefined
                                     : (_delta: string, accumulated: string) => {
@@ -2658,29 +2662,31 @@ export const 执行开场剧情生成工作流 = async (
 
         if (接口配置是否可用(openingVariableApi)) {
             const variableStage = await 执行开局变量阶段(
-                开局文章优化变量可并行 ? '正在并行生成开局变量...' : '正在生成开局变量...',
+                开局使用省次数模式 && !开局省次数分节.variable ? '省次数未返回变量分节，按所选模式独立生成。' : 开局文章优化变量可并行 ? '正在并行生成开局变量...' : '正在生成开局变量...',
                 attempt => `正在重新生成开局变量...（第 ${attempt} 次手动重试）`,
                 async (openingVariableRepair) => {
                     const openingCurrentGameTime = 环境时间转标准串(simulatedOpeningState.环境) || '未知时间';
-                    const openingVariableAudit = 构建开局变量生成审计重点({
-                        fandomEnabled: openingRuntimeFandomBundle.enabled
-                    });
-                    const variableWorldbookExtra = 按功能开关过滤提示词内容(构建世界书注入文本({
-                        books: deps.worldbooks,
-                        scopes: ['variable_calibration'],
-                        environment: simulatedOpeningState.环境,
-                        social: simulatedOpeningState.社交,
-                        history: [],
-                        extraTexts: [openingBodyText, openingVariablePlanText],
-                        gameConfig: openingGameConfig
-                    }).combinedText, openingGameConfig);
-                    const variableExtraPrompt = [
-                        构建开局变量生成附加提示词(options?.开局配置),
-                        openingVariableAudit,
-                        variableWorldbookExtra
-                    ]
-                        .filter(Boolean)
-                        .join('\n\n');
+                    const variableExtraPrompt = (deps.apiConfig?.功能模型占位?.变量生成模式 === 'single' || typeof 开局省次数分节.variable === 'string') ? (() => {
+                        const openingVariableAudit = 构建开局变量生成审计重点({
+                            fandomEnabled: openingRuntimeFandomBundle.enabled
+                        });
+                        const variableWorldbookExtra = 按功能开关过滤提示词内容(构建世界书注入文本({
+                            books: deps.worldbooks,
+                            scopes: ['variable_calibration'],
+                            environment: simulatedOpeningState.环境,
+                            social: simulatedOpeningState.社交,
+                            history: [],
+                            extraTexts: [openingBodyText, openingVariablePlanText],
+                            gameConfig: openingGameConfig
+                        }).combinedText, openingGameConfig);
+                        return [
+                            构建开局变量生成附加提示词(options?.开局配置),
+                            openingVariableAudit,
+                            variableWorldbookExtra
+                        ]
+                            .filter(Boolean)
+                            .join('\n\n');
+                    })() : '';
                     return 执行变量模型校准工作流(
                         {
                             playerInput: options?.开局额外要求 || '',
@@ -2716,6 +2722,7 @@ export const 执行开场剧情生成工作流 = async (
                                 openingPartnerSetupText,
                                 openingConfigText
                             },
+                            onStepProgress: text => 设置开局变量生成进度({ phase: 'start', text }),
                             onStreamDelta: 开局变量计算非流式输出
                                 ? undefined
                                 : (_delta: string, accumulated: string) => {

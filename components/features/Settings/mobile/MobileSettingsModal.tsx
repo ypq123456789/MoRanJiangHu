@@ -1,4 +1,5 @@
 import React from 'react';
+import type { VariableStepEditorProps } from '../VariableStepEditor';
 import type { VariableReviewActions } from '../../../../hooks/useGame/variableReviewActions';
 import { lazyImportWithReload } from '../../../../utils/lazyImportWithReload';
 import LogViewer from '../LogViewer';
@@ -62,7 +63,7 @@ type ContextSnapshot = {
     }>;
 };
 
-interface Props {
+interface Props extends VariableStepEditorProps {
     activeTab: SettingsTab;
     onTabChange: (tab: SettingsTab) => void;
     onClose: () => void;
@@ -115,7 +116,7 @@ interface Props {
 
 const MobileSettingsModal: React.FC<Props> = ({
     activeTab, onTabChange, onClose,
-    variableReviewActions, variableReviewRevision,
+    variableReviewActions, variableReviewRevision, builtinPromptEntries, onSaveBuiltinPromptEntries,
     apiConfig, visualConfig, gameConfig, memoryConfig, prompts, festivals, currentTheme, history, memorySystem, socialList, runtimeState, gameInitialTime, currentGameTime, journeyDayCount, currentStory, openingConfig, contextSnapshot, 当前叙事平静值 = null,
     onSaveApi, onSaveVisual, onSaveGame, onSaveMemory, onDeleteMemory, onRefineMemories, onRegenerateMapFromMemory, onCreateNpc, onSaveNpc, onDeleteNpc, onRestoreNpcBackup, onStartNpcMemorySummary, npcMemorySummaryQueueLength = 0, npcMemorySummaryError = '', onUploadNpcImage, onReplaceVariableSection, onApplyVariableCommand, onRepairGameInitialTime, onUpdatePrompts, onUpdateFestivals, onThemeChange,
     onReturnToHome, isHome, returnHomeSaving = false, requestConfirm
@@ -144,7 +145,7 @@ const MobileSettingsModal: React.FC<Props> = ({
         { id: 'polish', label: '优化' },
         { id: 'role_chat', label: '对话' },
         { id: 'world_evolution', label: '演变' },
-        { id: 'variable_model', label: '变量' },
+        { id: 'variable_model', label: '变量生成' },
         { id: 'planning_model', label: '规划' },
         { id: 'independent_api_gpt', label: '独立GPT' },
         { id: 'novel_decomposition', label: '拆分接口' },
@@ -180,7 +181,10 @@ const MobileSettingsModal: React.FC<Props> = ({
         if (activeTab === 'polish') return <PolishModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'role_chat') return <RoleChatModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'world_evolution') return <WorldEvolutionModelSettings settings={apiConfig} onSave={onSaveApi} />;
-        if (activeTab === 'variable_model') return <VariableModelSettings settings={apiConfig} onSave={onSaveApi} />;
+        if (activeTab === 'variable_model') return <VariableModelSettings
+            settings={apiConfig} onSave={onSaveApi} requestConfirm={requestConfirm}
+            builtinPromptEntries={builtinPromptEntries} onSaveBuiltinPromptEntries={onSaveBuiltinPromptEntries}
+        />;
         if (activeTab === 'planning_model') return <PlanningModelSettings settings={apiConfig} onSave={onSaveApi} />;
         if (activeTab === 'independent_api_gpt' && gameConfig && onSaveGame) return <IndependentApiGptModeSettings settings={gameConfig} onSave={onSaveGame} />;
         if (activeTab === 'novel_decomposition') return <NovelDecompositionApiSettings settings={apiConfig} onSave={onSaveApi} />;

@@ -47,7 +47,7 @@ const 验证变量建档 = async (config: 模型配置) => {
         apiConfig: {
             configs: [{ ...config, id: 'e2e', 名称: '变量端测', 供应商: 'openai', 协议覆盖: 'auto', maxTokens: 8192 }],
             activeConfigId: 'e2e',
-            功能模型占位: { 变量计算独立模型开关: true, 变量计算渠道ID: 'e2e', 变量计算使用模型: config.model }
+            功能模型占位: { 变量生成模式: 'single', 变量计算独立模型开关: true, 变量计算渠道ID: 'e2e', 变量计算使用模型: config.model }
         },
         gameConfig: { 启用NSFW模式: false, 启用饱腹口渴系统: false, 启用修炼体系: false }
     });

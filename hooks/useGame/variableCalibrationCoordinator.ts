@@ -31,6 +31,7 @@ type 变量校准参数 = {
     extraPromptAppend?: string;
     /** 省次数模式：复用主剧情请求里已经带回的本阶段原始输出。 */
     prefetchedRawText?: string;
+    stepCache?: import('./variableStepRunner').VariableStepCache;
     onProgress?: (progress: 变量生成进度) => void;
 };
 
@@ -266,7 +267,7 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                 Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史 : [],
                 2
             );
-            const isOpeningRound = !edit && (Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史.length : 0) <= 1;
+            const isOpeningRound = !edit && !params.playerInput?.trim() && !params.snapshot?.玩家输入?.trim();
             report({ phase: 'start', text: edit ? '正在请求变量模型核对修改要求...' : '正在请求变量模型...' });
             const variableApi = deps.获取变量计算接口配置(deps.apiConfig);
             记录变量生成诊断('info', 'request-model', {
@@ -293,6 +294,15 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
                     signal: controller.signal,
                     extraPromptAppend: edit ? undefined : params.extraPromptAppend,
                     prefetchedRawText: edit ? undefined : params.prefetchedRawText,
+                    stepCache: edit ? undefined : params.stepCache,
+                    onStepProgress: (text: string) => {
+                        if (controller.signal.aborted) return;
+                        // 分步使用独立首包和空闲超时，避免最后一个串行请求受整批时限影响。
+                        重置流式空闲计时器();
+                        流式空闲重置回调 = null;
+                        最近流式文本 = text;
+                        report({ phase: 'start', text });
+                    },
                     ...(edit ? {
                         variableEditRequest: params.request,
                         onEditReply: (text: string) => {
@@ -476,7 +486,7 @@ export const 创建变量校准协调器 = (deps: 变量生成工作流依赖) =
             Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史 : [],
             2
         );
-        const isOpeningRound = (Array.isArray(params.snapshot?.回档前历史) ? params.snapshot.回档前历史.length : 0) <= 1;
+        const isOpeningRound = !params.playerInput?.trim() && !params.snapshot?.玩家输入?.trim();
         const variableCalibration = await deps.执行变量模型校准工作流(
             {
                 playerInput: params.playerInput,

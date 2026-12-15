@@ -1047,6 +1047,8 @@ export type PreparedVariableCalibrationRequest = {
     readonly messages: readonly Readonly<通用消息>[];
     readonly temperature: number;
     readonly captureOpeningRequest: boolean;
+    /** 分步请求由调度器按步骤控制重试，模型仅输出命令。 */
+    readonly variableStep?: boolean;
 };
 
 const 冻结变量请求数据 = <T,>(value: T): T => {
@@ -1162,6 +1164,7 @@ export const executePreparedVariableCalibrationUpdate = async (
         ? String(prefetchedRawText)
         : await 请求模型文本(apiConfig, messages, {
             temperature: prepared.temperature,
+            ...(prepared.variableStep ? { disableThinking: true, disableAutoRetry: true } : {}),
             signal,
             errorDetailLimit: Number.POSITIVE_INFINITY,
             ...(openingRequest ? {

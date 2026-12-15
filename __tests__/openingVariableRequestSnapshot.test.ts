@@ -37,7 +37,7 @@ const 创建夹具 = (prefetchedRawText?: string) => {
         apiConfig: {
             configs: [{ id: 'main', 名称: '快照接口', apiKey: 'fixture', model: 'snapshot-model', baseUrl: 'https://example.test/v1',
                 供应商: 'openai', 协议覆盖: 'auto', maxTokens: 2048, temperature: 0.7, topP: 0.8, 自定义请求头: [{ 名称: 'X-Fixture', 值: 'original' }] }],
-            activeConfigId: 'main', 功能模型占位: { 变量计算独立模型开关: true, 变量计算渠道ID: 'main', 变量计算使用模型: 'snapshot-model' }
+            activeConfigId: 'main', 功能模型占位: { 变量生成模式: 'single', 变量计算独立模型开关: true, 变量计算渠道ID: 'main', 变量计算使用模型: 'snapshot-model' }
         }, gameConfig: { 启用NSFW模式: false, 启用饱腹口渴系统: false, 启用修炼体系: false, 独立APIGPT模式: { 变量生成: false } }
     };
     return { params, deps, control, full: () => { expect(full).toBeTypeOf('function'); return full!; } };

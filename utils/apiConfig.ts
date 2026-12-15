@@ -770,6 +770,11 @@ const 默认模型词组转化器预设列表: 模型词组转化器预设结构
     }
 ];
 
+const normalizeVariableConcurrency = (value: unknown): number => {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+    return typeof number === 'number' && Number.isFinite(number) ? Math.max(2, Math.min(6, Math.trunc(number))) : 3;
+};
+
 export const 默认功能模型占位: 功能模型占位配置结构 = {
     主剧情使用模型: '',
     新增接口后自动切换主剧情: false,
@@ -788,6 +793,8 @@ export const 默认功能模型占位: 功能模型占位配置结构 = {
     记忆总结独立模型开关: false,
     世界演变独立模型开关: false,
     变量计算独立模型开关: true,
+    变量生成模式: 'parallel',
+    变量生成并发数: 3,
     规划分析独立模型开关: false,
     女主规划独立模型开关: false,
     剧情规划独立模型开关: false,
@@ -1600,6 +1607,8 @@ const 标准化功能模型占位 = (raw: any): 功能模型占位配置结构 =
         记忆总结独立模型开关: Boolean(raw?.记忆总结独立模型开关),
         世界演变独立模型开关: Boolean(raw?.世界演变独立模型开关),
         变量计算独立模型开关: 读取布尔值(raw?.变量计算独立模型开关) ?? true,
+        变量生成模式: raw?.变量生成模式 === 'serial' || raw?.变量生成模式 === 'single' ? raw.变量生成模式 : 'parallel',
+        变量生成并发数: normalizeVariableConcurrency(raw?.变量生成并发数),
         规划分析独立模型开关: 读取布尔值(raw?.规划分析独立模型开关) ?? legacyPlanningEnabled,
         女主规划独立模型开关: Boolean(raw?.女主规划独立模型开关),
         剧情规划独立模型开关: Boolean(raw?.剧情规划独立模型开关),

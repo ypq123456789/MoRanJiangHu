@@ -1,0 +1,254 @@
+import type { 变量模型校准参数 } from './variableModelWorkflow';
+import { variableStepIds, type VariableStepId } from '../../prompts/runtime/variableSteps';
+import { 构建数值公式速查提示词, 构建难度速查提示词 } from '../../prompts/runtime/variableCalibrationReference';
+import { normalizeStateCommandKey } from '../../utils/stateHelpers';
+import { 规范化模式运行时配置 } from '../../utils/modeRuntimeProfile';
+import { 按功能开关过滤提示词内容, 裁剪修炼体系上下文数据 } from '../../utils/promptFeatureToggles';
+import { 选择生效世界书条目 } from '../../utils/worldbook';
+
+export type VariableStep = {
+    id: VariableStepId;
+    label: string;
+    context: string;
+    skip?: string;
+    batch?: { root: '社交' | '角色.物品列表'; indices: number[]; first: boolean };
+};
+
+const labels: Record<VariableStepId, string> = {
+    environment: '环境与时间', player: '主角状态', inventory: '物品与经济', social: 'NPC 与社交',
+    battle: '战斗', tasks: '任务与约定', world: '门派与世界'
+};
+const assets = ['物品列表', '装备', '金钱'];
+const membership = ['所属门派ID', '门派职位', '门派贡献'];
+// 地图和镜头规划始终不归变量阶段；独立演变关闭时只承接正文已发生的事实。
+const worldCues: Record<string, RegExp> = {
+    场所交易账本: /场所交易账本|店铺|商铺|商店|交易|买卖/,
+    性别比例: /性别比例|男女比例/,
+    活跃NPC列表: /活跃\s*NPC|局外人物/i,
+    待执行事件: /待执行事件|预定事件/,
+    进行中事件: /进行中事件|世界事件|事件发生/,
+    已结算事件: /已结算事件|事件结束/,
+    江湖史册: /江湖史册|世界大事/,
+    势力列表: /势力|阵营/,
+    势力互动历史: /势力互动|宣战|结盟/,
+    拍卖行待投放物品: /拍卖|寄售/
+};
+const worldFields = (independent: boolean) => independent ? ['场所交易账本', '性别比例'] : Object.keys(worldCues);
+export function variableStepScope(id: VariableStepId, worldEvolutionEnabled: boolean): string {
+    switch (id) {
+        case 'environment': return '环境';
+        case 'player': return `角色子字段（排除${[...assets, '货币桶', ...membership].join('、')}）`;
+        case 'inventory': return '角色.物品列表、角色.装备、角色.金钱（含角色.金钱.货币桶）';
+        case 'social': return '社交（含 NPC 的装备、背包及金钱）';
+        case 'battle': return '战斗';
+        case 'tasks': return '任务列表、约定列表';
+        case 'world': return ['玩家门派', ...membership.map(k => `角色.${k}`), ...worldFields(worldEvolutionEnabled).map(k => `世界.${k}`)].join('、');
+    }
+}
+const pathOf = (path: string) => normalizeStateCommandKey(path).replace(/^gameState\./, '');
+export function variablePathOwner(path: string, worldEvolutionEnabled = true): VariableStepId | undefined {
+    const [root, field] = pathOf(path).split(/[.[]/);
+    switch (root) {
+        case '环境': return 'environment';
+        case '角色':
+            if (!field || field === '货币桶') return undefined;
+            return assets.includes(field) ? 'inventory' : membership.includes(field) ? 'world' : 'player';
+        case '社交': return 'social';
+        case '战斗': return 'battle';
+        case '约定列表': case '任务列表': return 'tasks';
+        case '玩家门派': return 'world';
+        case '世界': return worldFields(worldEvolutionEnabled).includes(field) ? 'world' : undefined;
+    }
+}
+
+const cues: Record<VariableStepId, RegExp> = {
+    environment: /环境|地点|时辰|时间|日期|昼夜|天色|天气|位置|到达|迁移|行程|地名/,
+    player: /玩家|主角|角色|属性|六维|技能|技艺|体力|精力|内力|功法|修炼|境界|经验|血量|受伤|饱腹|口渴|恢复|突破|buff/i,
+    inventory: /物品|背包|行囊|装备|储物|道具|钱|银两|铜钱|金币|灵石|货币|余额|收入|支出|转账|支付|付款|交易|兑换|买|卖|入账|收下|收到|获得|获取|得到|拾|捡|递给|赠|交付|交出|丢失|遗失|消耗|服用|吃|饮|穿上|脱下|采集|炼制|制作|奖励|领奖|战利品|掉落|耐久|弹药|补给|物资/,
+    social: /NPC|社交|人物|关系|好感|记忆|在场|队友|同伴|伙伴|同门|同行|交谈|对话|搭话|结识|相遇|遇见|出现|问道|说道|答道|告别|离场|赠|递给|交给|交易|商贩|掌柜|陌生人|男子|女子|少女|少年|老人|[“「]/i,
+    battle: /战斗|战况|敌方|交手|攻击|防御|迎击|对战|打斗|打架|开战|交战|迎战|战败|战胜|敌人|出招|袭击|击中|击败|击杀|挥剑|挥刀|挥拳|刺向|砍向|扑向|开火|开枪|厮杀|围攻|脱战|撤退|逃跑|停战|收招|切磋/,
+    tasks: /任务|约定|承诺|委托|差事|交差|接取|履约|践约|违约|赴约|约好|答应|许诺|誓言|悬赏|目标|期限|托付|交付|领奖|提交|奖励/,
+    world: /玩家门派|门派|宗门|帮派|组织|公会|阵营|势力|拜师|入门|入会|退会|晋升|职位|贡献|师门|同门|加入|退出|场所交易账本|性别比例|世界\./
+};
+const list = <T>(value: T[] | undefined): T[] => Array.isArray(value) ? value : [];
+const pick = (value: any, keys: string[]) => Object.fromEntries(keys.filter(k => value?.[k] !== undefined).map(k => [k, value[k]]));
+const mentions = (text: string, ...names: unknown[]) => names.some(n => typeof n === 'string' && !!n.trim() && text.includes(n.trim()));
+const privateFields = /私密|胸部描述|小穴|屁穴|肉棒|男娘设定|扶她设定|名器|性癖|敏感点|亲密|欲望|处女|破处|子宫|性经验|怀孕|性行为|NSFW/i;
+const cultivation = /境界|功法|修炼|内力|灵根|灵力|神识|道基|丹田|心魔|业力|功德/;
+const survival = /饱腹|口渴|饥饿|脱水/;
+const genre = /武侠|仙侠|西方奇幻|灵气复苏|都市修仙|现代都市|末日丧尸|无限流/g;
+
+// 只压缩字段，不切序列化结果。长记忆取尾部时显式携带原索引。
+function compact(value: any, config: any, key = ''): any {
+    if (Array.isArray(value)) {
+        if (key === '记忆' && value.length > 3) {
+            return Object.fromEntries(value.slice(-3).map((row, i) => [`[${value.length - 3 + i}]`, compact(row, config)]));
+        }
+        return value.map(row => compact(row, config));
+    }
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).filter(([k]) =>
+            !/图片|头像|立绘|生图|本地路径|dataUrl|base64|rawJson|地图层级/i.test(k)
+            && (config.启用NSFW模式 || !privateFields.test(k))
+            && (config.启用修炼体系 || !cultivation.test(k))
+            && (config.启用饱腹口渴系统 !== false || !survival.test(k))
+        ).map(([k, v]) => [k, compact(v, config, k)]));
+    }
+    if (typeof value === 'string' && value.length > 400 && /描述|记忆|简介|背景|经历|外貌|说明/.test(key)) return value.slice(0, 400) + '…';
+    return value;
+}
+
+type Row = { index: number; data: any };
+function splitRows(rows: Row[], count: number): Row[][] {
+    const groups: Row[][] = [[]];
+    let size = 0;
+    for (const row of rows) {
+        const chars = JSON.stringify(row).length;
+        const last = groups[groups.length - 1];
+        if (last.length && (last.length >= count || size + chars > 9000)) {
+            groups.push([]);
+            size = 0;
+        }
+        groups[groups.length - 1].push(row);
+        size += chars;
+    }
+    return groups;
+}
+
+export function buildVariableSteps(params: 变量模型校准参数, gameConfig: any): VariableStep[] {
+    const { baseState: state, parsedResponse: response, openingConfig: setup } = params;
+    const opening = params.isOpeningRound === true;
+    const initial = opening ? params.openingTaskContext : undefined;
+    const mode = 规范化模式运行时配置(setup?.modeRuntimeProfile, setup?.题材模式);
+    const config = { ...gameConfig, 启用修炼体系: gameConfig?.启用修炼体系 !== false && mode.identity.usesCultivation };
+    const clean = (value: any) => compact(裁剪修炼体系上下文数据(value, config), config);
+    const logs = list(response.logs);
+    const story = logs.map(l => `【${l.sender || '旁白'}】${l.text || ''}`).join('\n');
+    const plan = (response.t_var_plan || '').split(/[\n；;]/).map(line => line.trim()).filter(Boolean);
+    const commands = list(response.tavern_commands);
+    const paths = commands.map(c => pathOf(c.key));
+    const role = state.角色;
+    const origin = opening ? [role?.出身背景?.名称, role?.出身背景?.描述, role?.称号].filter(Boolean).join('；') : '';
+    const evidence = [story, params.playerInput, origin, ...plan, ...list(response.declaredSpeakers), ...paths].join('\n');
+    const independent = params.worldEvolutionEnabled || params.worldEvolutionUpdated === true;
+    const owner = (path: string) => variablePathOwner(path, independent);
+    const selectedWorld = worldFields(independent).filter(k => worldCues[k].test(evidence));
+    const people = list(state.社交);
+    const items = list(role?.物品列表);
+    const normalized = evidence.normalize('NFC').toLowerCase();
+    const socialHit = people.map((p, index) => ({ index, data: p })).filter(({ data: p, index }) => opening || p?.是否在场 || p?.是否队友
+        || [p?.姓名, p?.id, p?.叙事名称, ...list(p?.曾用名)].some(name => typeof name === 'string' && mentions(normalized, name.normalize('NFC').toLowerCase()))
+        || evidence.includes(`社交[${index}]`) || paths.some(path => path.split('.').slice(0, 2).join('.') === `社交.${index}`));
+    const itemHit = items.map((p, index) => ({ index, data: p })).filter(({ data: p, index }) => opening
+        || mentions(evidence, p?.名称, p?.ID, `物品列表[${index}]`) || paths.some(path => path.split('.').slice(0, 3).join('.') === `角色.物品列表.${index}`));
+    const hasSpeaker = logs.some(log => log.sender && log.sender !== role?.姓名 && !/^(旁白|系统|主角|玩家|我|你|判定|环境)$/.test(log.sender));
+    const taskHit = (t: { 标题: string; 当前状态: string }) => !/^已(完成|失败|作废|过期|履行|违约)$/.test(t?.当前状态) || mentions(evidence, t?.标题);
+    const activeTasks = [...list(state.任务列表), ...list(state.约定列表)].some(taskHit);
+    const taskRows = (key: '任务列表' | '约定列表') => state[key]?.map((t, index) =>
+        taskHit(t) || evidence.includes(`${key}[${index}]`) ? t : pick(t, ['标题', '当前状态', '奖励已发放']));
+    const hasSect = [role?.所属门派ID, state.玩家门派?.ID, state.玩家门派?.名称, setup?.开局门派名称].some(s => s && !/^(none|无|无门派|无门无派|散修|散人)$/.test(s));
+    const needed: Record<VariableStepId, boolean> = {
+        environment: true, player: true,
+        inventory: opening || itemHit.length > 0 || !!state.世界?._汇率生成任务 || mentions(evidence, mode.economy.primaryCurrency, mode.economy.accountingUnit, ...mode.items.activeResources),
+        social: !!(socialHit.length || hasSpeaker || response.declaredSpeakers?.length || (opening && (initial?.openingPartnerSetupText || setup?.初始伙伴 || setup?.初始伙伴列表?.length || setup?.开局生成同门))),
+        battle: !!(state.战斗?.是否战斗中 || state.战斗?.敌方?.length),
+        tasks: activeTasks,
+        world: selectedWorld.length > 0 || !!(opening && (hasSect || setup?.开局生成门派)) || mentions(evidence, mode.organization.organizationName, mode.organization.contributionName, state.玩家门派?.名称)
+    };
+    const bookEntries = params.worldbooks?.length ? 选择生效世界书条目({
+        books: params.worldbooks, scopes: ['variable_calibration'], environment: state.环境,
+        social: socialHit.map(row => row.data), extraTexts: [evidence], gameConfig: config
+    }) : [];
+    const applicable = (text: string) => !(text.match(genre) || []).some(m => m !== mode.identity.baseMode)
+        && (config.启用NSFW模式 || !privateFields.test(text)) && (config.启用修炼体系 || !cultivation.test(text))
+        && (config.启用饱腹口渴系统 !== false || !survival.test(text));
+    const rulesFor = (id: VariableStepId) => {
+        const rules: string[] = [];
+        for (const entry of bookEntries) {
+            if (entry.内置槽位 || /思维链|COT|命令格式|变量模板/i.test(entry.标题)) continue;
+            const title = entry.标题.split(' / ').pop() || '';
+            if (!applicable(entry.标题)) continue;
+            const targeted = variableStepIds.some(domain => cues[domain].test(title));
+            const lines = 按功能开关过滤提示词内容(entry.内容, config).split('\n').filter(line => applicable(line) && cues[id].test(targeted ? title : line));
+            if (!targeted && !lines.length && !variableStepIds.some(domain => cues[domain].test(entry.内容))) {
+                // 明确启用于变量作用域但无法判域的自定义全局约束不能静默丢弃。
+                lines.push(...按功能开关过滤提示词内容(entry.内容, config).split('\n').filter(applicable));
+            }
+            if (lines.length) rules.push(`${title}：${lines.join('\n')}`);
+        }
+        return [...new Set(rules)].join('\n');
+    };
+    const modeFacts: Record<VariableStepId, unknown> = {
+        environment: pick(mode.time, ['calendarName', 'displayFormat', 'progressionPrompt']),
+        player: pick(mode.ability, ['primaryAxis', 'attributePointRules', 'progressionNames']),
+        inventory: pick(mode.economy, ['primaryCurrency', 'accountingUnit', 'exchangeRules', 'currencyTiers', 'currencySystem']),
+        social: { 允许生成性别: setup?.允许生成性别, 性别比例: state.世界?.性别比例 },
+        battle: mode.ability.combatResolution,
+        tasks: pick(mode.task, ['sideQuestDedupeKeys', 'rewardDistributor']),
+        world: pick(mode.organization, ['organizationName', 'memberName', 'contributionName', 'rankNames'])
+    };
+    const difficulty = 构建难度速查提示词(params.promptPool || [], config).split('\n');
+    const formulas = 构建数值公式速查提示词(config).split('\n').filter(line => {
+        if (line.includes(' = floor(') && !line.includes('EXP')) return line.includes('境界层级') === config.启用修炼体系;
+        return /EXP|睡眠|短歇|打坐/.test(line);
+    });
+    const active = (id: VariableStepId) => needed[id] || cues[id].test(evidence) || paths.some(path => owner(path) === id);
+    const env = pick(state.环境, ['时间', '大地点', '中地点', '小地点', '区地点', '子地点', '具体地点']);
+    const anchor = pick(role, ['姓名', '性别', '年龄']);
+    const byRole = (id: VariableStepId) => pick(role, Object.keys(role || {}).filter(k => variablePathOwner(`角色.${k}`) === id && k !== '物品列表'));
+    const result: VariableStep[] = [];
+    for (const id of variableStepIds) {
+        const label = labels[id];
+        if (!active(id)) {
+            result.push({ id, label, context: '', skip: '本回合无相关事实、命令或待核对状态' });
+            continue;
+        }
+        const social = id === 'social';
+        const inventory = id === 'inventory';
+        const root = social ? '社交' : '角色.物品列表';
+        const hit = social ? socialHit : itemHit;
+        const source = social ? people : items;
+        const batches = social || inventory ? splitRows(hit.map(row => ({ ...row, data: clean(row.data) })), social ? 6 : 20) : [[]];
+        const facts = (() => {
+            switch (id) {
+                case 'environment': return { 环境: state.环境, 开局时间: initial?.currentGameTime || setup?.自定义开局时间 };
+                case 'player': return { 角色: byRole(id) };
+                case 'inventory': return { 角色: byRole(id), 汇率任务: state.世界?._汇率生成任务 };
+                case 'social': return { 对白候选: response.declaredSpeakers, 初始伙伴: initial?.openingPartnerSetupText || (opening ? setup?.初始伙伴列表 || setup?.初始伙伴 : undefined) };
+                case 'battle': return { 战斗: state.战斗, 参战者只读: socialHit.map(row => pick(row.data, ['姓名', 'id', '是否队友', '当前血量', '攻击力', '防御力'])) };
+                case 'tasks': return { 任务列表: taskRows('任务列表'), 约定列表: taskRows('约定列表') };
+                case 'world': return { 角色: byRole(id), 玩家门派: state.玩家门派, 出身归属参考: origin || undefined, 世界: pick(state.世界, selectedWorld), 开局门派: opening ? setup?.开局门派名称 : undefined };
+            }
+        })();
+        const lines = plan.filter(line => cues[id].test(line) || !variableStepIds.some(other => cues[other].test(line)));
+        const rules = rulesFor(id);
+        const localDifficulty = difficulty.filter(line => id === 'battle' ? line.includes('敌方倍率') : id === 'player' && /生存压力|恢复倍率|行动消耗|自然恢复|每小时/.test(line));
+        const multipliers = difficulty.find(line => line.includes('资源经济'))?.split('：')[1]?.split(' / ').filter(part =>
+            id === 'player' ? part.includes('经验') : inventory ? /掉落|物价/.test(part) : id === 'tasks' && part.includes('任务'));
+        const references = [...localDifficulty, ...(multipliers || []), ...(id === 'player' ? formulas : [])].filter(applicable);
+        const common = [
+            `【${opening ? '第0轮，核对初始化缺口' : '本轮增量'}·${mode.identity.displayName}】${JSON.stringify(clean(modeFacts[id]))}`,
+            opening && params.playerInput && `【开局要求，仅供核对，不据此提前结算】${params.playerInput}`,
+            `【正文】\n${story || '无'}`,
+            lines.length && `【相关变量规划】\n${lines.join('\n')}`,
+            `【只读定位】${JSON.stringify(clean({ 主角: id === 'player' ? undefined : anchor, 环境: id === 'environment' ? undefined : env }))}`,
+            `【本域快照】${JSON.stringify(clean(facts))}`,
+            references.length && references.join('\n'), rules && `【相关世界书】\n${rules}`
+        ].filter(Boolean).join('\n');
+        batches.forEach((rows, i) => {
+            const indices = rows.map(r => r.index);
+            const batch: VariableStep['batch'] = (social || inventory) && rows.length < source.length ? { root, indices, first: i === 0 } : undefined;
+            const existing = commands.filter((_, n) => owner(paths[n]) === id);
+            const registry = (social || inventory) && i === 0 ? source.flatMap((p: any, index) => indices.includes(index) ? [] : [[index, p?.id || p?.ID, p?.姓名 || p?.名称]]) : [];
+            const context = [
+                common,
+                (social || inventory) && `【${root}原索引详档】${JSON.stringify(Object.fromEntries(rows.map(r => [`${root}[${r.index}]`, r.data])))}`,
+                registry.length && `【其余只读防重索引：序号、ID、名称】${JSON.stringify(registry)}`,
+                batch && `【分批权限】仅处理${root}原索引${JSON.stringify(indices)}；${batch.first ? '仅本批允许新建和处理其他本域路径。' : '不得新建或处理其他路径。'}`,
+                existing.length && `【本域已有命令，不重复执行】${JSON.stringify(clean(existing))}`
+            ].filter(Boolean).join('\n');
+            result.push({ id, label: batch ? `${label}（${i + 1}/${batches.length}）` : label, context, batch });
+        });
+    }
+    return result;
+}

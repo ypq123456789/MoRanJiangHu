@@ -3708,6 +3708,8 @@ const App: React.FC = () => {
                             gameConfig={state.gameConfig}
                             memoryConfig={state.memoryConfig}
                             prompts={state.prompts}
+                            builtinPromptEntries={meta.builtinPromptEntries}
+                            onSaveBuiltinPromptEntries={actions.saveBuiltinPromptEntries}
                             festivals={state.festivals}
                             currentTheme={state.currentTheme}
                             history={state.历史记录}
@@ -3759,6 +3761,8 @@ const App: React.FC = () => {
                             gameConfig={state.gameConfig}
                             memoryConfig={state.memoryConfig}
                             prompts={state.prompts}
+                            builtinPromptEntries={meta.builtinPromptEntries}
+                            onSaveBuiltinPromptEntries={actions.saveBuiltinPromptEntries}
                             festivals={state.festivals}
                             currentTheme={state.currentTheme}
                             history={state.历史记录}

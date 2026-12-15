@@ -36,7 +36,7 @@ const 创建变量接口配置 = () => ({
     ],
     currentConfigId: 'main',
     功能模型占位: {
-        变量计算独立模型开关: true,
+        变量生成模式: 'single', 变量计算独立模型开关: true,
         变量计算渠道ID: 'main',
         变量计算使用模型: 'test-model'
     }

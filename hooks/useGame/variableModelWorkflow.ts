@@ -1,3 +1,4 @@
+import { runVariableSteps, type VariableStepCache, type VariableStepDetail } from './variableStepRunner';
 import { validateVariableCommandBasics, 校验变量命令角色安全, 归一化亲密边界档案命令键, collectVariableCommandSafetyDiagnostics } from './variableCommandValidation';
 import { buildNpcTemplateNameContext } from '../../services/npcTemplateNameContext';
 import { normalizeNpcNameKey, isMultilingualNpcName } from '../../utils/npcName';
@@ -37,6 +38,9 @@ type 变量模型基态 = Pick<
 >;
 
 export type 变量模型校准参数 = {
+    /** 仅供本次队列阶段内重试复用，不写入存档。 */
+    stepCache?: VariableStepCache;
+    onStepProgress?: (text: string) => void;
     playerInput: string;
     parsedResponse: GameResponse;
     baseState: 变量模型基态;
@@ -91,6 +95,7 @@ export type 变量模型校准结果 = {
     rawText: string;
     model: string;
     openingRepair?: 开局变量补写摘要;
+    steps?: VariableStepDetail[];
 };
 
 
@@ -612,7 +617,9 @@ export const 执行变量模型校准工作流 = async (
 ): Promise<变量模型校准结果 | null> => {
     const isEdit = Boolean(params.variableEditRequest?.trim());
     // 在首个 await 前复制；姓名上下文异步读取期间，前台也可能完成文章优化或改变设置。
-    if (!isEdit && params.isOpeningRound === true && params.openingVariableRepair) {
+    const mode = deps.apiConfig?.功能模型占位?.变量生成模式;
+    const split = !isEdit && mode !== 'single' && typeof params.prefetchedRawText !== 'string';
+    if (split || (!isEdit && params.isOpeningRound === true && params.openingVariableRepair)) {
         params = 冻结开局变量输入(params);
         deps = 冻结开局变量输入(deps);
     }
@@ -633,9 +640,20 @@ export const 执行变量模型校准工作流 = async (
     const npcNameContext = initialOpeningRepair ? 冻结开局变量输入(resolvedNpcNameContext) : resolvedNpcNameContext;
 
     const runtimeExtraPrompt = 按功能开关过滤提示词内容(
-        构建运行时额外提示词(runtimeGameConfig.额外提示词 || '', runtimeGameConfig),
+        构建运行时额外提示词(runtimeGameConfig.额外提示词 || '', split ? undefined : runtimeGameConfig),
         runtimeGameConfig
     );
+    let preparedOpeningRequest: ReturnType<typeof textAIService.prepareVariableCalibrationRequest> | undefined;
+    // 在拼接旧的全域规则、审计、世界书和状态 JSON 之前分流。
+    if (split) {
+        return runVariableSteps({
+            params, api: variableApi, gameConfig: runtimeGameConfig,
+            concurrency: mode === 'serial' ? 1 : deps.apiConfig?.功能模型占位?.变量生成并发数 ?? 3,
+            extra: [runtimeExtraPrompt, 获取繁体输出指令(runtimeGameConfig)].filter(Boolean).join('\n'),
+            validate: (result, control) => 校验并规整变量结果(result, control, false),
+            checkBatch: commands => collectVariableCommandSafetyDiagnostics(commands, { ...params, npcNameContext })
+        });
+    }
     const worldPrompt = (() => {
         const hit = (Array.isArray(params.promptPool) ? params.promptPool : []).find((item) => item?.id === 'core_world');
         return typeof hit?.内容 === 'string' ? hit.内容.trim() : '';
@@ -783,7 +801,7 @@ export const 执行变量模型校准工作流 = async (
         ...(initialOpeningRepair ? { captureOpeningRequest: true } : {})
     };
     const 独立GPT模式 = runtimeGameConfig.独立APIGPT模式?.变量生成 === true;
-    const preparedOpeningRequest = initialOpeningRepair
+    preparedOpeningRequest = initialOpeningRepair
         ? textAIService.prepareVariableCalibrationRequest(变量模型请求参数, variableApi, mergedExtraPrompt, 独立GPT模式)
         : undefined;
     /**
@@ -859,11 +877,11 @@ export const 执行变量模型校准工作流 = async (
         return 结果.结果;
     };
 
-    const 校验并规整变量结果 = async (
-        result: Awaited<ReturnType<typeof 请求变量模型>>,
+    async function 校验并规整变量结果(
+        result: Awaited<ReturnType<typeof textAIService.executePreparedVariableCalibrationUpdate>>,
         openingRepair = initialOpeningRepair,
         使用预取结果 = false
-    ): Promise<变量模型校准结果> => {
+    ): Promise<变量模型校准结果> {
         openingRepair?.assertCurrent();
         params.signal?.throwIfAborted();
         const baseCommands = !isEdit && Array.isArray(params.parsedResponse?.tavern_commands)
@@ -902,7 +920,7 @@ export const 执行变量模型校准工作流 = async (
         const rejectedReports: string[] = [];
         for (const entry of allEntries) {
             const { command, index } = entry;
-            const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState, Boolean(openingRepair));
+            const validation = entry.issue ?? validateVariableCommandBasics(command, params.baseState, split || Boolean(openingRepair));
             if (validation) {
                 addIssue(issues, index, { ...validation, source: 'basic' });
                 rejectedReports.push(`第 ${index + 1} 条变量命令已拦截（${command.action} ${normalizeStateCommandKey(command.key)}）：${validation.reason}`);
@@ -914,6 +932,7 @@ export const 执行变量模型校准工作流 = async (
             accepted.push(entry);
         }
 
+        if (split && !openingRepair && issues.size) throw new Error(rejectedReports.join('；'));
         if (isEdit && issues.size > 0) throw new 变量修改未应用('模型返回了未登记或不合法的变量命令，已保留原结果。');
         const safetyContext = { ...params, npcNameContext };
         const formatResult = (finalCommands: TavernCommand[], validationReports: string[] = []): 变量模型校准结果 => ({
@@ -1035,7 +1054,7 @@ export const 执行变量模型校准工作流 = async (
         }
         if (!isEdit && rejectedReports.length) 记录本次校验失败(rejectedReports.join('\n'));
         return formatResult(commands, rejectedReports);
-    };
+    }
 
     const 构建变量重试提示 = (error: any, rawText?: string): string => [
         '【自动重试：变量生成结果未通过前端校验】',
