@@ -1042,7 +1042,11 @@ const 构建正文质量失败自动重写提示 = (reason: string): string => [
 
 const 执行主剧情流式请求带空闲超时 = async <T,>(
     parentSignal: AbortSignal,
-    task: (signal: AbortSignal, markStreamActivity: (kind?: 流活动种类) => void) => Promise<T>,
+    task: (
+        signal: AbortSignal,
+        markStreamActivity: (kind?: 流活动种类) => void,
+        resetWaitBudget: () => void
+    ) => Promise<T>,
     resolveCompletedDraft?: () => T | null,
     requestTimeouts?: { firstResponseMs?: number; idleMs?: number },
     onSilenceStatus?: (text: string | null) => void
@@ -1160,12 +1164,20 @@ const 执行主剧情流式请求带空闲超时 = async <T,>(
         startTimer();
     };
 
+    // 断点续写等非流式后续请求发起前切回首响应预算，避免沿用
+    // 流式阶段的空闲计时导致续写刚发起就被中止；用户取消仍走 parentSignal。
+    const resetWaitBudget = () => {
+        hasStreamActivity = false;
+        activitySnapshot = 创建流活动快照();
+        startTimer();
+    };
+
     parentSignal.addEventListener('abort', abortByParent, { once: true });
     startTimer();
 
     try {
         return await Promise.race([
-            task(requestController.signal, markStreamActivity),
+            task(requestController.signal, markStreamActivity, resetWaitBudget),
             new Promise<T>((resolve, reject) => {
                 acceptDraft = resolve;
                 rejectTimeout = reject;
@@ -3089,7 +3101,8 @@ export const 执行主剧情发送工作流 = async (
                     : '';
                 const requestStory = (
                     signal: AbortSignal,
-                    markStreamActivity?: (kind?: 流活动种类) => void
+                    markStreamActivity?: (kind?: 流活动种类) => void,
+                    resetWaitBudget?: () => void
                 ) => textAIService.generateStoryResponse(
                         '',
                         '',
@@ -3099,6 +3112,7 @@ export const 执行主剧情发送工作流 = async (
                         本次使用流式
                             ? {
                                 stream: true,
+                                onContinuationStart: () => resetWaitBudget?.(),
                                 onStreamActivity: (kind) => {
                                     // 正文/思考活动已由 onDelta 计入，这里只补心跳与字节信号。
                                     if (kind === 'heartbeat' || kind === 'byte') markStreamActivity?.(kind);
@@ -3260,7 +3274,7 @@ export const 执行主剧情发送工作流 = async (
                             ? await requestStory(controller.signal)
                             : await 执行主剧情流式请求带空闲超时(
                                 controller.signal,
-                                (signal, markStreamActivity) => requestStory(signal, markStreamActivity),
+                                (signal, markStreamActivity, resetWaitBudget) => requestStory(signal, markStreamActivity, resetWaitBudget),
                                 () => 尝试解析完整主剧情流式草稿(
                                     省次数附加协议 ? 提取省次数分节(latestStreamDraftText).storyText : latestStreamDraftText,
                                     {

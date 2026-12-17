@@ -235,6 +235,11 @@ export interface StoryStreamOptions {
     onDelta?: (delta: string, accumulated: string) => void;
     onStreamEnd?: (info: 通用流式结束信息) => void;
     onStreamActivity?: (kind: 流活动种类) => void;
+    /**
+     * 断点续写（非流式）发起前通知外层超时监控重置等待预算：
+     * 续写不产生流式活动，沿用原空闲计时可能刚发起就被中止。
+     */
+    onContinuationStart?: () => void;
 }
 
 export interface StoryRequestOptions {
@@ -2487,10 +2492,25 @@ export const generateStoryResponse = async (
      * 不通过或续写请求失败时返回 null，调用方回退原有整轮降级路径。
      * 内容审核拦截（content_filter）不续写——同样内容续写仍会被拦。
      */
-    const 尝试主剧情断点续写 = async (messages: 通用消息[], draft: string): Promise<string | null> => {
+    const 尝试主剧情断点续写 = async (
+        messages: 通用消息[],
+        rawDraft: string,
+        observedFinishReason?: string
+    ): Promise<string | null> => {
         if (signal?.aborted) return null;
+        // 预填充（prefix）草稿：模型只返回预填充之后的续写文本，草稿缺少
+        // 预填充内容（如 <正文> 开标签）时先补回，否则续写判定不生效。
+        const prefixMessage = [...messages].reverse().find((msg) => msg.prefix === true);
+        const draft = prefixMessage?.content.includes('<正文>') && !rawDraft.includes('<正文>')
+            ? prefixMessage.content + rawDraft
+            : rawDraft;
         if (draft.includes('<省次数附加>') && !/<\/省次数附加>/.test(draft)) return null;
-        if (!判定主剧情可断点续写({ draft, finishReason: 流式结束信息?.finishReason })) return null;
+        // 结束原因优先取异常携带的已观察值（异常路径没有 onStreamEnd 回调，
+        // 流式结束信息可能为 null，但 content_filter 信号不能丢）。
+        const finishReason = observedFinishReason || 流式结束信息?.finishReason;
+        if (!判定主剧情可断点续写({ draft, finishReason })) return null;
+        // 非流式续写不产生流式活动，先让外层超时监控切回首响应预算。
+        streamOptions?.onContinuationStart?.();
         try {
             const continuation = await 请求模型文本(apiConfig, [
                 ...messages,
@@ -2543,7 +2563,7 @@ export const generateStoryResponse = async (
             return rawText;
         } catch (error: any) {
             if (error?.name !== 'AbortError' && streamOptions?.stream === true && 已收流式草稿) {
-                const merged = await 尝试主剧情断点续写(messages, 已收流式草稿);
+                const merged = await 尝试主剧情断点续写(messages, 已收流式草稿, error?.流式结束原因);
                 if (merged) return merged;
             }
             throw error;

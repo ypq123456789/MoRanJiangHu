@@ -9,6 +9,7 @@ import {
     主剧情草稿已完整
 } from '../services/ai/streamResilience';
 import { 请求模型文本 } from '../services/ai/chatCompletionClient';
+import { generateStoryResponse } from '../services/ai/storyTasks';
 
 const baseConfig: any = {
     apiKey: 'test-key',
@@ -136,5 +137,87 @@ describe('流式客户端韧性', () => {
         expect(endInfo.terminalGrace).toBe(true);
         expect(endInfo.sawDone).toBe(true);
         expect(activitySpy.mock.calls.map((c: any[]) => c[0])).toContain('heartbeat');
+    });
+});
+describe('审查意见回归', () => {
+    it('残片不抢救 reasoning_details 思考文本，尾反斜杠不丢整段', () => {
+        const reasoning = 'data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"内部推理';
+        expect(从残片抢救文本(reasoning)).toBe('');
+        const trailing = 'data: {"choices":[{"delta":{"content":"abc\\';
+        expect(从残片抢救文本(trailing)).toBe('abc');
+    });
+
+    it('相同文本的独立增量不被后缀去重丢弃', async () => {
+        const sse = [
+            'data: {"choices":[{"delta":{"content":"哈哈"}}]}',
+            '',
+            'data: {"choices":[{"delta":{"content":"哈哈'
+        ].join('\n');
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' }
+        }));
+        const result = await 请求模型文本(baseConfig, [{ role: 'user', content: 'ping' }], {
+            temperature: 0.7,
+            streamOptions: { stream: true },
+            errorDetailLimit: 500
+        });
+        expect(result).toBe('哈哈哈哈');
+    });
+
+    it('拼接拒绝末尾多出未闭合命令标签', () => {
+        const draft = `<正文>${'江湖故事继续展开，人物命运交错。'.repeat(60)}`;
+        const tail = '收尾。</正文><短期记忆>m</短期记忆><命令>[]</命令><命令>';
+        expect(拼接主剧情断点续写(draft, tail)).toBeNull();
+    });
+
+    it('异常路径保留 content_filter 且不发续写请求', async () => {
+        const longDraft = `<正文>【旁白】${'江湖夜雨，客栈灯火摇曳。'.repeat(60)}`;
+        const frames = [
+            JSON.stringify({ choices: [{ delta: { content: longDraft } }] }),
+            JSON.stringify({ choices: [{ delta: {}, finish_reason: 'content_filter' }] }),
+            JSON.stringify({ error: { message: 'blocked', code: 403 } })
+        ];
+        const payload = frames.map((f) => `data: ${f}\n\n`).join('');
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(payload, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' }
+        }));
+        const onContinuationStart = vi.fn();
+        await expect(generateStoryResponse('', '', '', baseConfig, undefined,
+            { stream: true, onDelta: () => {}, onContinuationStart }, '',
+            { orderedMessages: [{ role: 'user', content: '继续' }], enableTagRepair: false }
+        )).rejects.toBeTruthy();
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(onContinuationStart).not.toHaveBeenCalled();
+    });
+
+    it('预填充草稿补回开标签后可断点续写并重置等待预算', async () => {
+        const longDraft = `【旁白】${'江湖夜雨，客栈灯火摇曳，人物命运交错。'.repeat(50)}他推开客栈的门，`;
+        const streamPayload = `data: ${JSON.stringify({ choices: [{ delta: { content: longDraft } }] })}\n\n`;
+        const fetchSpy = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(streamPayload, {
+                status: 200,
+                headers: { 'content-type': 'text/event-stream' }
+            }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                choices: [{ message: { content: '雨声扑面而来。</正文><短期记忆>主角抵达客栈。</短期记忆><命令>[]</命令>' } }]
+            }), { status: 200, headers: { 'content-type': 'application/json' } }));
+        const onContinuationStart = vi.fn();
+        const result: any = await generateStoryResponse('', '', '', baseConfig, undefined,
+            { stream: true, onDelta: () => {}, onContinuationStart }, '',
+            {
+                orderedMessages: [
+                    { role: 'user', content: '继续' },
+                    { role: 'assistant', content: '<正文>', prefix: true }
+                ],
+                enableTagRepair: false,
+                prefixMode: true
+            }
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(onContinuationStart).toHaveBeenCalledTimes(1);
+        expect(result.rawText).toContain('<正文>');
+        expect(result.rawText).toContain('雨声扑面而来');
     });
 });

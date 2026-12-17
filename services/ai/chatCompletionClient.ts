@@ -1621,7 +1621,11 @@ const 创建SSE文本处理器 = (
             : (json?.error?.message || '');
         if (typeof 流内错误文本 === 'string' && 流内错误文本.trim()) {
             const 状态码 = Number(json?.error?.code);
-            throw new 协议请求错误(流内错误文本.trim(), Number.isFinite(状态码) && 状态码 > 0 ? 状态码 : undefined);
+            const 流内错误 = new 协议请求错误(流内错误文本.trim(), Number.isFinite(状态码) && 状态码 > 0 ? 状态码 : undefined);
+            // 保留此前已观察到的结束原因（如 content_filter）：异常路径没有
+            // onStreamEnd 回调，调用方靠它判断是否禁止断点续写。
+            if (lastFinishReason) (流内错误 as any).流式结束原因 = lastFinishReason;
+            throw 流内错误;
         }
 
         const finishReason = json?.choices?.[0]?.finish_reason ?? json?.delta?.stop_reason;
@@ -1713,7 +1717,9 @@ const 创建SSE文本处理器 = (
                 // 最后一帧被截断：从残片里抢救已到达的正文增量，
                 // 至少保留已生成部分，而不是整帧丢弃。
                 const rescued = 从残片抢救文本(`data: ${pendingJsonPayload}`);
-                if (rescued && !accumulated.endsWith(rescued)) {
+                // 残片帧此前未被解析投递过，抢救文本是独立增量；
+                // 即使与已累积文本后缀相同也不能丢弃（可能是相同文本的下一帧）。
+                if (rescued) {
                     salvagedTail = true;
                     emitDelta(rescued);
                 }
@@ -1727,7 +1733,9 @@ const 创建SSE文本处理器 = (
         }
 
         if (!sawSseFrame) {
-            throw new Error('Stream response did not contain text/event-stream data frames');
+            const 无帧错误 = new Error('Stream response did not contain text/event-stream data frames');
+            if (lastFinishReason) (无帧错误 as any).流式结束原因 = lastFinishReason;
+            throw 无帧错误;
         }
 
         // [修复] 上游返回 HTTP 200 但零正文增量时，finish_reason 是唯一能说明"为什么没有正文"的信号。
@@ -1761,7 +1769,9 @@ const 创建SSE文本处理器 = (
         /** 已见任一终局信号（[DONE] / message_stop / finish_reason）。 */
         是否已见终局信号: () => doneSignal || Boolean(lastFinishReason),
         真实数据帧数: () => realDataFrameCount,
-        标记终局宽限收尾: () => { terminalGraceSettled = true; }
+        标记终局宽限收尾: () => { terminalGraceSettled = true; },
+        /** 已观察到的结束原因（异常路径保留 content_filter 等信号用）。 */
+        已观察结束原因: () => lastFinishReason || undefined
     };
 };
 
@@ -1834,6 +1844,12 @@ const 解析SSE文本 = async (
         if (tail) {
             processor.追加文本(tail);
         }
+    } catch (error: any) {
+        // 异常路径保留已观察到的结束原因，供调用方排除审核拦截的续写。
+        if (error && typeof error === 'object' && !error.流式结束原因 && processor.已观察结束原因()) {
+            error.流式结束原因 = processor.已观察结束原因();
+        }
+        throw error;
     } finally {
         try {
             reader.releaseLock();
@@ -1953,6 +1969,9 @@ const 解析SSE文本原生 = async (
             if (settled) return;
             settled = true;
             cleanup();
+            if (error && typeof error === 'object' && !(error as any).流式结束原因 && processor.已观察结束原因()) {
+                (error as any).流式结束原因 = processor.已观察结束原因();
+            }
             reject(error);
         };
 
@@ -2076,6 +2095,9 @@ const 解析SSE文本XHR = (
         if (settled) return;
         settled = true;
         if (graceTimer) { clearInterval(graceTimer); graceTimer = null; }
+        if (error && typeof error === 'object' && !(error as any).流式结束原因 && processor.已观察结束原因()) {
+            (error as any).流式结束原因 = processor.已观察结束原因();
+        }
         reject(error);
     };
 
@@ -2098,13 +2120,29 @@ const 解析SSE文本XHR = (
         streamStats.lastChunkAt = now;
         onActivity?.('byte');
         processor.追加文本(chunk);
-        if (processor.是否已见终局信号()
+        // 非 2xx 响应不走宽限收尾：状态校验在 onload 中执行，
+        // 宽限结算会把错误响应误当成功结果。
+        const 状态正常 = xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300);
+        if (状态正常 && processor.是否已见终局信号()
             && (graceDeadline === null || processor.真实数据帧数() > graceFrameBaseline)) {
             graceDeadline = Date.now() + 终局宽限毫秒;
             graceFrameBaseline = processor.真实数据帧数();
             if (!graceTimer) {
                 graceTimer = setInterval(() => {
                     if (settled || graceDeadline === null || Date.now() < graceDeadline) return;
+                    if (xhr.status !== 0 && (xhr.status < 200 || xhr.status >= 300)) {
+                        // 宽限期间才确认是非 2xx：按 onload 的状态错误处理，不成功结算。
+                        const detail = (xhr.responseText || '').trim();
+                        const 网关超时提示 = 翻译网关超时提示(xhr.status, detail);
+                        const 鉴权地址提示 = 网关超时提示 ? '' : 翻译鉴权与地址错误提示(xhr.status, detail);
+                        settleReject(new 协议请求错误(
+                            网关超时提示 || 鉴权地址提示 || `API Error: ${xhr.status}${detail ? ` - ${detail}` : ''}`,
+                            xhr.status,
+                            detail
+                        ));
+                        try { xhr.abort(); } catch { /* ignore */ }
+                        return;
+                    }
                     graceSettling = true;
                     processor.标记终局宽限收尾();
                     try { xhr.abort(); } catch { /* ignore */ }

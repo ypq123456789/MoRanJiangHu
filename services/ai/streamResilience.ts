@@ -128,12 +128,27 @@ continue;
 } catch {
 // 半截帧走宽容提取
 }
-const matches = payload.matchAll(/"(?:content|text)"\s*:\s*"((?:\\.|[^"\\])*)(?:"|$)/g);
+// 只抢救正文路径上的字段：OpenAI 的 delta/message.content、Anthropic 的
+// text_delta/content_block.text、Google 的 parts[].text。任意嵌套的 text
+// （如 reasoning_details 里的思考文本）不抢救，避免思维链混进正文。
+// 捕获允许以单个尾反斜杠结束（半个转义），由解码器清理。
+const matches = payload.matchAll(/"(content|text)"\s*:\s*"((?:\\.|[^"\\])*\\?)(?:"|$)/g);
 for (const match of matches) {
-// 跳过思考增量帧里的 text 字段（Anthropic thinking_delta 用 thinking 字段，
-// 这里再防御一层：帧内声明 thinking 类型时不抢救）。
-if (/"type"\s*:\s*"thinking/.test(payload)) continue;
-salvaged += 解码JSON字符串片段(match[1]);
+const before = payload.slice(0, match.index);
+// 思考容器之后出现的字段视为思考内容，不抢救（截断帧无法确认容器已闭合）。
+const lastReasoning = before.lastIndexOf('"reasoning_details"');
+if (match[1] === 'content') {
+// reasoning_content/thinking 是字符串字段，其后的 content 仍是正文；
+// 只有仍处在未闭合的 reasoning_details 容器内时才跳过。
+if (lastReasoning >= 0 && !before.slice(lastReasoning).includes(']')) continue;
+} else {
+const isTextDelta = /"type"\s*:\s*"text_delta"/.test(before);
+const isContentBlockText = /"content_block"\s*:\s*\{[^}]*"type"\s*:\s*"text"/.test(before);
+const isPartsText = before.lastIndexOf('"parts"') > lastReasoning && before.includes('"candidates"');
+if (!isTextDelta && !isContentBlockText && !isPartsText) continue;
+if (lastReasoning > before.lastIndexOf('"parts"') && !isTextDelta && !isContentBlockText) continue;
+}
+salvaged += 解码JSON字符串片段(match[2]);
 }
 }
 return salvaged;
@@ -197,9 +212,16 @@ break;
 }
 const merged = draft + tail;
 if (!主剧情草稿已完整(merged)) return null;
-// 正文不得出现两个未配对的开标签（续写重开了正文又没闭合旧的）。
-const openCount = (merged.match(/<正文>/g) || []).length;
-const closeCount = (merged.match(/<\/正文>/g) || []).length;
-if (openCount!== closeCount) return null;
+// 核心标签必须全部完整配对且顺序有效：任一标签未闭合、错序或嵌套错位
+// 都拒绝拼接（例如续写末尾多出一个未闭合的 <命令>）。
+const stack: string[] = [];
+for (const tag of merged.matchAll(/<(\/?)(正文|短期记忆|命令)>/g)) {
+if (!tag[1]) {
+stack.push(tag[2]);
+} else if (stack.pop() !== tag[2]) {
+return null;
+}
+}
+if (stack.length > 0) return null;
 return merged;
 };
