@@ -6,6 +6,7 @@ import { 小米MiMo稳定输出预设 } from '../../prompts/providers/xiaomiMiMo
 import { GLM稳定输出预设 } from '../../prompts/providers/glmStablePreset';
 import { fetchWithCorsRelay, 疑似浏览器跨域失败, 中转可用, 构建AI中转地址, 翻译跨域中转拒绝 } from './corsRelay';
 import { supportsVariableReviewTopP } from '../../utils/variableReviewSampling';
+import { 从残片抢救文本, 终局宽限毫秒, type 流活动种类 } from './streamResilience';
 import { 构建http本地服务提示 } from '../../utils/httpLocalServiceHint';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
 import {
@@ -76,6 +77,10 @@ export type 通用流式结束信息 = {
     accumulatedLength: number;
     /** 本次请求返回的上游 Token 与缓存命中统计（如有）。 */
     usage?: 通用Token用量;
+    /** 结束信号后上游迟迟不关连接，宽限到期后由客户端主动收尾。 */
+    terminalGrace?: boolean;
+    /** 尾部残片中抢救回了已到达但未完整解析的正文增量。 */
+    salvaged?: boolean;
 };
 
 export type 文本补全续接快照 = {
@@ -142,6 +147,8 @@ export type 通用流式选项 = {
     stream?: boolean;
     onDelta?: (delta: string, accumulated: string) => void;
     onStreamEnd?: (info: 通用流式结束信息) => void;
+    /** 流活动信号（字节/数据帧/正文/心跳/思考），供上层展示静默状态。 */
+    onStreamActivity?: (kind: 流活动种类) => void;
 } | undefined;
 
 export type 模型请求附加选项 = {
@@ -1548,7 +1555,8 @@ export const 构建空正文结束原因错误 = (finishReason: string): Error |
 const 创建SSE文本处理器 = (
     extractDelta: 增量提取器,
     onDelta?: (delta: string, accumulated: string) => void,
-    onStreamEnd?: (info: 通用流式结束信息) => void
+    onStreamEnd?: (info: 通用流式结束信息) => void,
+    onActivity?: (kind: 流活动种类) => void
 ) => {
     let rawBuffer = '';
     let accumulated = '';
@@ -1557,10 +1565,15 @@ const 创建SSE文本处理器 = (
     let pendingJsonPayload = '';
     let lastFinishReason = '';
     let lastUsage: 通用Token用量 | undefined;
+    // 真实数据帧计数：终局宽限计时只被真实数据重置，心跳注释不算。
+    let realDataFrameCount = 0;
+    let terminalGraceSettled = false;
+    let salvagedTail = false;
 
     const emitDelta = (delta: string) => {
         if (!delta) return;
         accumulated += delta;
+        onActivity?.('text');
         onDelta?.(delta, accumulated);
     };
 
@@ -1578,6 +1591,7 @@ const 创建SSE文本处理器 = (
             return;
         }
         if (typeof extractDelta.drainActivity === 'function' && extractDelta.drainActivity()) {
+            onActivity?.('thinking');
             onDelta?.('', accumulated);
         }
     };
@@ -1607,7 +1621,11 @@ const 创建SSE文本处理器 = (
             : (json?.error?.message || '');
         if (typeof 流内错误文本 === 'string' && 流内错误文本.trim()) {
             const 状态码 = Number(json?.error?.code);
-            throw new 协议请求错误(流内错误文本.trim(), Number.isFinite(状态码) && 状态码 > 0 ? 状态码 : undefined);
+            const 流内错误 = new 协议请求错误(流内错误文本.trim(), Number.isFinite(状态码) && 状态码 > 0 ? 状态码 : undefined);
+            // 保留此前已观察到的结束原因（如 content_filter）：异常路径没有
+            // onStreamEnd 回调，调用方靠它判断是否禁止断点续写。
+            if (lastFinishReason) (流内错误 as any).流式结束原因 = lastFinishReason;
+            throw 流内错误;
         }
 
         const finishReason = json?.choices?.[0]?.finish_reason ?? json?.delta?.stop_reason;
@@ -1636,9 +1654,14 @@ const 创建SSE文本处理器 = (
         for (const rawLine of lines) {
             const line = rawLine.trim();
             if (!line) continue;
-            if (line.startsWith(':')) continue;
+            if (line.startsWith(':')) {
+                onActivity?.('heartbeat');
+                continue;
+            }
             if (!line.startsWith('data:')) continue;
             sawSseFrame = true;
+            realDataFrameCount++;
+            onActivity?.('data');
             dataLines.push(line.slice(5).trim());
         }
 
@@ -1689,7 +1712,18 @@ const 创建SSE文本处理器 = (
         刷新事件缓冲(true);
 
         if (pendingJsonPayload) {
-            尝试解析JSON并提取(pendingJsonPayload);
+            const parsed = 尝试解析JSON并提取(pendingJsonPayload);
+            if (!parsed) {
+                // 最后一帧被截断：从残片里抢救已到达的正文增量，
+                // 至少保留已生成部分，而不是整帧丢弃。
+                const rescued = 从残片抢救文本(`data: ${pendingJsonPayload}`);
+                // 残片帧此前未被解析投递过，抢救文本是独立增量；
+                // 即使与已累积文本后缀相同也不能丢弃（可能是相同文本的下一帧）。
+                if (rescued) {
+                    salvagedTail = true;
+                    emitDelta(rescued);
+                }
+            }
             pendingJsonPayload = '';
         }
 
@@ -1699,7 +1733,9 @@ const 创建SSE文本处理器 = (
         }
 
         if (!sawSseFrame) {
-            throw new Error('Stream response did not contain text/event-stream data frames');
+            const 无帧错误 = new Error('Stream response did not contain text/event-stream data frames');
+            if (lastFinishReason) (无帧错误 as any).流式结束原因 = lastFinishReason;
+            throw 无帧错误;
         }
 
         // [修复] 上游返回 HTTP 200 但零正文增量时，finish_reason 是唯一能说明"为什么没有正文"的信号。
@@ -1714,9 +1750,12 @@ const 创建SSE文本处理器 = (
         }
 
         onStreamEnd?.({
-            sawDone: doneSignal,
+            // 终局宽限收尾说明结束信号已确认收到，按完整结果处理。
+            sawDone: doneSignal || terminalGraceSettled,
             finishReason: lastFinishReason || undefined,
             accumulatedLength: accumulated.length,
+            ...(terminalGraceSettled ? { terminalGrace: true } : {}),
+            ...(salvagedTail ? { salvaged: true } : {}),
             ...(lastUsage ? { usage: lastUsage } : {})
         });
 
@@ -1726,7 +1765,13 @@ const 创建SSE文本处理器 = (
     return {
         追加文本,
         完成,
-        是否完成: () => doneSignal
+        是否完成: () => doneSignal,
+        /** 已见任一终局信号（[DONE] / message_stop / finish_reason）。 */
+        是否已见终局信号: () => doneSignal || Boolean(lastFinishReason),
+        真实数据帧数: () => realDataFrameCount,
+        标记终局宽限收尾: () => { terminalGraceSettled = true; },
+        /** 已观察到的结束原因（异常路径保留 content_filter 等信号用）。 */
+        已观察结束原因: () => lastFinishReason || undefined
     };
 };
 
@@ -1735,13 +1780,14 @@ const 解析SSE文本 = async (
     extractDelta: 增量提取器,
     onDelta?: (delta: string, accumulated: string) => void,
     emptyBodyError = 'Stream body is empty',
-    onStreamEnd?: (info: 通用流式结束信息) => void
+    onStreamEnd?: (info: 通用流式结束信息) => void,
+    onActivity?: (kind: 流活动种类) => void
 ): Promise<string> => {
     if (!response.body) throw new Error(emptyBodyError);
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8');
-    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd);
+    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd, onActivity);
     const fetchStats = {
         totalChunks: 0,
         totalBytes: 0,
@@ -1751,22 +1797,59 @@ const 解析SSE文本 = async (
     };
 
     try {
+        // 终局宽限：已见结束信号（finish_reason/[DONE]）后，上游若迟迟不关连接，
+        // 只等宽限时长便主动收尾；宽限内只有真实数据帧能重置计时，心跳不算。
+        let graceDeadline: number | null = null;
+        let graceFrameBaseline = 0;
         while (!processor.是否完成()) {
-            const { value, done } = await reader.read();
-            if (done) break;
+            let readResult: { value?: Uint8Array; done: boolean };
+            if (graceDeadline !== null) {
+                const remaining = graceDeadline - Date.now();
+                if (remaining <= 0) {
+                    processor.标记终局宽限收尾();
+                    try { await reader.cancel(); } catch { /* ignore */ }
+                    break;
+                }
+                readResult = await Promise.race([
+                    reader.read(),
+                    new Promise<{ done: boolean }>((resolve) => setTimeout(() => resolve({ done: false }), remaining))
+                ]) as { value?: Uint8Array; done: boolean };
+                if (!readResult.value && !readResult.done) {
+                    processor.标记终局宽限收尾();
+                    try { await reader.cancel(); } catch { /* ignore */ }
+                    break;
+                }
+            } else {
+                readResult = await reader.read();
+            }
+            const { value, done } = readResult;
+            if (done || !value) break;
             const chunkText = decoder.decode(value, { stream: true });
             const now = Date.now();
             if (fetchStats.totalChunks === 0) fetchStats.firstChunkAt = now;
             fetchStats.totalChunks++;
             fetchStats.totalBytes += value.byteLength;
             fetchStats.lastChunkAt = now;
+            onActivity?.('byte');
             processor.追加文本(chunkText);
+            if (processor.是否已见终局信号()) {
+                if (graceDeadline === null || processor.真实数据帧数() > graceFrameBaseline) {
+                    graceDeadline = Date.now() + 终局宽限毫秒;
+                    graceFrameBaseline = processor.真实数据帧数();
+                }
+            }
         }
 
         const tail = decoder.decode();
         if (tail) {
             processor.追加文本(tail);
         }
+    } catch (error: any) {
+        // 异常路径保留已观察到的结束原因，供调用方排除审核拦截的续写。
+        if (error && typeof error === 'object' && !error.流式结束原因 && processor.已观察结束原因()) {
+            error.流式结束原因 = processor.已观察结束原因();
+        }
+        throw error;
     } finally {
         try {
             reader.releaseLock();
@@ -1843,14 +1926,19 @@ const 解析SSE文本原生 = async (
     signal: AbortSignal | undefined,
     extractDelta: 增量提取器,
     onDelta?: (delta: string, accumulated: string) => void,
-    onStreamEnd?: (info: 通用流式结束信息) => void
+    onStreamEnd?: (info: 通用流式结束信息) => void,
+    onActivity?: (kind: 流活动种类) => void
 ): Promise<string> => {
     const requestId = 生成原生流请求ID();
-    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd);
+    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd, onActivity);
     let listenerHandle: PluginListenerHandle | null = null;
     let settled = false;
+    let graceTimer: ReturnType<typeof setInterval> | null = null;
+    let graceDeadline: number | null = null;
+    let graceFrameBaseline = 0;
 
     const cleanup = () => {
+        if (graceTimer) { clearInterval(graceTimer); graceTimer = null; }
         signal?.removeEventListener('abort', abortHandler);
         if (listenerHandle) {
             void listenerHandle.remove();
@@ -1881,6 +1969,9 @@ const 解析SSE文本原生 = async (
             if (settled) return;
             settled = true;
             cleanup();
+            if (error && typeof error === 'object' && !(error as any).流式结束原因 && processor.已观察结束原因()) {
+                (error as any).流式结束原因 = processor.已观察结束原因();
+            }
             reject(error);
         };
 
@@ -1907,7 +1998,25 @@ const 解析SSE文本原生 = async (
                         byteLength: event.byteLength || 0,
                         textLength: chunk.length
                     });
+                    onActivity?.('byte');
                     processor.追加文本(chunk);
+                    if (processor.是否已见终局信号()
+                        && (graceDeadline === null || processor.真实数据帧数() > graceFrameBaseline)) {
+                        graceDeadline = Date.now() + 终局宽限毫秒;
+                        graceFrameBaseline = processor.真实数据帧数();
+                        if (!graceTimer) {
+                            graceTimer = setInterval(() => {
+                                if (settled || graceDeadline === null || Date.now() < graceDeadline) return;
+                                processor.标记终局宽限收尾();
+                                void 原生聊天流.cancelStream({ requestId });
+                                try {
+                                    settleResolve(processor.完成());
+                                } catch (error) {
+                                    settleReject(error);
+                                }
+                            }, 500);
+                        }
+                    }
                     return;
                 }
 
@@ -1963,10 +2072,15 @@ const 解析SSE文本XHR = (
     extractDelta: 增量提取器,
     onDelta?: (delta: string, accumulated: string) => void,
     onStreamEnd?: (info: 通用流式结束信息) => void,
-    acceptCompleteJson = false
+    acceptCompleteJson = false,
+    onActivity?: (kind: 流活动种类) => void
 ): Promise<string> => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd);
+    const processor = 创建SSE文本处理器(extractDelta, onDelta, onStreamEnd, onActivity);
+    let graceTimer: ReturnType<typeof setInterval> | null = null;
+    let graceDeadline: number | null = null;
+    let graceFrameBaseline = 0;
+    let graceSettling = false;
     let consumedLength = 0;
     let settled = false;
     const streamStats = {
@@ -1980,12 +2094,17 @@ const 解析SSE文本XHR = (
     const settleReject = (error: unknown) => {
         if (settled) return;
         settled = true;
+        if (graceTimer) { clearInterval(graceTimer); graceTimer = null; }
+        if (error && typeof error === 'object' && !(error as any).流式结束原因 && processor.已观察结束原因()) {
+            (error as any).流式结束原因 = processor.已观察结束原因();
+        }
         reject(error);
     };
 
     const settleResolve = (value: string) => {
         if (settled) return;
         settled = true;
+        if (graceTimer) { clearInterval(graceTimer); graceTimer = null; }
         resolve(value);
     };
 
@@ -1999,7 +2118,42 @@ const 解析SSE文本XHR = (
         streamStats.totalChunks++;
         streamStats.totalBytes += new TextEncoder().encode(chunk).length;
         streamStats.lastChunkAt = now;
+        onActivity?.('byte');
         processor.追加文本(chunk);
+        // 非 2xx 响应不走宽限收尾：状态校验在 onload 中执行，
+        // 宽限结算会把错误响应误当成功结果。
+        const 状态正常 = xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300);
+        if (状态正常 && processor.是否已见终局信号()
+            && (graceDeadline === null || processor.真实数据帧数() > graceFrameBaseline)) {
+            graceDeadline = Date.now() + 终局宽限毫秒;
+            graceFrameBaseline = processor.真实数据帧数();
+            if (!graceTimer) {
+                graceTimer = setInterval(() => {
+                    if (settled || graceDeadline === null || Date.now() < graceDeadline) return;
+                    if (xhr.status !== 0 && (xhr.status < 200 || xhr.status >= 300)) {
+                        // 宽限期间才确认是非 2xx：按 onload 的状态错误处理，不成功结算。
+                        const detail = (xhr.responseText || '').trim();
+                        const 网关超时提示 = 翻译网关超时提示(xhr.status, detail);
+                        const 鉴权地址提示 = 网关超时提示 ? '' : 翻译鉴权与地址错误提示(xhr.status, detail);
+                        settleReject(new 协议请求错误(
+                            网关超时提示 || 鉴权地址提示 || `API Error: ${xhr.status}${detail ? ` - ${detail}` : ''}`,
+                            xhr.status,
+                            detail
+                        ));
+                        try { xhr.abort(); } catch { /* ignore */ }
+                        return;
+                    }
+                    graceSettling = true;
+                    processor.标记终局宽限收尾();
+                    try { xhr.abort(); } catch { /* ignore */ }
+                    try {
+                        settleResolve(processor.完成());
+                    } catch (error) {
+                        settleReject(error);
+                    }
+                }, 500);
+            }
+        }
     };
 
     const writeStreamSummary = (eventType: string, extra: Record<string, unknown> = {}) => {
@@ -2052,6 +2206,7 @@ const 解析SSE文本XHR = (
     };
 
     xhr.onerror = () => {
+        if (graceSettling || settled) return;
         writeStreamSummary('xhr stream network error');
         console.warn('[xhr.stream.network.error]', {
             endpoint,
@@ -2532,7 +2687,8 @@ const 请求OpenAI家族文本 = async (
                     signal,
                     创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                     streamOptions?.onDelta,
-                    effectiveStreamOptions?.onStreamEnd
+                    effectiveStreamOptions?.onStreamEnd,
+                    streamOptions?.onStreamActivity
                 );
                 提交滚动缓存锚点(openRouterPlan?.commitPlan);
                 return 完成请求(收尾流式结果(nativeText));
@@ -2590,7 +2746,8 @@ const 请求OpenAI家族文本 = async (
                 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                 streamOptions?.onDelta,
                 effectiveStreamOptions?.onStreamEnd,
-                requestOptions?.variableReviewSampling === true
+                requestOptions?.variableReviewSampling === true,
+                streamOptions?.onStreamActivity
             );
             try {
                 const xhrText = await 执行XHR流式(endpoint);
@@ -2735,7 +2892,7 @@ const 请求OpenAI家族文本 = async (
                 supplier: apiConfig.供应商,
                 contentType
             });
-            const fetchStreamText = await 解析SSE文本(response, 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }), streamOptions?.onDelta, 'Stream body is empty', effectiveStreamOptions?.onStreamEnd);
+            const fetchStreamText = await 解析SSE文本(response, 创建OpenAI流增量提取器({ includeReasoning: requestOptions?.includeReasoning }), streamOptions?.onDelta, 'Stream body is empty', effectiveStreamOptions?.onStreamEnd, streamOptions?.onStreamActivity);
             提交滚动缓存锚点(openRouterPlan?.commitPlan);
             return 完成请求(收尾流式结果(fetchStreamText));
         } catch (error) {
@@ -2848,7 +3005,8 @@ const 请求Anthropic原生文本 = async (
                     signal,
                     创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                     streamOptions?.onDelta,
-                    effectiveStreamOptions?.onStreamEnd
+                    effectiveStreamOptions?.onStreamEnd,
+                    streamOptions?.onStreamActivity
                 );
                 提交滚动缓存锚点(built.commitPlan);
                 return 完成请求(收尾流式结果(nativeText));
@@ -2881,7 +3039,8 @@ const 请求Anthropic原生文本 = async (
                 创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                 streamOptions?.onDelta,
                 effectiveStreamOptions?.onStreamEnd,
-                requestOptions?.variableReviewSampling === true
+                requestOptions?.variableReviewSampling === true,
+                streamOptions?.onStreamActivity
             );
             try {
                 const xhrText = await 执行XHR流式(endpoint);
@@ -2968,7 +3127,8 @@ const 请求Anthropic原生文本 = async (
                 创建Anthropic流增量提取器({ includeReasoning: requestOptions?.includeReasoning }),
                 streamOptions?.onDelta,
                 'Stream body is empty',
-                effectiveStreamOptions?.onStreamEnd
+                effectiveStreamOptions?.onStreamEnd,
+                streamOptions?.onStreamActivity
             );
             提交滚动缓存锚点(built.commitPlan);
             return 完成请求(收尾流式结果(streamText));

@@ -6,6 +6,7 @@ import { 规范化正文发送者名 } from '../../utils/dialogueSpeakerGuard';
 import { normalizeNpcNameKey } from '../../utils/npcName';
 import * as textAIService from '../../services/ai/text';
 import { 是否流式连接中断错误消息 } from '../../services/ai/chatCompletionClient';
+import { 创建流活动快照, 记录流活动, 构建静默状态文案, type 流活动种类 } from '../../services/ai/streamResilience';
 import { recordAiParseFailureDiagnostic } from '../../services/diagnosticContext';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
 import type { 战斗状态结构, 详细门派结构, GameResponse, TavernCommand, OpeningConfig, 聊天记录结构, 场外对话消息结构, 场外交易记录结构, 场外战果暂存结构, 记忆系统结构, 角色数据结构, 剧情系统结构, 剧情规划结构, 女主剧情规划结构, 同人剧情规划结构, 同人女主剧情规划结构, DirectorWorldBible, 世界书结构, 内置提示词条目结构, 叙事状态结构, 叙事平静值配置结构 } from '../../types';
@@ -1041,9 +1042,14 @@ const 构建正文质量失败自动重写提示 = (reason: string): string => [
 
 const 执行主剧情流式请求带空闲超时 = async <T,>(
     parentSignal: AbortSignal,
-    task: (signal: AbortSignal, markStreamActivity: () => void) => Promise<T>,
+    task: (
+        signal: AbortSignal,
+        markStreamActivity: (kind?: 流活动种类) => void,
+        resetWaitBudget: () => void
+    ) => Promise<T>,
     resolveCompletedDraft?: () => T | null,
-    requestTimeouts?: { firstResponseMs?: number; idleMs?: number }
+    requestTimeouts?: { firstResponseMs?: number; idleMs?: number },
+    onSilenceStatus?: (text: string | null) => void
 ): Promise<T> => {
     if (parentSignal.aborted) {
         throw new DOMException('Aborted', 'AbortError');
@@ -1134,7 +1140,22 @@ const 执行主剧情流式请求带空闲超时 = async <T,>(
             rejectTimeout?.(timeoutError);
         }, timeoutMs);
     };
-    const markStreamActivity = () => {
+    // 静默状态看门狗：区分思考中/只有心跳/完全静默并显示等待秒数，
+    // 让玩家能判断是卡死还是慢。心跳与裸字节只记录、不重置空闲超时计时，
+    // 否则上游只发心跳时请求永远不会超时。
+    let activitySnapshot = 创建流活动快照();
+    let lastSilenceText: string | null = null;
+    const silenceWatchdog = onSilenceStatus ? setInterval(() => {
+        const text = 构建静默状态文案(activitySnapshot);
+        if (text !== lastSilenceText) {
+            lastSilenceText = text;
+            onSilenceStatus(text);
+        }
+    }, 1000) : null;
+
+    const markStreamActivity = (kind: 流活动种类 = 'text') => {
+        activitySnapshot = 记录流活动(activitySnapshot, kind);
+        if (kind === 'heartbeat' || kind === 'byte') return;
         hasStreamActivity = true;
         const now = Date.now();
         if (streamTrace.firstDeltaAt === null) streamTrace.firstDeltaAt = now;
@@ -1143,12 +1164,20 @@ const 执行主剧情流式请求带空闲超时 = async <T,>(
         startTimer();
     };
 
+    // 断点续写等非流式后续请求发起前切回首响应预算，避免沿用
+    // 流式阶段的空闲计时导致续写刚发起就被中止；用户取消仍走 parentSignal。
+    const resetWaitBudget = () => {
+        hasStreamActivity = false;
+        activitySnapshot = 创建流活动快照();
+        startTimer();
+    };
+
     parentSignal.addEventListener('abort', abortByParent, { once: true });
     startTimer();
 
     try {
         return await Promise.race([
-            task(requestController.signal, markStreamActivity),
+            task(requestController.signal, markStreamActivity, resetWaitBudget),
             new Promise<T>((resolve, reject) => {
                 acceptDraft = resolve;
                 rejectTimeout = reject;
@@ -1162,6 +1191,8 @@ const 执行主剧情流式请求带空闲超时 = async <T,>(
         throw error;
     } finally {
         clearTimer();
+        if (silenceWatchdog) clearInterval(silenceWatchdog);
+        if (lastSilenceText !== null) onSilenceStatus?.(null);
         parentSignal.removeEventListener('abort', abortByParent);
     }
 };
@@ -3070,7 +3101,8 @@ export const 执行主剧情发送工作流 = async (
                     : '';
                 const requestStory = (
                     signal: AbortSignal,
-                    markStreamActivity?: () => void
+                    markStreamActivity?: (kind?: 流活动种类) => void,
+                    resetWaitBudget?: () => void
                 ) => textAIService.generateStoryResponse(
                         '',
                         '',
@@ -3080,8 +3112,13 @@ export const 执行主剧情发送工作流 = async (
                         本次使用流式
                             ? {
                                 stream: true,
+                                onContinuationStart: () => resetWaitBudget?.(),
+                                onStreamActivity: (kind) => {
+                                    // 正文/思考活动已由 onDelta 计入，这里只补心跳与字节信号。
+                                    if (kind === 'heartbeat' || kind === 'byte') markStreamActivity?.(kind);
+                                },
                                 onDelta: (_delta, accumulated) => {
-                                    markStreamActivity?.();
+                                    markStreamActivity?.(_delta ? 'text' : 'thinking');
                                     // 完整累计文本要留给流式超时恢复用（恢复解析需要 <短期记忆>/<命令> 等块）；
                                     // 只把过滤后的正文推给界面，避免省次数分节在流式过程中闪现。
                                     latestStreamDraftText = accumulated;
@@ -3237,7 +3274,7 @@ export const 执行主剧情发送工作流 = async (
                             ? await requestStory(controller.signal)
                             : await 执行主剧情流式请求带空闲超时(
                                 controller.signal,
-                                (signal, markStreamActivity) => requestStory(signal, markStreamActivity),
+                                (signal, markStreamActivity, resetWaitBudget) => requestStory(signal, markStreamActivity, resetWaitBudget),
                                 () => 尝试解析完整主剧情流式草稿(
                                     省次数附加协议 ? 提取省次数分节(latestStreamDraftText).storyText : latestStreamDraftText,
                                     {
@@ -3247,7 +3284,16 @@ export const 执行主剧情发送工作流 = async (
                                     validateDialogueFormat: runtimeGameConfig.启用严格正文对白格式 !== false,
                                     knownSpeakers: knownDialogueSpeakers
                                 }),
-                                获取游玩请求超时毫秒(runtimeGameConfig.游玩请求超时设置)
+                                获取游玩请求超时毫秒(runtimeGameConfig.游玩请求超时设置),
+                                (silenceText) => {
+                                    deps.设置历史记录(prev => prev.map(item => (
+                                        item.timestamp === streamMarker
+                                        && item.role === 'assistant'
+                                        && !item.structuredResponse
+                                            ? { ...item, streamStatusText: silenceText || undefined }
+                                            : item
+                                    )));
+                                }
                             );
                     } catch (streamError: any) {
                         // 流式被上游意外终止时立即标记，让 onRetry 与下一次尝试切换到非流式

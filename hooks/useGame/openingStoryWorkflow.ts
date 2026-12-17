@@ -555,7 +555,7 @@ const 创建开场剧情流式超时错误 = (label: string, timeoutMs: number):
 
 const 执行开场剧情流式请求带空闲超时 = async <T,>(
     parentSignal: AbortSignal,
-    task: (signal: AbortSignal, markStreamActivity: () => void) => Promise<T>,
+    task: (signal: AbortSignal, markStreamActivity: () => void, resetWaitBudget: () => void) => Promise<T>,
     requestTimeouts?: { firstResponseMs?: number; idleMs?: number }
 ): Promise<T> => {
     if (parentSignal.aborted) {
@@ -586,11 +586,15 @@ const 执行开场剧情流式请求带空闲超时 = async <T,>(
     const markStreamActivity = () => {
         startTimer(requestTimeouts?.idleMs || 开场剧情流式空闲超时毫秒, '流式输出空闲超时');
     };
+    // 断点续写等非流式后续请求发起前切回首响应预算。
+    const resetWaitBudget = () => {
+        startTimer(requestTimeouts?.firstResponseMs || 开场剧情首次流式响应超时毫秒, '等待首次响应超时');
+    };
     parentSignal.addEventListener('abort', abortByParent, { once: true });
     startTimer(requestTimeouts?.firstResponseMs || 开场剧情首次流式响应超时毫秒, '等待首次响应超时');
     try {
         return await Promise.race([
-            task(requestController.signal, markStreamActivity),
+            task(requestController.signal, markStreamActivity, resetWaitBudget),
             new Promise<T>((_, reject) => { rejectTimeout = reject; })
         ]);
     } catch (error) {
@@ -2330,7 +2334,8 @@ export const 执行开场剧情生成工作流 = async (
                 const openingMessagesForAttempt = 追加开局自动重试消息(openingOrderedMessages, openingRetryFormatPrompt);
                 const requestOpeningStory = (
                     signal: AbortSignal,
-                    markStreamActivity?: () => void
+                    markStreamActivity?: () => void,
+                    resetWaitBudget?: () => void
                 ) => textAIService.generateStoryResponse(
                         '',
                         '',
@@ -2340,6 +2345,7 @@ export const 执行开场剧情生成工作流 = async (
                         useStreaming
                             ? {
                                 stream: true,
+                                onContinuationStart: () => resetWaitBudget?.(),
                                 onDelta: (_delta, accumulated) => {
                                     if (!开局请求有效()) return;
                                     openingDeltaReceived = true;
@@ -2395,7 +2401,7 @@ export const 执行开场剧情生成工作流 = async (
                     ? await requestOpeningStory(controller.signal)
                     : await 执行开场剧情流式请求带空闲超时(
                         controller.signal,
-                        (signal, markStreamActivity) => requestOpeningStory(signal, markStreamActivity),
+                        (signal, markStreamActivity, resetWaitBudget) => requestOpeningStory(signal, markStreamActivity, resetWaitBudget),
                         获取游玩请求超时毫秒(openingGameConfig.游玩请求超时设置)
                     );
                 if (openingGameConfig.启用正文词汇审查 !== false) {
