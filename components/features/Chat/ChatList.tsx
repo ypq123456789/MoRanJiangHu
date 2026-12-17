@@ -575,6 +575,12 @@ const ChatList: React.FC<Props> = ({ history, loading, scrollRef, onUpdateHistor
                                             </div>
                                         )}
 
+                                        {typeof msg.streamStatusText === 'string' && msg.streamStatusText && (
+                                            <div className="mb-3 rounded-xl border border-amber-300/40 bg-amber-950/60 px-3 py-2 text-amber-100" role="status">
+                                                {msg.streamStatusText}
+                                            </div>
+                                        )}
+
                                         <p className="whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed text-gray-100" style={chatStyle}>
                                             {streamDisplay.是否失败提示 || displayText.trimStart().startsWith('【自动重试中】')
                                                 ? formatGenerationErrorForDisplay(displayText)

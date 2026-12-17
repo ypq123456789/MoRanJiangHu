@@ -71,6 +71,8 @@ import {
     解析命令块
 } from './storyResponseParser';
 import { inspectVariableCommandBlock, stripVariableOuterHtmlComments } from './variableCommandBlock';
+import { 判定主剧情可断点续写, 构建主剧情续写提示, 拼接主剧情断点续写, 主剧情草稿已完整 } from './streamResilience';
+import type { 流活动种类 } from './streamResilience';
 
 export interface ConnectionTestResult {
     ok: boolean;
@@ -232,6 +234,7 @@ export interface StoryStreamOptions {
     stream?: boolean;
     onDelta?: (delta: string, accumulated: string) => void;
     onStreamEnd?: (info: 通用流式结束信息) => void;
+    onStreamActivity?: (kind: 流活动种类) => void;
 }
 
 export interface StoryRequestOptions {
@@ -2428,8 +2431,15 @@ export const generateStoryResponse = async (
     // 记录结束信息并给错误打上“流式意外终止”标记，供外层重试逻辑自动降级为非流式请求，
     // 避免同一内容在流式通道上反复被掐断导致本回合彻底失败。
     let 流式结束信息: 通用流式结束信息 | null = null;
+    // 已收到的流式草稿：连接被掐断抛错时原始文本不会返回，靠这里留底做断点续写。
+    let 已收流式草稿 = '';
+    let 断点续写已补全 = false;
     const 带结束回调的流式选项: StoryStreamOptions = {
         ...(streamOptions || {}),
+        onDelta: (delta, accumulated) => {
+            if (accumulated) 已收流式草稿 = accumulated;
+            streamOptions?.onDelta?.(delta, accumulated);
+        },
         onStreamEnd: (info) => {
             流式结束信息 = info;
             streamOptions?.onStreamEnd?.(info);
@@ -2442,7 +2452,7 @@ export const generateStoryResponse = async (
     );
     const 解析主剧情故事响应 = (rawText: string): StoryResponseResult => {
         const result = 解析故事响应(rawText, requestOptions);
-        if (!流式疑似被上游中断()) return result;
+        if (断点续写已补全 || !流式疑似被上游中断()) return result;
         if (流式结束信息?.finishReason === 'content_filter') {
             const detail = '流式输出被上游内容审核拦截（finish_reason=content_filter），响应不完整，请改用非流式重新生成';
             const error = new StoryResponseParseError(detail, rawText, detail);
@@ -2469,6 +2479,75 @@ export const generateStoryResponse = async (
             accumulatedLength: 流式结束信息?.accumulatedLength
         });
         throw error;
+    };
+
+    /**
+     * 断点续写：流式被掐断且已收草稿足够长、断点可定位时，只补后半段，
+     * 避免整轮非流式重发把已生成内容作废。拼接严格校验（核心标签全闭合）
+     * 不通过或续写请求失败时返回 null，调用方回退原有整轮降级路径。
+     * 内容审核拦截（content_filter）不续写——同样内容续写仍会被拦。
+     */
+    const 尝试主剧情断点续写 = async (messages: 通用消息[], draft: string): Promise<string | null> => {
+        if (signal?.aborted) return null;
+        if (draft.includes('<省次数附加>') && !/<\/省次数附加>/.test(draft)) return null;
+        if (!判定主剧情可断点续写({ draft, finishReason: 流式结束信息?.finishReason })) return null;
+        try {
+            const continuation = await 请求模型文本(apiConfig, [
+                ...messages,
+                { role: 'assistant', content: draft },
+                { role: 'user', content: 构建主剧情续写提示(draft) }
+            ], {
+                temperature: 0.7,
+                signal,
+                errorDetailLimit: requestOptions?.errorDetailLimit,
+                includeReasoning: requestOptions?.includeReasoning,
+                disableThinking: requestOptions?.disableThinking,
+                stripReasoning: requestOptions?.stripReasoning,
+                prefixMode: requestOptions?.prefixMode
+            });
+            const merged = 拼接主剧情断点续写(draft, continuation);
+            if (!merged) {
+                console.warn('[主剧情] 断点续写拼接校验未通过，回退整轮降级重试', { draftLength: draft.length });
+                return null;
+            }
+            断点续写已补全 = true;
+            console.warn('[主剧情] 流式被掐断，已通过断点续写补全本回合', {
+                draftLength: draft.length,
+                mergedLength: merged.length
+            });
+            return merged;
+        } catch (error: any) {
+            if (error?.name === 'AbortError') throw error;
+            console.warn('[主剧情] 断点续写请求失败，回退整轮降级重试', { message: String(error?.message || error) });
+            return null;
+        }
+    };
+
+    /** 发起主剧情原始文本请求；流式掐断时先尝试断点续写，失败再抛原错误。 */
+    const 请求主剧情原始文本 = async (messages: 通用消息[]): Promise<string> => {
+        try {
+            const rawText = await 请求模型文本(apiConfig, messages, {
+                temperature: 0.7,
+                signal,
+                streamOptions: 带结束回调的流式选项,
+                errorDetailLimit: requestOptions?.errorDetailLimit,
+                includeReasoning: requestOptions?.includeReasoning,
+                disableThinking: requestOptions?.disableThinking,
+                stripReasoning: requestOptions?.stripReasoning,
+                prefixMode: requestOptions?.prefixMode
+            });
+            if (流式疑似被上游中断() && !主剧情草稿已完整(rawText)) {
+                const merged = await 尝试主剧情断点续写(messages, rawText);
+                if (merged) return merged;
+            }
+            return rawText;
+        } catch (error: any) {
+            if (error?.name !== 'AbortError' && streamOptions?.stream === true && 已收流式草稿) {
+                const merged = await 尝试主剧情断点续写(messages, 已收流式草稿);
+                if (merged) return merged;
+            }
+            throw error;
+        }
     };
 
     const orderedMessagesRaw = Array.isArray(requestOptions?.orderedMessages)
@@ -2530,16 +2609,7 @@ export const generateStoryResponse = async (
         const 附加请求快照 = (result: StoryResponseResult): StoryResponseResult => (
             requestMessages ? { ...result, requestMessages } : result
         );
-        const rawText = await 请求模型文本(apiConfig, 实际请求消息, {
-            temperature: 0.7,
-            signal,
-            streamOptions: 带结束回调的流式选项,
-            errorDetailLimit: requestOptions?.errorDetailLimit,
-            includeReasoning: requestOptions?.includeReasoning,
-            disableThinking: requestOptions?.disableThinking,
-            stripReasoning: requestOptions?.stripReasoning,
-            prefixMode: requestOptions?.prefixMode
-        });
+        const rawText = await 请求主剧情原始文本(实际请求消息);
         try {
             return 附加请求快照(解析主剧情故事响应(rawText));
         } catch (error: any) {
@@ -2641,16 +2711,7 @@ export const generateStoryResponse = async (
     const 附加请求快照 = (result: StoryResponseResult): StoryResponseResult => (
         requestMessages ? { ...result, requestMessages } : result
     );
-    const rawText = await 请求模型文本(apiConfig, 实际请求消息, {
-        temperature: 0.7,
-        signal,
-        streamOptions: 带结束回调的流式选项,
-        errorDetailLimit: requestOptions?.errorDetailLimit,
-        includeReasoning: requestOptions?.includeReasoning,
-        disableThinking: requestOptions?.disableThinking,
-        stripReasoning: requestOptions?.stripReasoning,
-        prefixMode: requestOptions?.prefixMode
-    });
+    const rawText = await 请求主剧情原始文本(实际请求消息);
 
     try {
         return 附加请求快照(解析主剧情故事响应(rawText));
