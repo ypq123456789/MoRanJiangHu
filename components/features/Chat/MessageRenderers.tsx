@@ -1,5 +1,6 @@
 import { 去除展示引用括号 } from '../../../utils/displayText';
-import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
+import { 创建可重建懒组件 } from '../../../utils/rebuildableLazyComponent';
 import { createPortal } from 'react-dom';
 import { JudgmentThoughtBlock, NPC结构, OpeningConfig, 视觉设置结构 } from '../../../types';
 import type { 地图层级结构, 势力结构 } from '../../../models/world';
@@ -15,8 +16,10 @@ import { getRarityNameClass, getRarityStyles } from '../../ui/rarityStyles';
 import { IconHeart, IconEye, IconBattery, IconShield, IconCompass, IconExplosion, IconDice, IconCoins } from '../../ui/Icons';
 import SpoilerMaskText from '../Social/SpoilerMaskText';
 
-// 懒加载沙箱 iframe 组件（非酒馆模式零开销）
-const SandboxedCard = lazy(() => import('./SandboxedCard'));
+// 懒加载沙箱 iframe 组件（非酒馆模式零开销）。必须走可重建工厂：
+// 裸 React.lazy 在 chunk 加载失败后会永久缓存 rejected payload，
+// 主界面边界「重新加载」也救不回来（与 v2.0.59 设置内层页签同类）。
+const SandboxedCard = 创建可重建懒组件('sandboxed-card', () => import('./SandboxedCard'));
 
 type JudgmentModifier = {
     key: string;

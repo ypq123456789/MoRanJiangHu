@@ -10,10 +10,12 @@ import type { 题材模式类型} from '../models/system';
 /**
 * 开局境界可视化编辑的纯逻辑层。
 *
-* 数值轴固定为 26 个累计值点（1~22、24、27、33、43），与现有境界体系
+* 数值轴固定为 26 个累计值锚点（1~22、24、27、33、43），与现有境界体系
 * 完整性校验、阶段推进表、大境突破表完全一致，不改变数值语义与老存档兼容。
-* 编辑器以「大境界分组」为单位增删改：每组占若干数值点，组内小阶标签由
-* 组名 + 后缀风格生成；增删组或调整小阶数时，数值点在组间转移，总数恒为 26。
+* 标签与数值解耦：大境界与小阶标签数量任意（不再固定 26），增删境界或
+* 调整小阶数不会吃掉其他境界的小阶；生成母板时把标签序列压缩映射到
+* 26 个锚点，多标签共享同一累计值（母板多行同值），同锚点内小阶推进
+* 靠叙事与境界文本，数值差距口径不变。
 */
 
 export const 境界数值轴 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 27, 33, 43] as const;
@@ -55,7 +57,7 @@ id: 新分组ID(),
 标签: 生成境界标签(名称, 后缀风格, 数量)
 });
 
-/** 从境界体系提示词文本中提取「数值 => 名称」映射（按数值轴顺序）。 */
+/** 从境界体系提示词文本中提取映射标签序列（按锚点顺序，支持多标签同锚点）。 */
 export const 解析境界映射标签 = (prompt: string): string[] | null => {
 const source = typeof prompt === 'string'? prompt: '';
 // 带 <境界体系> 包装的完整文本中，映射在【境界映射母板】之后；
@@ -64,19 +66,58 @@ const mappingStart = source.indexOf('【境界映射母板】');
 const scoped = mappingStart >= 0? source.slice(mappingStart + '【境界映射母板】'.length): source;
 const blockMatch = scoped.match(/([\s\S]*?)(?=\n【|$)/);
 const block = blockMatch? blockMatch[1]: scoped;
-const byLevel = new Map<number, string>();
+const byLevel = new Map<number, string[]>();
 for (const line of block.split('\n')) {
 const matched = line.trim().match(/^-?\s*(\d{1,2})\s*(?:=>|=|:|：)\s*(.+)$/);
 if (!matched) continue;
 const level = Number(matched[1]);
 const label = (matched[2] || '').trim();
-if (label && (境界数值轴 as readonly number[]).includes(level)) byLevel.set(level, label);
+if (label && (境界数值轴 as readonly number[]).includes(level)) {
+byLevel.set(level, [...(byLevel.get(level) || []), label]);
+}
 }
 if (byLevel.size!== 境界数值点总数) return null;
-return 境界数值轴.map((level) => byLevel.get(level) || '');
+const labels: string[] = [];
+for (const level of 境界数值轴) {
+for (const label of byLevel.get(level) || []) {
+// 标签少于锚点时同一标签会占多个锚点，回读时折叠连续重复。
+if (labels[labels.length - 1]!== label) labels.push(label);
+}
+}
+return labels;
+};
+
+/**
+* 标签序列 -> 每标签对应的累计值锚点（单调不减，首尾固定 1 与 43）。
+* 标签数 >= 26 时均匀压缩、多标签共享锚点；少于 26 时按比例落点。
+*/
+export const 计算境界标签锚点 = (labels: string[]): number[] => {
+const count = labels.length;
+if (count === 0) return [];
+if (count === 1) return [境界数值轴[0]];
+return labels.map((_, index) => (
+境界数值轴[Math.round(index * (境界数值点总数 - 1) / (count - 1))]
+));
+};
+
+/** 标签序列 -> 母板映射行：26 个锚点齐全，多标签同锚点多行。 */
+export const 构建境界映射行 = (labels: string[]): string[] => {
+if (labels.length === 0) return [];
+if (labels.length < 境界数值点总数) {
+// 标签少于锚点：每锚点取比例位置标签，保证 26 锚点齐全。
+return 境界数值轴.map((level, index) => (
+`${level} => ${labels[Math.floor(index * labels.length / 境界数值点总数)]}`
+));
+}
+const anchors = 计算境界标签锚点(labels);
+return labels.map((label, index) => `${anchors[index]} => ${label}`);
 };
 
 const 后缀解析规则: Array<{ pattern: RegExp; style: 境界后缀风格}> = [
+{ pattern: /^(.*?)\d+重$/, style: '重'},
+{ pattern: /^(.*?)\d+层$/, style: '层'},
+{ pattern: /^(.*?)\d+阶$/, style: '阶'},
+{ pattern: /^(.*?)\d+期$/, style: '期'},
 { pattern: /^(.*?)(?:初期|中期|后期|圆满)$/, style: '期'},
 { pattern: /^(.*?)(?:初阶|中阶)$/, style: '阶'},
 { pattern: new RegExp(`^(.*?)(?:${中文数字.join('|')})重$`), style: '重'},
@@ -94,7 +135,7 @@ if (matched && matched[1].trim()) return { 名称: matched[1].trim(), 后缀风�
 return { 名称: label, 后缀风格: '无'};
 };
 
-/** 把 26 个标签按相同前缀+后缀风格合并成大境界分组（保留原始标签文本）。 */
+/** 把标签序列按相同前缀+后缀风格合并成大境界分组（保留原始标签文本）。 */
 export const 标签列表转境界分组 = (labels: string[]): 境界分组[] => {
 const stages: 境界分组[] = [];
 for (const label of labels) {
@@ -137,8 +178,9 @@ return 标签列表转境界分组(fromDefault || 境界数值轴.map((level) =>
 export const 校验境界分组 = (stages: 境界分组[]): string[] => {
 const errors: string[] = [];
 if (stages.length === 0) errors.push('至少保留一个境界。');
-const total = stages.reduce((sum, stage) => sum + stage.标签.length, 0);
-if (total!== 境界数值点总数) errors.push(`境界小阶总数需为 ${境界数值点总数}，当前 ${total}。`);
+for (const stage of stages) {
+if (stage.标签.length > 200) errors.push(`境界「${stage.名称.trim() || '未命名'}」小阶最多 200，当前 ${stage.标签.length}，请精简。`);
+}
 const names = new Set<string>();
 const labels = new Set<string>();
 for (const stage of stages) {
@@ -195,7 +237,8 @@ const oldLabels = 解析境界映射标签(原提示词);
 if (!oldLabels) return text;
 const newLabels = stages.flatMap((stage) => stage.标签);
 const pairs: Array<[string, string]> = [];
-oldLabels.forEach((oldLabel, index) => {
+// 标签数变化（增删境界/小阶）时逐标签配对会错位，只同步组名。
+if (oldLabels.length === newLabels.length) oldLabels.forEach((oldLabel, index) => {
 const newLabel = newLabels[index];
 if (oldLabel && newLabel && oldLabel !== newLabel) pairs.push([oldLabel, newLabel]);
 });
@@ -230,17 +273,25 @@ stages: 境界分组[],
 options?: { 原提示词?: string; 题材模式?: 题材模式类型 | null }
 ): string => {
 const labels = stages.flatMap((stage) => stage.标签);
-const labelAt = (level: number): string => labels[境界数值轴.indexOf(level as typeof 境界数值轴[number])] || `累计值${level}`;
-const mapping = 境界数值轴.map((level, index) => `${level} => ${labels[index] || ''}`).join('\n');
+const mappingLines = 构建境界映射行(labels);
+const labelAt = (level: number): string => {
+const line = mappingLines.find((item) => item.startsWith(`${level} => `));
+return line? line.slice(`${level} => `.length): `累计值${level}`;
+};
+const mapping = mappingLines.join('\n');
 const 原提示词 = options?.原提示词 || '';
 const 题材模式 = options?.题材模式;
 
-let cursor = 0;
+// 组范围从映射行取该组标签的最小/最大累计值，与母板映射行口径一致
+// （标签少于 26 时同一标签占多个锚点，范围是带状而非单点）。
+const labelLevels = new Map<string, number[]>();
+for (const line of mappingLines) {
+const matched = line.match(/^(\d+) => (.+)$/);
+if (matched) labelLevels.set(matched[2], [...(labelLevels.get(matched[2]) || []), Number(matched[1])]);
+}
 const groupRanges = stages.map((stage) => {
-const start = 境界数值轴[cursor];
-cursor += stage.标签.length;
-const end = 境界数值轴[cursor - 1];
-return { stage, start, end };
+const levels = stage.标签.flatMap((label) => labelLevels.get(label) || []);
+return { stage, start: Math.min(...levels), end: Math.max(...levels) };
 });
 const 九阶命名 = [
 '- 九阶命名顺序固定：',
@@ -346,51 +397,26 @@ const style = stage.后缀风格 === '无' && 数量 > 1? '重': stage.后缀风
 return {...stage, 后缀风格: style, 标签: 生成境界标签(stage.名称, style, 数量)};
 };
 
-/** 在指定分组后新增一个境界：从该组（或点数最多的组）匀出 1 个数值点。 */
+/** 在指定分组后新增一个境界：不影响其他境界的小阶。 */
 export const 新增境界分组 = (stages: 境界分组[], afterIndex: number): 境界分组[] => {
-if (stages.length >= 境界数值点总数) return stages;
-const donorIndex = stages[afterIndex] && stages[afterIndex].标签.length > 1
-? afterIndex
-: stages.reduce((best, stage, index) => (stage.标签.length > stages[best].标签.length? index: best), 0);
-if (!stages[donorIndex] || stages[donorIndex].标签.length <= 1) return stages;
-const next = stages.map((stage, index) => (
-index === donorIndex? 重生成分组标签(stage, stage.标签.length - 1): stage
-));
+const next = [...stages];
 next.splice(afterIndex + 1, 0, 创建境界分组(唯一新境界名(stages), '无', 1));
 return next;
 };
 
-/** 删除境界：其数值点并入相邻分组（优先下一组），总数不变。 */
+/** 删除境界：只删该组，不影响其他境界的小阶。 */
 export const 删除境界分组 = (stages: 境界分组[], index: number): 境界分组[] => {
 if (stages.length <= 1 ||!stages[index]) return stages;
-const removed = stages[index];
-const next = stages.filter((_, i) => i!== index);
-const mergeIndex = Math.min(index, next.length - 1);
-next[mergeIndex] = 重生成分组标签(next[mergeIndex], next[mergeIndex].标签.length + removed.标签.length);
-return next;
+return stages.filter((_, i) => i!== index);
 };
 
-/** 调整某组小阶数：增减的数值点与相邻组互转（增加时从点数最多的其他组匀）。 */
+/** 调整某组小阶数：只增减本组标签，不吃其他境界的小阶。 */
 export const 调整境界小阶数 = (stages: 境界分组[], index: number, delta: number): 境界分组[] => {
 const stage = stages[index];
 if (!stage || delta === 0) return stages;
-if (delta < 0) {
-if (stage.标签.length <= 1) return stages;
-const next = stages.map((item, i) => (i === index? 重生成分组标签(item, item.标签.length - 1): item));
-const mergeIndex = index + 1 < next.length? index + 1: index - 1;
-if (mergeIndex < 0) return stages;
-next[mergeIndex] = 重生成分组标签(next[mergeIndex], next[mergeIndex].标签.length + 1);
-return next;
-}
-const donorIndex = stages.reduce((best, item, i) => (
-i!== index && item.标签.length > 1 && (best < 0 || item.标签.length > stages[best].标签.length)? i: best
-), -1);
-if (donorIndex < 0) return stages;
-return stages.map((item, i) => {
-if (i === index) return 重生成分组标签(item, item.标签.length + 1);
-if (i === donorIndex) return 重生成分组标签(item, item.标签.length - 1);
-return item;
-});
+const nextCount = stage.标签.length + (delta > 0? 1: -1);
+if (nextCount < 1) return stages;
+return stages.map((item, i) => (i === index? 重生成分组标签(item, nextCount): item));
 };
 
 /** 重命名境界：只替换标签前缀，保留原有小阶写法。 */

@@ -10,6 +10,7 @@ import { 构建同人运行时提示词包 } from '../../prompts/runtime/fandom'
 import { 核心_境界体系 } from '../../prompts/core/realm';
 import { 设置键 } from '../../utils/settingsSchema';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
+import { 获取开局阶段超时毫秒 } from '../../utils/gameRequestTimeouts';
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
 import { 按功能开关过滤提示词内容 } from '../../utils/promptFeatureToggles';
 import { 构建题材默认境界体系提示词, 题材是否使用默认现代境界 } from '../../utils/topicRealmDefaults';
@@ -77,8 +78,6 @@ type 世界生成工作流依赖 = {
     会话仍有效?: () => boolean;
 };
 
-const 世界观阶段超时毫秒 = 300000;
-const 境界阶段超时毫秒 = 300000;
 const 开局流式预览最小间隔毫秒 = 700;
 
 export const 选择开局境界体系来源 = (params: {
@@ -276,6 +275,8 @@ export const 执行世界生成工作流 = async (
 
     const openingStreaming = _openingStreaming !== false;
     const normalizedGameConfig = 规范化游戏设置(deps.gameConfig);
+    const 世界观阶段超时毫秒 = 获取开局阶段超时毫秒(normalizedGameConfig.游玩请求超时设置);
+    const 境界阶段超时毫秒 = 世界观阶段超时毫秒;
     const 启用修炼体系 = normalizedGameConfig.启用修炼体系 !== false;
     const currentApi = 获取主剧情接口配置(deps.apiConfig);
     if (!接口配置是否可用(currentApi)) {
