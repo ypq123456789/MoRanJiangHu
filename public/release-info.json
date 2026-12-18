@@ -21,7 +21,9 @@
         "感谢 jyj 反馈。",
         "官网：https://msjh.loc.cc/"
       ],
-      "releasePublishedAt": "2026-12-18T05:26:13.346338Z"
+      "releasePublishedAt": "2026-12-18T05:30:28.532673Z",
+      "apkSha256": "121b66bd0f2bc1ed843473ccf536b3f1e6ab42b934e3934ebde330d1c2887607",
+      "apkSize": 6567473
     },
     {
       "versionName": "2.0.58",
@@ -2497,7 +2499,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-18T05:26:13.346338Z",
+  "releasePublishedAt": "2026-12-18T05:30:28.532673Z",
   "apkSize": 6561167,
   "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600"
 }
