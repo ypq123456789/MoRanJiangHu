@@ -3,7 +3,7 @@ import React from 'react';
 import type { VariableStepEditorProps } from './VariableStepEditor';
 import type { VariableReviewActions } from '../../../hooks/useGame/variableReviewActions';
 import { OrnateBorder } from '../../ui/decorations/OrnateBorder';
-import { lazyImportWithReload } from '../../../utils/lazyImportWithReload';
+import { 创建可重建懒组件 } from '../../../utils/rebuildableLazyComponent';
 import LogViewer from './LogViewer';
 import { 设置导航分组, 展平设置项, 读取收起组, 折叠存储键, type SettingsTab } from './settingsNav';
 import { 
@@ -11,35 +11,35 @@ import {
     游戏设置结构, 记忆配置结构, 记忆系统结构, NPC结构, TavernCommand, OpeningConfig, 剧情系统结构, 叙事状态结构
 } from '../../../types';
 
-const ApiSettings = React.lazy(() => lazyImportWithReload('settings-api', () => import('./ApiSettings')));
-const ImageGenerationSettings = React.lazy(() => lazyImportWithReload('settings-image-generation', () => import('./ImageGenerationSettings')));
-const PromptManager = React.lazy(() => lazyImportWithReload('settings-prompt-manager', () => import('./PromptManager')));
-const StorageManager = React.lazy(() => lazyImportWithReload('settings-storage-manager', () => import('./StorageManager')));
-const ThemeSettings = React.lazy(() => lazyImportWithReload('settings-theme', () => import('./ThemeSettings')));
-const VisualSettings = React.lazy(() => lazyImportWithReload('settings-visual', () => import('./VisualSettings')));
-const WorldSettings = React.lazy(() => lazyImportWithReload('settings-world', () => import('./WorldSettings')));
-const GameSettings = React.lazy(() => lazyImportWithReload('settings-game', () => import('./GameSettings')));
-const RealitySettings = React.lazy(() => lazyImportWithReload('settings-reality', () => import('./RealitySettings')));
-const TavernPresetSettings = React.lazy(() => lazyImportWithReload('settings-tavern-preset', () => import('./TavernPresetSettings')));
-const MemorySettings = React.lazy(() => lazyImportWithReload('settings-memory', () => import('./MemorySettings')));
-const HistoryViewer = React.lazy(() => lazyImportWithReload('settings-history-viewer', () => import('./HistoryViewer')));
-const ContextViewer = React.lazy(() => lazyImportWithReload('settings-context-viewer', () => import('./ContextViewer')));
-const WorkflowGraphSettings = React.lazy(() => lazyImportWithReload('settings-workflow-graph', () => import('./WorkflowGraphSettings')));
-const RecallModelSettings = React.lazy(() => lazyImportWithReload('settings-recall-model', () => import('./RecallModelSettings')));
-const MemorySummaryModelSettings = React.lazy(() => lazyImportWithReload('settings-memory-summary-model', () => import('./MemorySummaryModelSettings')));
-const MemoryRefineModelSettings = React.lazy(() => lazyImportWithReload('settings-memory-refine-model', () => import('./MemoryRefineModelSettings')));
-const MapModelSettings = React.lazy(() => lazyImportWithReload('settings-map-model', () => import('./MapModelSettings')));
-const PolishModelSettings = React.lazy(() => lazyImportWithReload('settings-polish-model', () => import('./PolishModelSettings')));
-const RoleChatModelSettings = React.lazy(() => lazyImportWithReload('settings-role-chat-model', () => import('./RoleChatModelSettings')));
-const WorldEvolutionModelSettings = React.lazy(() => lazyImportWithReload('settings-world-evolution-model', () => import('./WorldEvolutionModelSettings')));
-const VariableModelSettings = React.lazy(() => lazyImportWithReload('settings-variable-model', () => import('./VariableModelSettings')));
-const PlanningModelSettings = React.lazy(() => lazyImportWithReload('settings-planning-model', () => import('./PlanningModelSettings')));
-const IndependentApiGptModeSettings = React.lazy(() => lazyImportWithReload('settings-independent-api-gpt-mode', () => import('./IndependentApiGptModeSettings')));
-const NovelDecompositionApiSettings = React.lazy(() => lazyImportWithReload('settings-novel-decomposition-api', () => import('./NovelDecompositionApiSettings')));
-const CurrentNovelDecompositionInjectionSettings = React.lazy(() => lazyImportWithReload('settings-novel-decomposition-runtime', () => import('./CurrentNovelDecompositionInjectionSettings')));
-const MusicSettings = React.lazy(() => lazyImportWithReload('settings-music', () => import('./MusicSettings')));
-const NpcManager = React.lazy(() => lazyImportWithReload('settings-npc-manager', () => import('./NpcManager')));
-const VariableManager = React.lazy(() => lazyImportWithReload('settings-variable-manager', () => import('./VariableManager')));
+const ApiSettings = 创建可重建懒组件('settings-api', () => import('./ApiSettings'));
+const ImageGenerationSettings = 创建可重建懒组件('settings-image-generation', () => import('./ImageGenerationSettings'));
+const PromptManager = 创建可重建懒组件('settings-prompt-manager', () => import('./PromptManager'));
+const StorageManager = 创建可重建懒组件('settings-storage-manager', () => import('./StorageManager'));
+const ThemeSettings = 创建可重建懒组件('settings-theme', () => import('./ThemeSettings'));
+const VisualSettings = 创建可重建懒组件('settings-visual', () => import('./VisualSettings'));
+const WorldSettings = 创建可重建懒组件('settings-world', () => import('./WorldSettings'));
+const GameSettings = 创建可重建懒组件('settings-game', () => import('./GameSettings'));
+const RealitySettings = 创建可重建懒组件('settings-reality', () => import('./RealitySettings'));
+const TavernPresetSettings = 创建可重建懒组件('settings-tavern-preset', () => import('./TavernPresetSettings'));
+const MemorySettings = 创建可重建懒组件('settings-memory', () => import('./MemorySettings'));
+const HistoryViewer = 创建可重建懒组件('settings-history-viewer', () => import('./HistoryViewer'));
+const ContextViewer = 创建可重建懒组件('settings-context-viewer', () => import('./ContextViewer'));
+const WorkflowGraphSettings = 创建可重建懒组件('settings-workflow-graph', () => import('./WorkflowGraphSettings'));
+const RecallModelSettings = 创建可重建懒组件('settings-recall-model', () => import('./RecallModelSettings'));
+const MemorySummaryModelSettings = 创建可重建懒组件('settings-memory-summary-model', () => import('./MemorySummaryModelSettings'));
+const MemoryRefineModelSettings = 创建可重建懒组件('settings-memory-refine-model', () => import('./MemoryRefineModelSettings'));
+const MapModelSettings = 创建可重建懒组件('settings-map-model', () => import('./MapModelSettings'));
+const PolishModelSettings = 创建可重建懒组件('settings-polish-model', () => import('./PolishModelSettings'));
+const RoleChatModelSettings = 创建可重建懒组件('settings-role-chat-model', () => import('./RoleChatModelSettings'));
+const WorldEvolutionModelSettings = 创建可重建懒组件('settings-world-evolution-model', () => import('./WorldEvolutionModelSettings'));
+const VariableModelSettings = 创建可重建懒组件('settings-variable-model', () => import('./VariableModelSettings'));
+const PlanningModelSettings = 创建可重建懒组件('settings-planning-model', () => import('./PlanningModelSettings'));
+const IndependentApiGptModeSettings = 创建可重建懒组件('settings-independent-api-gpt-mode', () => import('./IndependentApiGptModeSettings'));
+const NovelDecompositionApiSettings = 创建可重建懒组件('settings-novel-decomposition-api', () => import('./NovelDecompositionApiSettings'));
+const CurrentNovelDecompositionInjectionSettings = 创建可重建懒组件('settings-novel-decomposition-runtime', () => import('./CurrentNovelDecompositionInjectionSettings'));
+const MusicSettings = 创建可重建懒组件('settings-music', () => import('./MusicSettings'));
+const NpcManager = 创建可重建懒组件('settings-npc-manager', () => import('./NpcManager'));
+const VariableManager = 创建可重建懒组件('settings-variable-manager', () => import('./VariableManager'));
 
 // 设置页签的联合类型统一放在 settingsNav.ts，桌面端与手机端共用一份，避免两处漂移。
 // 这里重新导出，保持既有引用（`import type { SettingsTab } from './SettingsModal'`）可用。

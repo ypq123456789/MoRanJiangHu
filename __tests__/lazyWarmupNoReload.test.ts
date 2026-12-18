@@ -6,15 +6,15 @@ const 读源码 = (相对路径: string): string =>
     readFileSync(resolve(process.cwd(), 相对路径), 'utf-8');
 
 /**
- * 截取「创建可预加载懒组件」工厂的完整源码。
+ * 截取「创建可重建懒组件」工厂的完整源码。
  * 用首尾锚点而不是固定长度切片：工厂体随注释增减变化，
  * 固定 1600 字符迟早漏出边界（已因此漏过变异）。
  */
 const 读懒组件工厂源码 = (): string => {
-    const 源码 = 读源码('App.tsx');
-    const 起点 = 源码.indexOf('const 创建可预加载懒组件');
+    const 源码 = 读源码('utils/rebuildableLazyComponent.ts');
+    const 起点 = 源码.indexOf('export const 创建可重建懒组件');
     expect(起点).toBeGreaterThanOrEqual(0);
-    const 终点 = 源码.indexOf('const CharacterModal', 起点);
+    const 终点 = 源码.length;
     expect(终点).toBeGreaterThan(起点);
     return 源码.slice(起点, 终点);
 };
@@ -24,7 +24,7 @@ describe('预热路径不得触发整页刷新', () => {
     // 「读档」成了唯一且必然触发全量预热的入口。iOS Safari 上刚灌完存档
     // 内存处于峰值，任一 chunk 加载失败就整页刷新，
     // view 归零 -> 玩家刚读进来的对局丢失、回主页。
-    it('App.tsx 的 preload 必须走 preloadLazyImport', () => {
+    it('懒组件工厂的 preload 必须走 preloadLazyImport', () => {
         const 创建组件段 = 读懒组件工厂源码();
 
         // 精确断言：preload 的赋值目标必须使用不走 reload 的加载器。

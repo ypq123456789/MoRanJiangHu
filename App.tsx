@@ -32,8 +32,9 @@ import { 丢弃背包物品, 是否杂物类物品 } from './utils/inventoryActi
 import { 补全门派商品实体字段 } from './utils/rulebook';
 import { MusicProvider } from './components/features/Music/MusicProvider';
 import { isCapacitorPluginAvailable, isNativeCapacitorEnvironment } from './utils/nativeRuntime';
-import { isDynamicImportFetchError, lazyImportWithReload, preloadLazyImport, setLazyImportInGameActive } from './utils/lazyImportWithReload';
-import { 读取懒组件版本, 订阅懒组件重建 } from './utils/lazyComponentRebuild';
+import { isDynamicImportFetchError, setLazyImportInGameActive } from './utils/lazyImportWithReload';
+import { 设置内层懒加载keys } from './utils/lazyComponentRebuild';
+import { 创建可重建懒组件 } from './utils/rebuildableLazyComponent';
 import { 小说拆分后台调度服务 } from './services/novelDecompositionScheduler';
 import { checkForAppUpdate, downloadLatestApkPackage, subscribeAppUpdateProgress, type AppUpdateProgressState } from './services/appUpdate';
 import { APK仅手动更新已启用 } from './utils/appUpdatePreferences';
@@ -305,113 +306,55 @@ const readDesktopDetailWidths = (): Record<string, number> => {
     }
 };
 
-type 可预加载组件<T extends React.ComponentType<any>> = React.FC<React.ComponentProps<T>> & {
-    preload?: () => Promise<unknown>;
-    importKey: string;
-};
-
-const 创建可预加载懒组件 = <T extends React.ComponentType<any>>(
-    importKey: string,
-    loader: () => Promise<{ default: T }>
-): 可预加载组件<T> => {
-    // preload 走不带 reload 的加载器：预热失败只 warn，绝不整页刷新。
-    // 整页刷新会把 view 归零（useGameState 的 view 不持久化），
-    // 玩家刚读档进来的对局会被直接丢掉。
-    const preloadLoader = () => preloadLazyImport(importKey, loader);
-
-    /**
-     * 按重建版本缓存 React.lazy 实例（v1.0.682 致命回归的修复，勿改回 useMemo）。
-     *
-     * 背景：React.lazy 的 payload（_status/_result）挂在 lazy 实例对象上。
-     * 懒组件首次渲染就 suspend 时，Suspense 会**提交 fallback**，primary 子树
-     * （含本薄壳的 hook 与 useMemo 缓存）被整体删除；chunk 到位后 ping 回来，
-     * primary 从零重挂载。若 lazy 实例由 useMemo 按 fiber 生命周期创建，每次
-     * 重挂载都会拿到 _status=-1 的全新 payload：loader 重新发起 → promise
-     * 再次 resolve → ping 再次重试 → fallback 再次删除 primary……形成自激
-     * 死循环（e2e 实测约 1 万次/秒），弹窗永远渲染不出来，玩家看到的就是
-     * 「卷轴展开中…」转个不停。
-     *
-     * SettingsModal.tsx 等处的模块级 React.lazy 没这个问题，正是因为 payload
-     * 活在模块作用域、跨重挂载存活：第一次 resolve 后 _status 恒为 1，重挂载
-     * 直接拿到 .default。这里把实例按版本缓存进工厂闭包，语义与模块级单例
-     * 一致；版本变化（用户点「重新加载」）时换新实例，保留「绕开 rejected
-     * payload 重试」的能力。
-     */
-    const 懒实例表 = new Map<number, React.LazyExoticComponent<T>>();
-    const 获取懒实例 = (版本: number): React.LazyExoticComponent<T> => {
-        let 实例 = 懒实例表.get(版本);
-        if (!实例) {
-            实例 = React.lazy(() => lazyImportWithReload(importKey, loader)) as React.LazyExoticComponent<T>;
-            懒实例表.set(版本, 实例);
-        }
-        return 实例;
-    };
-
-    const 可重建懒壳: 可预加载组件<T> = (props) => {
-        const 版本 = React.useSyncExternalStore(
-            (listener) => 订阅懒组件重建(importKey, listener),
-            () => 读取懒组件版本(importKey),
-            () => 读取懒组件版本(importKey)
-        );
-        // 不用 useMemo：缓存由懒实例表负责，跨 Suspense 重挂载存活；
-        // 依赖 fiber 生命周期的 useMemo 正是死循环根因（见上方注释）。
-        return React.createElement(获取懒实例(版本), props);
-    };
-
-    可重建懒壳.preload = preloadLoader;
-    可重建懒壳.importKey = importKey;
-    return 可重建懒壳;
-};
-
-const CharacterModal = 创建可预加载懒组件('character-modal', () => import('./components/features/Character/CharacterModal'));
-const MobileCharacter = 创建可预加载懒组件('mobile-character', () => import('./components/features/Character/MobileCharacter'));
-const NewGameWizard = 创建可预加载懒组件('new-game-wizard', () => import('./components/features/NewGame/NewGameWizard'));
-const MobileNewGameWizard = 创建可预加载懒组件('mobile-new-game-wizard', () => import('./components/features/NewGame/mobile/MobileNewGameWizard'));
-const SettingsModal = 创建可预加载懒组件('settings-modal', () => import('./components/features/Settings/SettingsModal'));
-const MobileSettingsModal = 创建可预加载懒组件('mobile-settings-modal', () => import('./components/features/Settings/mobile/MobileSettingsModal'));
-const InventoryModal = 创建可预加载懒组件('inventory-modal', () => import('./components/features/Inventory/InventoryModal'));
-const MobileInventoryModal = 创建可预加载懒组件('mobile-inventory-modal', () => import('./components/features/Inventory/MobileInventoryModal'));
-const EquipmentModal = 创建可预加载懒组件('equipment-modal', () => import('./components/features/Equipment/EquipmentModal'));
-const SocialModal = 创建可预加载懒组件('social-modal', () => import('./components/features/Social/SocialModal'));
-const MobileSocial = 创建可预加载懒组件('mobile-social', () => import('./components/features/Social/MobileSocial'));
-const ImageManagerModal = 创建可预加载懒组件('image-manager-modal', () => import('./components/features/Social/ImageManagerModal'));
-const MobileImageManagerModal = 创建可预加载懒组件('mobile-image-manager-modal', () => import('./components/features/Social/mobile/MobileImageManagerModal'));
-const WorldbookManagerModal = 创建可预加载懒组件('worldbook-manager-modal', () => import('./components/features/Worldbook/WorldbookManagerModal'));
-const TeamModal = 创建可预加载懒组件('team-modal', () => import('./components/features/Team/TeamModal'));
-const MobileTeamModal = 创建可预加载懒组件('mobile-team-modal', () => import('./components/features/Team/MobileTeamModal'));
-const KungfuModal = 创建可预加载懒组件('kungfu-modal', () => import('./components/features/Kungfu/KungfuModal'));
-const MobileKungfuModal = 创建可预加载懒组件('mobile-kungfu-modal', () => import('./components/features/Kungfu/MobileKungfuModal'));
-const SkillsPanel = 创建可预加载懒组件('skills-panel', () => import('./components/features/Skills/SkillsPanel'));
-const MobileSkillsPanel = 创建可预加载懒组件('mobile-skills-panel', () => import('./components/features/Skills/MobileSkillsPanel'));
-const WorldModal = 创建可预加载懒组件('world-modal', () => import('./components/features/World/WorldModal'));
-const MobileWorldModal = 创建可预加载懒组件('mobile-world-modal', () => import('./components/features/World/MobileWorldModal'));
-const MapModal = 创建可预加载懒组件('map-modal', () => import('./components/features/Map/MapModal'));
-const MobileMapModal = 创建可预加载懒组件('mobile-map-modal', () => import('./components/features/Map/MobileMapModal'));
-const SectModal = 创建可预加载懒组件('sect-modal', () => import('./components/features/Sect/SectModal'));
-const MobileSect = 创建可预加载懒组件('mobile-sect', () => import('./components/features/Sect/MobileSect'));
-const TaskModal = 创建可预加载懒组件('task-modal', () => import('./components/features/Task/TaskModal'));
-const MobileTask = 创建可预加载懒组件('mobile-task', () => import('./components/features/Task/MobileTask'));
-const AgreementModal = 创建可预加载懒组件('agreement-modal', () => import('./components/features/Agreement/AgreementModal'));
-const MobileAgreementModal = 创建可预加载懒组件('mobile-agreement-modal', () => import('./components/features/Agreement/MobileAgreementModal'));
-const StoryModal = 创建可预加载懒组件('story-modal', () => import('./components/features/Story/StoryModal'));
-const MobileStory = 创建可预加载懒组件('mobile-story', () => import('./components/features/Story/MobileStory'));
-const HeroinePlanModal = 创建可预加载懒组件('heroine-plan-modal', () => import('./components/features/Story/HeroinePlanModal'));
-const MobileHeroinePlanModal = 创建可预加载懒组件('mobile-heroine-plan-modal', () => import('./components/features/Story/MobileHeroinePlanModal'));
-const NovelExportModal = 创建可预加载懒组件('novel-export-modal', () => import('./components/features/Story/NovelExportModal'));
-const MemoryModal = 创建可预加载懒组件('memory-modal', () => import('./components/features/Memory/MemoryModal'));
-const MobileMemory = 创建可预加载懒组件('mobile-memory', () => import('./components/features/Memory/MobileMemory'));
-const MemorySummaryFlowModal = 创建可预加载懒组件('memory-summary-flow-modal', () => import('./components/features/Memory/MemorySummaryFlowModal'));
-const RoleChatModal = 创建可预加载懒组件('role-chat-modal', () => import('./components/features/Chat/RoleChatModal'));
-const TradePluginModal = 创建可预加载懒组件('trade-plugin-modal', () => import('./components/features/Chat/TradePluginModal'));
-const TacticalClashModal = 创建可预加载懒组件('tactical-clash-modal', () => import('./components/features/Chat/TacticalClashModal'));
-const InteractionHubModal = 创建可预加载懒组件('interaction-hub-modal', () => import('./components/features/Chat/InteractionHubModal'));
-const MemorySummaryFlowMobileModal = 创建可预加载懒组件('mobile-memory-summary-flow-modal', () => import('./components/features/Memory/MemorySummaryFlowMobileModal'));
-const NpcMemorySummaryFlowModal = 创建可预加载懒组件('npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowModal'));
-const NpcMemorySummaryFlowMobileModal = 创建可预加载懒组件('mobile-npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowMobileModal'));
-const SaveLoadModal = 创建可预加载懒组件('save-load-modal', () => import('./components/features/SaveLoad/SaveLoadModal'));
-const CloudPlayModal = 创建可预加载懒组件('cloud-play-modal', () => import('./components/features/Auth/CloudPlayModal'));
-const MobileMusicPlayer = 创建可预加载懒组件('mobile-music-player', () => import('./components/features/Music/mobile/MobileMusicPlayer'));
-const NovelDecompositionWorkbenchModal = 创建可预加载懒组件('novel-decomposition-workbench-modal', () => import('./components/features/NovelDecomposition/NovelDecompositionWorkbenchModal'));
+const CharacterModal = 创建可重建懒组件('character-modal', () => import('./components/features/Character/CharacterModal'));
+const MobileCharacter = 创建可重建懒组件('mobile-character', () => import('./components/features/Character/MobileCharacter'));
+const NewGameWizard = 创建可重建懒组件('new-game-wizard', () => import('./components/features/NewGame/NewGameWizard'));
+const MobileNewGameWizard = 创建可重建懒组件('mobile-new-game-wizard', () => import('./components/features/NewGame/mobile/MobileNewGameWizard'));
+const SettingsModal = 创建可重建懒组件('settings-modal', () => import('./components/features/Settings/SettingsModal'));
+const MobileSettingsModal = 创建可重建懒组件('mobile-settings-modal', () => import('./components/features/Settings/mobile/MobileSettingsModal'));
+const InventoryModal = 创建可重建懒组件('inventory-modal', () => import('./components/features/Inventory/InventoryModal'));
+const MobileInventoryModal = 创建可重建懒组件('mobile-inventory-modal', () => import('./components/features/Inventory/MobileInventoryModal'));
+const EquipmentModal = 创建可重建懒组件('equipment-modal', () => import('./components/features/Equipment/EquipmentModal'));
+const SocialModal = 创建可重建懒组件('social-modal', () => import('./components/features/Social/SocialModal'));
+const MobileSocial = 创建可重建懒组件('mobile-social', () => import('./components/features/Social/MobileSocial'));
+const ImageManagerModal = 创建可重建懒组件('image-manager-modal', () => import('./components/features/Social/ImageManagerModal'));
+const MobileImageManagerModal = 创建可重建懒组件('mobile-image-manager-modal', () => import('./components/features/Social/mobile/MobileImageManagerModal'));
+const WorldbookManagerModal = 创建可重建懒组件('worldbook-manager-modal', () => import('./components/features/Worldbook/WorldbookManagerModal'));
+const TeamModal = 创建可重建懒组件('team-modal', () => import('./components/features/Team/TeamModal'));
+const MobileTeamModal = 创建可重建懒组件('mobile-team-modal', () => import('./components/features/Team/MobileTeamModal'));
+const KungfuModal = 创建可重建懒组件('kungfu-modal', () => import('./components/features/Kungfu/KungfuModal'));
+const MobileKungfuModal = 创建可重建懒组件('mobile-kungfu-modal', () => import('./components/features/Kungfu/MobileKungfuModal'));
+const SkillsPanel = 创建可重建懒组件('skills-panel', () => import('./components/features/Skills/SkillsPanel'));
+const MobileSkillsPanel = 创建可重建懒组件('mobile-skills-panel', () => import('./components/features/Skills/MobileSkillsPanel'));
+const WorldModal = 创建可重建懒组件('world-modal', () => import('./components/features/World/WorldModal'));
+const MobileWorldModal = 创建可重建懒组件('mobile-world-modal', () => import('./components/features/World/MobileWorldModal'));
+const MapModal = 创建可重建懒组件('map-modal', () => import('./components/features/Map/MapModal'));
+const MobileMapModal = 创建可重建懒组件('mobile-map-modal', () => import('./components/features/Map/MobileMapModal'));
+const SectModal = 创建可重建懒组件('sect-modal', () => import('./components/features/Sect/SectModal'));
+const MobileSect = 创建可重建懒组件('mobile-sect', () => import('./components/features/Sect/MobileSect'));
+const TaskModal = 创建可重建懒组件('task-modal', () => import('./components/features/Task/TaskModal'));
+const MobileTask = 创建可重建懒组件('mobile-task', () => import('./components/features/Task/MobileTask'));
+const AgreementModal = 创建可重建懒组件('agreement-modal', () => import('./components/features/Agreement/AgreementModal'));
+const MobileAgreementModal = 创建可重建懒组件('mobile-agreement-modal', () => import('./components/features/Agreement/MobileAgreementModal'));
+const StoryModal = 创建可重建懒组件('story-modal', () => import('./components/features/Story/StoryModal'));
+const MobileStory = 创建可重建懒组件('mobile-story', () => import('./components/features/Story/MobileStory'));
+const HeroinePlanModal = 创建可重建懒组件('heroine-plan-modal', () => import('./components/features/Story/HeroinePlanModal'));
+const MobileHeroinePlanModal = 创建可重建懒组件('mobile-heroine-plan-modal', () => import('./components/features/Story/MobileHeroinePlanModal'));
+const NovelExportModal = 创建可重建懒组件('novel-export-modal', () => import('./components/features/Story/NovelExportModal'));
+const MemoryModal = 创建可重建懒组件('memory-modal', () => import('./components/features/Memory/MemoryModal'));
+const MobileMemory = 创建可重建懒组件('mobile-memory', () => import('./components/features/Memory/MobileMemory'));
+const MemorySummaryFlowModal = 创建可重建懒组件('memory-summary-flow-modal', () => import('./components/features/Memory/MemorySummaryFlowModal'));
+const RoleChatModal = 创建可重建懒组件('role-chat-modal', () => import('./components/features/Chat/RoleChatModal'));
+const TradePluginModal = 创建可重建懒组件('trade-plugin-modal', () => import('./components/features/Chat/TradePluginModal'));
+const TacticalClashModal = 创建可重建懒组件('tactical-clash-modal', () => import('./components/features/Chat/TacticalClashModal'));
+const InteractionHubModal = 创建可重建懒组件('interaction-hub-modal', () => import('./components/features/Chat/InteractionHubModal'));
+const MemorySummaryFlowMobileModal = 创建可重建懒组件('mobile-memory-summary-flow-modal', () => import('./components/features/Memory/MemorySummaryFlowMobileModal'));
+const NpcMemorySummaryFlowModal = 创建可重建懒组件('npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowModal'));
+const NpcMemorySummaryFlowMobileModal = 创建可重建懒组件('mobile-npc-memory-summary-flow-modal', () => import('./components/features/Memory/NpcMemorySummaryFlowMobileModal'));
+const SaveLoadModal = 创建可重建懒组件('save-load-modal', () => import('./components/features/SaveLoad/SaveLoadModal'));
+const CloudPlayModal = 创建可重建懒组件('cloud-play-modal', () => import('./components/features/Auth/CloudPlayModal'));
+const MobileMusicPlayer = 创建可重建懒组件('mobile-music-player', () => import('./components/features/Music/mobile/MobileMusicPlayer'));
+const NovelDecompositionWorkbenchModal = 创建可重建懒组件('novel-decomposition-workbench-modal', () => import('./components/features/NovelDecomposition/NovelDecompositionWorkbenchModal'));
 
 
 type 可选网络信息 = {
@@ -3694,7 +3637,7 @@ const App: React.FC = () => {
             {/* Settings Modal */}
             {state.showSettings && (
                 <div className={desktopRightDetailClass}>
-                <ModalErrorBoundary title="设置打开失败" onClose={closeSettings} importKeys={['settings-modal', 'mobile-settings-modal']}>
+                <ModalErrorBoundary title="设置打开失败" onClose={closeSettings} importKeys={['settings-modal', 'mobile-settings-modal', ...设置内层懒加载keys]}>
                 <懒加载边界
                     onDismiss={closeSettings}
                 >

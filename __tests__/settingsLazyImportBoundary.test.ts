@@ -102,3 +102,23 @@ describe('设置模块懒加载局部错误边界', () => {
         }
     });
 });
+
+describe('设置内层页签懒加载重试（2026-12-18 jyj 反馈）', () => {
+    it('内层页签不得用模块级 React.lazy，且全部 key 已登记供边界重建', async () => {
+        const { 设置内层懒加载keys } = await import('../utils/lazyComponentRebuild');
+        const keys = new Set(设置内层懒加载keys);
+        for (const file of [
+            'components/features/Settings/SettingsModal.tsx',
+            'components/features/Settings/mobile/MobileSettingsModal.tsx'
+        ]) {
+            const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+            expect(source).not.toContain('React.lazy(');
+            const found = [...source.matchAll(/创建可重建懒组件\('([^']+)'/g)].map((m) => m[1]);
+            expect(found.length).toBeGreaterThan(0);
+            for (const key of found) expect(keys.has(key)).toBe(true);
+        }
+        expect(keys.has('settings-image-generation')).toBe(true);
+        const app = fs.readFileSync(path.join(process.cwd(), 'App.tsx'), 'utf8');
+        expect(app).toContain('...设置内层懒加载keys');
+    });
+});
