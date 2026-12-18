@@ -28,7 +28,9 @@ export const RELEASE_INFO = {
                 "感谢 jyj 提供运行日志。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "releasePublishedAt": "2026-12-18T11:31:11.423386Z"
+            "releasePublishedAt": "2026-12-18T11:34:51.062953Z",
+            "apkSha256": "a98843d6fdd22963bd1c722632bcc65184e01a54c0430d9674ef88966708a71a",
+            "apkSize": 6574288
         },
         {
             "versionName": "2.0.63",
@@ -2603,7 +2605,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【地图超时】地图更新超时跟随「AI 请求超时」设置（至少 120 秒），慢渠道不再被写死 120 秒掐掉跳过。\n【空内容重试】模型长时间生成后返回空内容时不再整发重试干等，直接提示换渠道/手动重试。\n【界面加载】角色对话等弹窗加载失败后点重新加载可真正重试，互动中心独立错误边界。\n感谢 jyj 提供运行日志。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T11:31:11.423386Z",
+    "releasePublishedAt": "2026-12-18T11:34:51.062953Z",
     "apkSize": 6569085,
     "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630"
 } as const;
