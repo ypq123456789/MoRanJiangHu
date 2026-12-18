@@ -28,7 +28,9 @@ export const RELEASE_INFO = {
                 "感谢 jyj 反馈。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "releasePublishedAt": "2026-12-18T11:13:59.628306Z"
+            "releasePublishedAt": "2026-12-18T11:17:41.119995Z",
+            "apkSha256": "f8a5329d4bf4247f9c92d76fbc1e86992f87fb239db51fd5b3117a0169bf6504",
+            "apkSize": 6573622
         },
         {
             "versionName": "2.0.62",
@@ -2582,7 +2584,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【静默提示】2.0 模式生成时显示模型思考/上游静默状态，静默超 3 分钟会强提示可停止或换渠道，停止按钮加了文字标签。\n【总等待上限】设置→游戏设定「AI 请求超时」新增单回合总等待上限（分钟，0=不限），到限中止本回合并提示重ROLL/换渠道，不再静默重试干等。\n【阶段耗时】队列阶段耗时实时跳动，不再静默时冻住。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T11:13:59.628306Z",
+    "releasePublishedAt": "2026-12-18T11:17:41.119995Z",
     "apkSize": 6569085,
     "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630"
 } as const;
