@@ -421,8 +421,7 @@ const 主界面懒加载keys: string[] = Array.from(
         'skills-panel', 'mobile-skills-panel', 'new-game-wizard', 'mobile-new-game-wizard',
         'memory-summary-flow-modal', 'mobile-memory-summary-flow-modal',
         'npc-memory-summary-flow-modal', 'mobile-npc-memory-summary-flow-modal',
-        'role-chat-modal', 'trade-plugin-modal', 'tactical-clash-modal', 'interaction-hub-modal',
-        'mobile-music-player', 'novel-decomposition-workbench-modal'
+        'mobile-music-player'
     ])
 );
 
@@ -3782,7 +3781,7 @@ const App: React.FC = () => {
 
             {showNovelDecompositionWorkbench && (
                 <div className={desktopRightDetailClass}>
-                <ModalErrorBoundary title="小说分解工作台打开失败" onClose={closeNovelDecompositionWorkbench} importKeys={['novel-decomposition-workbench']}>
+                <ModalErrorBoundary title="小说分解工作台打开失败" onClose={closeNovelDecompositionWorkbench} importKeys={['novel-decomposition-workbench-modal']}>
                 <懒加载边界
                     onDismiss={closeNovelDecompositionWorkbench}
                 >
@@ -4596,6 +4595,7 @@ const App: React.FC = () => {
                     )}
 
                     {state.showInteractionHub && (
+                        <ModalErrorBoundary title="互动中心打开失败" onClose={() => setters.setShowInteractionHub(false)} importKeys={['interaction-hub-modal', 'role-chat-modal', 'trade-plugin-modal', 'tactical-clash-modal']}>
                         <懒加载边界
                             onDismiss={() => setters.setShowInteractionHub(false)}
                         >
@@ -4740,6 +4740,7 @@ const App: React.FC = () => {
                                 }}
                             </InteractionHubModal>
                         </懒加载边界>
+                        </ModalErrorBoundary>
                     )}
                 </div>
             )}

@@ -18,8 +18,9 @@ describe('地图超时跟随设置与主界面懒加载重试名单', () => {
         const preheatBlock = source.slice(source.indexOf('const 桌面轻量预热目标'), source.indexOf('const 主界面懒加载keys'));
         const varToKey = new Map([...source.matchAll(/const (\w+) = 创建可重建懒组件\('([^']+)'/g)].map(m => [m[1], m[2]]));
         const preheatKeys = new Set([...preheatBlock.matchAll(/^\s+(\w+),?$/gm)].map(m => varToKey.get(m[1])).filter(Boolean));
-        const missing = allKeys.filter(k => !preheatKeys.has(k) && !keysBlock.includes(`'${k}'`));
-        expect(missing).toEqual([]);
-        expect(keysBlock).toContain("'role-chat-modal'");
+        const uncovered = allKeys.filter(k => !preheatKeys.has(k) && !keysBlock.includes(`'${k}'`) && !new RegExp(`importKeys=\\{\\[[^\\]]*'${k}'`).test(source));
+        expect(uncovered).toEqual([]);
+        expect(source).toContain("'role-chat-modal'");
+        expect(source).toContain("importKeys={['novel-decomposition-workbench-modal']}");
     });
 });

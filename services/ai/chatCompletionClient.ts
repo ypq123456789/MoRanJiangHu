@@ -1637,9 +1637,12 @@ export const 构建空正文结束原因错误 = (finishReason: string): Error |
         return error;
     }
 
-    return new Error(
+    const 空内容错误 = new Error(
         `模型返回了空内容（HTTP 200 但未收到任何正文增量，finish_reason=${reason}）。常见原因：上游安全策略拦截了本次生成、思考型模型未产出正文，或桥接服务瞬时异常。建议重试或更换渠道/模型。`
     );
+    // 与 文本响应为空错误 同名，长耗时空内容不重试规则一并覆盖未知结束原因。
+    空内容错误.name = 'EmptyModelTextError';
+    return 空内容错误;
 };
 
 const 创建SSE文本处理器 = (
