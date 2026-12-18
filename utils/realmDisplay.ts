@@ -9,7 +9,7 @@ const 读取文本 = (value: unknown): string => (
 export const 规范化修真境界文本 = (value: unknown): string => 读取文本(value).replace(/练气/g, '炼气');
 
 const 默认武侠境界词 = /开脉|聚息|归元|御劲|化罡|通玄|神照|返真|天人|未知|未明|未定|不详|境界值|境界层级/;
-const 仙侠境界词 = /凡人|未入道|炼气|筑基|金丹|元婴|化神|炼虚|合体/;
+const 仙侠境界词 = /凡人|未入道|炼气|筑基|金丹|紫府|元婴|化神|炼虚|合体|大乘|渡劫/;
 const 境界占位词 = /^(?:未知|未明|未定|不详|未知境界|未明境界|未定境界|境界值\s*\d*|境界层级\s*\d*)$/;
 
 const 获取境界前缀集合 = (cfg: 境界配置): Set<string> => {
@@ -61,7 +61,7 @@ const 提取境界映射 = (realmPrompt?: string): Array<{ level: number; label:
 export const 推断单位仙侠 = (unit: any): boolean => {
     if (!unit || typeof unit !== 'object') return false;
     const realm = 规范化修真境界文本(unit?.境界);
-    if (/炼气|筑基|金丹|元婴|化神|炼虚|合体/.test(realm)) return true;
+    if (/炼气|筑基|金丹|紫府|元婴|化神|炼虚|合体|大乘|渡劫/.test(realm)) return true;
     const textSignals = [
         读取文本(unit?.灵根),
         读取文本(unit?.灵根资质),

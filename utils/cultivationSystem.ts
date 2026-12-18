@@ -628,7 +628,7 @@ const 推断角色主力能量口径 = (
         return '灵力';
     }
     const realmText = trim(character.境界);
-    if (/引气|炼气|筑基|结丹|金丹|元婴|化神|炼虚|合体|大乘|渡劫/u.test(realmText)) {
+    if (/引气|炼气|筑基|结丹|金丹|紫府|元婴|化神|炼虚|合体|大乘|渡劫/u.test(realmText)) {
         return '灵力';
     }
     return undefined;
