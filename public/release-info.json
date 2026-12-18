@@ -1,14 +1,28 @@
 {
-  "versionCode": 777,
-  "versionName": "2.0.58",
+  "versionCode": 778,
+  "versionName": "2.0.59",
   "releaseChannel": "stable",
   "releaseNotes": [
-    "【开局境界可视化编辑】开局境界可直接增删改名、调整小阶与后缀风格，不用再改提示词文本。",
-    "【都市修仙默认修真境界】都市修仙/灵气复苏未自定义时默认使用炼气、筑基、金丹、元婴等修真境界，不再回退武侠境界；老存档旧境界名仍可正常识别。",
+    "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。",
     "感谢 jyj 反馈。",
     "官网：https://msjh.loc.cc/"
   ],
   "releaseHistory": [
+    {
+      "versionName": "2.0.59",
+      "versionCode": 778,
+      "changes": [
+        "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。",
+        "感谢 jyj 反馈。",
+        "官网：https://msjh.loc.cc/"
+      ],
+      "releaseNotes": [
+        "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。",
+        "感谢 jyj 反馈。",
+        "官网：https://msjh.loc.cc/"
+      ],
+      "releasePublishedAt": "2026-12-18T05:26:13.346338Z"
+    },
     {
       "versionName": "2.0.58",
       "versionCode": 777,
@@ -2478,13 +2492,12 @@
   "multiDeviceSyncGuideUrl": "https://msjh.loc.cc/tutorials.html#sync",
   "tutorialsUrl": "https://msjh.loc.cc/tutorials.html",
   "changes": [
-    "【开局境界可视化编辑】开局境界可直接增删改名、调整小阶与后缀风格，不用再改提示词文本。",
-    "【都市修仙默认修真境界】都市修仙/灵气复苏未自定义时默认使用炼气、筑基、金丹、元婴等修真境界，不再回退武侠境界；老存档旧境界名仍可正常识别。",
+    "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。",
     "感谢 jyj 反馈。",
     "官网：https://msjh.loc.cc/"
   ],
-  "notes": "【开局境界可视化编辑】开局境界可直接增删改名、调整小阶与后缀风格，不用再改提示词文本。\n【都市修仙默认修真境界】都市修仙/灵气复苏未自定义时默认使用炼气、筑基、金丹、元婴等修真境界，不再回退武侠境界；老存档旧境界名仍可正常识别。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-18T05:05:08.210923Z",
+  "notes": "【设置加载修复】修复设置页签加载失败后点「重新加载」无效的问题，现在重试会真正重新加载。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
+  "releasePublishedAt": "2026-12-18T05:26:13.346338Z",
   "apkSize": 6561167,
   "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600"
 }
