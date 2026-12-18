@@ -1275,6 +1275,7 @@ export interface 叙事平静值配置结构 {
 export interface 游玩请求超时设置结构 {
     首次响应超时秒: number;
     流式空闲超时秒: number;
+    单回合总等待上限分钟?: number;
 }
 
 export interface 导演提示词配置结构 {
