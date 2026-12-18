@@ -4,7 +4,7 @@ import { 游戏设置结构, 叙事平静值配置结构, 叙事状态结构 } f
 import GameButton from '../../ui/GameButton';
 import ToggleSwitch from '../../ui/ToggleSwitch';
 import { normalizeCanonicalGameTime } from '../../../hooks/useGame/timeUtils';
-import { 规范化游玩请求超时设置, 游玩请求超时上限秒, 游玩请求超时下限秒 } from '../../../utils/gameRequestTimeouts';
+import { 规范化游玩请求超时设置, 游玩请求超时上限秒, 游玩请求超时下限秒, 单回合总等待上限分钟最大值 } from '../../../utils/gameRequestTimeouts';
 import { 计算当前阈值文本, 默认游戏设置, 规范化叙事平静值配置 } from '../../../utils/gameSettings';
 import V2DirectorPromptSettings, { useV2DirectorPromptDrafts } from './V2DirectorPromptSettings';
 
@@ -402,7 +402,23 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
                         />
                     </label>
                 </div>
-                <div className="text-xs text-gray-500">可设置范围 {游玩请求超时下限秒}-{游玩请求超时上限秒} 秒。调大后上游真卡死时等待也会更久；非流式请求走中继时受 Cloudflare 约 100 秒限制，调大对那种请求无效。</div>
+                <label className="block space-y-1">
+                    <span className="text-xs text-gray-300">单回合总等待上限 (分钟，0=不限)</span>
+                    <input
+                        type="number"
+                        min={0}
+                        max={单回合总等待上限分钟最大值}
+                        value={当前游玩请求超时设置.单回合总等待上限分钟 ?? 0}
+                        onChange={(event) => 实时应用更新({
+                            游玩请求超时设置: 规范化游玩请求超时设置({
+                                ...当前游玩请求超时设置,
+                                单回合总等待上限分钟: Number(event.target.value)
+                            })
+                        })}
+                        className="w-full bg-black/50 border border-wuxia-gold/25 p-2 text-white outline-none rounded-md"
+                    />
+                </label>
+                <div className="text-xs text-gray-500">可设置范围 {游玩请求超时下限秒}-{游玩请求超时上限秒} 秒。调大后上游真卡死时等待也会更久；非流式请求走中继时受 Cloudflare 约 100 秒限制，调大对那种请求无效。单回合总等待上限到限会中止本回合并提示重ROLL/换渠道，不会静默重试。</div>
             </div>
 
             {当前为DeepSeek模式 && (

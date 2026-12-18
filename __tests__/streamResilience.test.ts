@@ -44,6 +44,15 @@ describe('静默状态文案', () => {
         snap = 记录流活动(创建流活动快照(0), 'text', 1000);
         expect(构建静默状态文案(snap, 9000)).toContain('静默 8 秒');
     });
+
+    it('静默超 3 分钟追加强提示可取消/换渠道', () => {
+        const snap = 创建流活动快照(0);
+        const text = 构建静默状态文案(snap, 181000);
+        expect(text).toContain('3 分钟无新内容');
+        expect(text).toContain('停止');
+        expect(text).toContain('换渠道');
+        expect(构建静默状态文案(snap, 179000)).not.toContain('无新内容，可点');
+    });
 });
 
 describe('残片抢救', () => {

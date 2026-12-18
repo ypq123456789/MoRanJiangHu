@@ -26,7 +26,7 @@ import { 构建省次数附加输出协议, 提取省次数分节, 过滤省次�
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
 import { 构建变量相关规则提示词 } from '../../prompts/runtime/variableCalibrationReference';
 import { 规范化游戏设置 } from '../../utils/gameSettings';
-import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
+import { 获取游玩请求超时毫秒, 获取单回合总等待上限毫秒, 创建单回合总等待超时错误 } from '../../utils/gameRequestTimeouts';
 import { 计算正文字数容错字数, 正文字数差距在容错内 } from '../../utils/bodyLengthTolerance';
 import { 构建主剧情世界书作用域 } from '../../utils/worldbook';
 import { 规范化记忆配置, 规范化记忆系统, 构建即时记忆条目, 构建短期记忆条目, 写入四段记忆 } from './memoryUtils';
@@ -1955,6 +1955,23 @@ export const 执行主剧情发送工作流 = async (
         自动存档完成已收束 = true;
         resolve自动存档完成(id);
     };
+    // 单回合总等待上限（默认 0=不限）：从回合开始计时，覆盖主剧情重试与后台队列；
+    // 到限中止当前控制器并标记不可重试，走失败决策而不是静默再等一轮。
+    const 单回合总等待上限毫秒 = 获取单回合总等待上限毫秒(runtimeGameConfigV2.游玩请求超时设置);
+    let 总预算到限错误: (Error & { 不可重试: boolean }) | null = null;
+    let 总预算计时器: ReturnType<typeof setTimeout> | null = null;
+    if (单回合总等待上限毫秒 > 0) {
+        const 剩余毫秒 = Math.max(0, 单回合总等待上限毫秒 - (Date.now() - mainRequestStartedAt));
+        总预算计时器 = setTimeout(() => {
+            总预算到限错误 = 创建单回合总等待超时错误(Math.round(单回合总等待上限毫秒 / 60000));
+            recordDiagnosticLog('warn', ['单回合总等待上限到限', { 上限毫秒: 单回合总等待上限毫秒 }]);
+            try { controller.abort(总预算到限错误); } catch { controller.abort(); }
+        }, 剩余毫秒);
+    }
+    const 清除总预算计时器 = () => {
+        if (总预算计时器) { clearTimeout(总预算计时器); 总预算计时器 = null; }
+    };
+    void 自动存档完成.then(清除总预算计时器);
     const 本回合重Roll快照: 回合快照结构 = {
         剧情回合序号: nextRound,
         审查基准来源: '真实回合前',
@@ -2220,7 +2237,17 @@ export const 执行主剧情发送工作流 = async (
                                 if (runtimeGameConfigV2.启用行动选项 !== false && !draft.includes('</行动选项>')) return null;
                                 return draft;
                             },
-                            获取游玩请求超时毫秒(runtimeGameConfigV2.游玩请求超时设置)
+                            获取游玩请求超时毫秒(runtimeGameConfigV2.游玩请求超时设置),
+                            (silenceText) => {
+                                if (!streamMarker) return;
+                                deps.设置历史记录((prev) => prev.map((item) => (
+                                    item.timestamp === streamMarker
+                                    && item.role === 'assistant'
+                                    && !item.structuredResponse
+                                        ? { ...item, streamStatusText: silenceText || undefined }
+                                        : item
+                                )));
+                            }
                         ),
                         onDelta: turnUseStreaming
                             ? (_delta, accumulated) => {
@@ -4535,25 +4562,28 @@ export const 执行主剧情发送工作流 = async (
             } catch (backgroundError: any) {
                 收束自动存档完成(null);
                 if (backgroundError?.name === "AbortError") {
+                    const 队列取消文案 = 总预算到限错误
+                        ? `${总预算到限错误.message}当前正文保留。`
+                        : "后台队列已取消，当前正文保留。";
                     options?.onPolishProgress?.({
                         phase: "cancelled",
-                        text: "后台队列已取消，当前正文保留。"
+                        text: 队列取消文案
                     });
                     options?.onVariableGenerationProgress?.({
                         phase: "cancelled",
-                        text: "后台队列已取消，当前正文保留。"
+                        text: 队列取消文案
                     });
                     options?.onWorldEvolutionProgress?.({
                         phase: "cancelled",
-                        text: "后台队列已取消，当前正文保留。"
+                        text: 队列取消文案
                     });
                     options?.onPlanningProgress?.({
                         phase: "cancelled",
-                        text: "后台队列已取消，当前正文保留。"
+                        text: 队列取消文案
                     });
                     options?.onMapUpdateProgress?.({
                         phase: "cancelled",
-                        text: "后台队列已取消，当前正文保留。"
+                        text: 队列取消文案
                     });
                     recordDiagnosticLog('info', ['后台队列已取消', {
                         reason: backgroundError?.message || 'parent signal aborted'
@@ -4649,6 +4679,11 @@ export const 执行主剧情发送工作流 = async (
         return { attachedRecallPreview };
     } catch (error: any) {
         收束自动存档完成(null);
+        清除总预算计时器();
+        if (总预算到限错误 && error?.name === 'AbortError') {
+            // 总预算到限不是玩家主动取消：换成预算错误走下方失败决策（保留草稿/重ROLL），不静默重试。
+            error = 总预算到限错误;
+        }
         if (error.name === 'AbortError') {
             const snapshot = deps.弹出重Roll快照();
             if (snapshot) {

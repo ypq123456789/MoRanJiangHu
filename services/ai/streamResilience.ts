@@ -13,6 +13,9 @@ export const 终局宽限毫秒 = 4000;
 /** 静默超过该时长才向玩家展示状态提示，避免正常思考间隙频繁闪烁。 */
 export const 静默提示阈值毫秒 = 5000;
 
+/** 静默超过该时长追加强提示：可取消/换渠道，避免玩家对着计时干等。 */
+export const 长静默强提示阈值毫秒 = 180000;
+
 export type 流活动种类 = 'byte' | 'data' | 'text' | 'heartbeat' | 'thinking';
 
 export type 流活动快照 = {
@@ -55,13 +58,16 @@ const seconds = Math.floor(silentMs / 1000);
 const thinkingRecent = snapshot.lastThinkingAt!== null
 && now - snapshot.lastThinkingAt < 静默提示阈值毫秒
 && (snapshot.lastTextAt === null || snapshot.lastThinkingAt > snapshot.lastTextAt);
-if (thinkingRecent) return `模型思考中，已等待 ${seconds} 秒，正文尚未开始输出`;
+const 长静默后缀 = silentMs >= 长静默强提示阈值毫秒
+? `。已 ${Math.floor(silentMs / 60000)} 分钟无新内容，可点「停止」取消，或换渠道/模型重试`
+: '';
+if (thinkingRecent) return `模型思考中，已等待 ${seconds} 秒，正文尚未开始输出${长静默后缀}`;
 const heartbeatRecent = snapshot.lastHeartbeatAt!== null
 && now - snapshot.lastHeartbeatAt < 静默提示阈值毫秒
 && (snapshot.lastDataAt === null || now - snapshot.lastDataAt >= 静默提示阈值毫秒);
-if (heartbeatRecent) return `连接保持中，但上游暂无新内容，已等待 ${seconds} 秒`;
-if (snapshot.lastByteAt === null) return `正在等待上游响应，已等待 ${seconds} 秒`;
-return `上游暂无新内容，已静默 ${seconds} 秒，仍在等待`;
+if (heartbeatRecent) return `连接保持中，但上游暂无新内容，已等待 ${seconds} 秒${长静默后缀}`;
+if (snapshot.lastByteAt === null) return `正在等待上游响应，已等待 ${seconds} 秒${长静默后缀}`;
+return `上游暂无新内容，已静默 ${seconds} 秒，仍在等待${长静默后缀}`;
 };
 
 /** 把 JSON 字符串片段（可能未闭合、尾部带半个转义）宽容解码为原文。 */

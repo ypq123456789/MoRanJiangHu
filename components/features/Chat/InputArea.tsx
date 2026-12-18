@@ -1257,7 +1257,11 @@ const InputArea: React.FC<Props> = ({
                                         const isVariableStage = stage.id === 'variable';
                                         const hasChanges = Boolean(progress?.changes?.length);
                                         const hidesModel = 队列阶段不调用AI(stage.progress);
-                                        const elapsedText = 格式化队列耗时(stage.progress?.elapsedMs);
+                                        // 本地 tick：mainStoryElapsed 每 200ms 更新触发重渲染，运行中阶段耗时随之跳动，不等进度事件。
+                                        const 阶段本地耗时毫秒 = isRunningStage && typeof stage.progress?.startedAt === 'number'
+                                            ? Math.max(stage.progress?.elapsedMs || 0, Date.now() - stage.progress.startedAt)
+                                            : stage.progress?.elapsedMs;
+                                        const elapsedText = 格式化队列耗时(阶段本地耗时毫秒);
                                         const hasVisibleProgressText = Boolean(
                                             typeof progressText === 'string'
                                             && progressText.trim().length > 0
@@ -1936,12 +1940,13 @@ const InputArea: React.FC<Props> = ({
                         )}
                     <button 
                         onClick={postStoryQueueRunning ? handleStop : (variableGenerationRunning && onCancelVariableGeneration ? onCancelVariableGeneration : handleStop)}
-                        className="w-11 sm:w-12 h-11 shrink-0 bg-wuxia-red text-white rounded-lg sm:rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(163,24,24,0.3)] hover:bg-red-600 hover:scale-105 active:scale-95 transition-all"
+                        className="h-11 shrink-0 bg-wuxia-red text-white rounded-lg sm:rounded-xl flex items-center justify-center gap-1 px-2.5 shadow-[0_0_15px_rgba(163,24,24,0.3)] hover:bg-red-600 hover:scale-105 active:scale-95 transition-all"
                         title={postStoryQueueRunning ? "强制终止AI推演" : (variableGenerationRunning ? "取消变量生成" : (recallRunning ? "取消检索" : "停止生成"))}
                     >
                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 sm:w-6 sm:h-6">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                          </svg>
+                         <span className="text-sm font-bold">停止</span>
                     </button>
                     </div>
                 ) : (
