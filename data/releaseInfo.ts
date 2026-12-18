@@ -24,7 +24,10 @@ export const RELEASE_INFO = {
                 "【仙侠境界口径对齐】化神/炼虚/合体等境界的解析数值与境界体系母板统一，老存档的初/中/后/圆满写法不会再被误判为境界回退。",
                 "感谢 jyj 反馈。",
                 "官网：https://msjh.loc.cc/"
-            ]
+            ],
+            "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600",
+            "apkSize": 6561167,
+            "releasePublishedAt": "2026-12-18T04:14:41.148842Z"
         },
         {
             "versionName": "2.0.56",
@@ -2463,9 +2466,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【境界别名补全】紫府等传统修真境界名现在能被正确识别，不再被当作未知境界估算层级。\n【仙侠境界口径对齐】化神/炼虚/合体等境界的解析数值与境界体系母板统一，老存档的初/中/后/圆满写法不会再被误判为境界回退。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T03:07:34.866090Z",
-    "apkSize": 6559538,
-    "apkSha256": "76466bd80ca9d545f724dbe30aaa2d715dad02c3953dcfb206b652e0f6f0d71f"
+    "releasePublishedAt": "2026-12-18T04:14:41.148842Z",
+    "apkSize": 6561167,
+    "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
