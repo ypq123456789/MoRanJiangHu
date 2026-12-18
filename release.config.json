@@ -20,7 +20,10 @@
         "【变量请求优化】收紧变量分步触发：无实际变更的回合不再发送多余的分步请求，减少请求次数与消耗；实际对话、收支、战斗等变更仍会正常结算。",
         "感谢 josnake1903 反馈。",
         "官网：https://msjh.loc.cc/"
-      ]
+      ],
+      "apkSha256": "76466bd80ca9d545f724dbe30aaa2d715dad02c3953dcfb206b652e0f6f0d71f",
+      "apkSize": 6559538,
+      "releasePublishedAt": "2026-12-18T02:16:49.789228Z"
     },
     {
       "versionName": "2.0.54",
@@ -2424,7 +2427,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【变量请求优化】收紧变量分步触发：无实际变更的回合不再发送多余的分步请求，减少请求次数与消耗；实际对话、收支、战斗等变更仍会正常结算。\n感谢 josnake1903 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-17T13:01:12.389589Z",
-  "apkSize": 6559152,
-  "apkSha256": "599d885cd19bdd23f0c7a242ceda29b6ab4ac336466a1b7192d9c8cf839acb04"
+  "releasePublishedAt": "2026-12-18T02:16:49.789228Z",
+  "apkSize": 6559538,
+  "apkSha256": "76466bd80ca9d545f724dbe30aaa2d715dad02c3953dcfb206b652e0f6f0d71f"
 }
