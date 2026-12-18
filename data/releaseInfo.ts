@@ -22,7 +22,9 @@ export const RELEASE_INFO = {
                 "【错误提示】模型不存在（404）/密钥无效时不再反复自动重试，直接提示去重选模型或关闭独立模型，也可跳过本阶段、正文不丢；开局失败框显示渠道与模型名。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "releasePublishedAt": "2026-12-18T08:00:19.873364Z"
+            "releasePublishedAt": "2026-12-18T08:04:26.393867Z",
+            "apkSha256": "8e3e1abee87b044784fff1ddc38da8f2e5bb73ffdd61ce2c5986919aaed8b9f4",
+            "apkSize": 6570343
         },
         {
             "versionName": "2.0.60",
@@ -2536,7 +2538,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【超时跟随】角色对话/群聊超时跟随「AI 请求超时」设置，调到 1800 秒等慢模型时不再 45 秒被掐。\n【错误提示】模型不存在（404）/密钥无效时不再反复自动重试，直接提示去重选模型或关闭独立模型，也可跳过本阶段、正文不丢；开局失败框显示渠道与模型名。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T08:00:19.873364Z",
+    "releasePublishedAt": "2026-12-18T08:04:26.393867Z",
     "apkSize": 6569085,
     "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630"
 } as const;
