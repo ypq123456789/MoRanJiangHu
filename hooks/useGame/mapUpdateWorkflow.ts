@@ -16,6 +16,7 @@ import { recordDiagnosticLog, type DiagnosticLogLevel } from '../../services/dia
 import { 获取繁体输出指令 } from '../../utils/traditionalChinese';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
 import { 夹紧百分比数值 } from '../../utils/intimacyBoundary';
+import { 获取游玩请求超时毫秒 } from '../../utils/gameRequestTimeouts';
 
 export type 地图更新模式 = 'memory_regenerate' | 'auto_incremental';
 
@@ -61,7 +62,12 @@ type 地图更新请求参数 = {
 const 地图层级顺序 = ['寰宇', '大地点', '中地点', '小地点', '区地点', '子地点'] as const;
 const 地图层级集合 = new Set<string>(地图层级顺序);
 const 整图路径 = /^(?:gameState\.)?世界\.地图层级$/;
-const 地图更新请求超时毫秒 = 120_000;
+const 地图更新请求超时下限毫秒 = 120_000;
+/** 地图阶段整请求超时跟随「AI 请求超时」设置（至少 120 秒），慢渠道不再被写死 120 秒掐掉。 */
+export const 获取地图更新请求超时毫秒 = (gameConfig?: any): number => {
+    const { firstResponseMs, idleMs } = 获取游玩请求超时毫秒(gameConfig?.游玩请求超时设置);
+    return Math.max(地图更新请求超时下限毫秒, firstResponseMs, idleMs);
+};
 
 const 取文本 = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -646,6 +652,7 @@ export const 解析地图自动更新命令 = (rawText: string, currentWorld?: a
 export const 生成地图更新 = async (
     params: 地图更新请求参数
 ): Promise<地图更新执行结果> => {
+    const 地图更新请求超时毫秒 = 获取地图更新请求超时毫秒(params.gameConfig);
     const diagnosticId = 创建地图更新诊断ID();
     const startedAt = Date.now();
     const api = params.mode === 'auto_incremental'
