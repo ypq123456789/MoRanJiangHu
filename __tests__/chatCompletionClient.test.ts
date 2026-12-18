@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { __测试__清除已触发上下文截断警告, 应用Claude兼容末尾User修正, 应用Gemini尾部Model回合修正, 是否Gemini系模型, 请求模型文本, 是否流式连接中断错误消息, 规范化流式连接错误提示, 规范化请求模型名称, 翻译鉴权与地址错误提示, type 通用消息 } from '../services/ai/chatCompletionClient';
+import { __测试__清除已触发上下文截断警告, 应用Claude兼容末尾User修正, 应用Gemini尾部Model回合修正, 是否Gemini系模型, 请求模型文本, 是否流式连接中断错误消息, 规范化流式连接错误提示, 规范化请求模型名称, 翻译鉴权与地址错误提示, 是否上下文超限错误文本, 错误可重试, 协议请求错误, type 通用消息 } from '../services/ai/chatCompletionClient';
 import type { 当前可用接口结构 } from '../utils/apiConfig';
 
 const baseConfig: 当前可用接口结构 = {
@@ -26,6 +26,44 @@ describe('翻译鉴权与地址错误提示', () => {
         expect(翻译鉴权与地址错误提示(400, 'bad request')).toBeNull();
         expect(翻译鉴权与地址错误提示(500, 'oops')).toBeNull();
         expect(翻译鉴权与地址错误提示(504, 'gateway')).toBeNull();
+    });
+});
+
+describe('上下文超限错误识别（自设世界观/常驻世界书过长）', () => {
+    it('识别常见上游表述', () => {
+        expect(是否上下文超限错误文本('{"error":{"code":"context_length_exceeded"}}')).toBe(true);
+        expect(是否上下文超限错误文本("This model's maximum context length is 32768 tokens")).toBe(true);
+        expect(是否上下文超限错误文本('prompt is too long: 210000 tokens > 200000 maximum')).toBe(true);
+        expect(是否上下文超限错误文本('输入内容超过模型上下文上限')).toBe(true);
+        expect(是否上下文超限错误文本('', 413)).toBe(true);
+    });
+
+    it('不误伤普通错误与输出上限错误', () => {
+        expect(是否上下文超限错误文本('invalid api key', 401)).toBe(false);
+        expect(是否上下文超限错误文本('max_tokens is too large for this model', 400)).toBe(false);
+        expect(是否上下文超限错误文本('internal server error', 500)).toBe(false);
+    });
+
+    it('协议请求错误追加可操作提示并标记不可重试', () => {
+        const err = new 协议请求错误('API Error: 400 - context_length_exceeded', 400, 'context_length_exceeded');
+        expect(err.不可重试).toBe(true);
+        expect(err.message).toContain('超过模型上下文上限');
+        expect(err.message).toContain('始终注入');
+        expect(err.message).toContain('关键词命中');
+        expect(错误可重试(err)).toBe(false);
+    });
+
+    it('被中转包装成 500 的上下文超限也不重试，普通 500 仍可重试', () => {
+        const wrapped = Object.assign(new Error('prompt is too long'), { status: 500 });
+        expect(错误可重试(wrapped)).toBe(false);
+        const plain500 = Object.assign(new Error('internal server error'), { status: 500 });
+        expect(错误可重试(plain500)).toBe(true);
+    });
+
+    it('普通协议错误不追加提示、不标记不可重试', () => {
+        const err = new 协议请求错误('API Error: 500 - oops', 500, 'oops');
+        expect(err.不可重试).toBeUndefined();
+        expect(err.message).toBe('API Error: 500 - oops');
     });
 });
 
