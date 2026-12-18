@@ -215,6 +215,23 @@ type 原生聊天流插件 = {
 
 const 原生聊天流 = registerPlugin<原生聊天流插件>('NativeChatStreamer');
 
+/**
+ * 输入超过模型上下文上限的识别。常见于玩家加入大段自设世界观 / 世界书常驻
+ * 条目后：这类内容每回合全文注入主剧情请求，叠加系统提示词与历史后超过
+ * 小上下文模型的上限，上游直接拒绝（400 context_length_exceeded 等）。
+ * 这是确定性失败——同样内容重发必然同样被拒，必须标记不可重试并给出
+ * 可操作提示，而不是让玩家连失败两三次还不知道原因。
+ * 注意只匹配「输入过长」类表述，不匹配 max_tokens 输出上限类错误。
+ */
+const 上下文超限正则 = /context_length_exceeded|context length (?:exceeded|is too)|maximum context length|prompt (?:is )?too long|input (?:is )?too long|messages? (?:is |are )?too long|too many (?:input )?tokens|input tokens?.{0,40}(?:exceed|too (?:long|large))|(?:exceed|exceeds|exceeded).{0,40}(?:context|input tokens?)|request (?:entity )?too large|上下文.{0,12}(?:超限|过长|超出|不足)|超过.{0,8}上下文|上下文上限|输入.{0,12}(?:过长|超出|超限)|请求体.{0,12}(?:过大|超出|超过)/i;
+
+export const 是否上下文超限错误文本 = (text: string, status?: number): boolean => {
+    if (status === 413) return true;
+    return 上下文超限正则.test(text || '');
+};
+
+const 上下文超限提示标记 = '超过模型上下文上限';
+
 export class 协议请求错误 extends Error {
     status?: number;
     detail?: string;
@@ -233,10 +250,20 @@ export class 协议请求错误 extends Error {
     不可重试?: boolean;
 
     constructor(message: string, status?: number, detail?: string) {
-        super(message);
+        // 上下文超限是确定性失败：在构造处统一识别（覆盖 HTTP 错误、流内
+        // 错误帧、XHR/原生路径），追加可操作提示并标记不可重试，阻止内层
+        // 带重试执行与外层自动重试把同一请求重复发送。
+        const 上下文超限 = 是否上下文超限错误文本(`${message}\n${detail || ''}`, status);
+        super(上下文超限 && !message.includes(上下文超限提示标记)
+            ? `${message}\n输入内容${上下文超限提示标记}，上游已拒绝本次生成。` +
+                '自设世界观、世界书「始终注入」条目与常驻大纲每回合都会全文注入，叠加系统提示词和历史记录后容易超过小上下文模型的上限。' +
+                '建议：① 精简自设世界观/常驻条目，或把大段设定拆成「关键词命中」条目按需注入；' +
+                '② 换用上下文更长的模型或渠道；③ 减少历史/记忆注入量。重发同样内容无效，已停止自动重试。'
+            : message);
         this.name = '协议请求错误';
         this.status = status;
         this.detail = detail;
+        if (上下文超限) this.不可重试 = true;
     }
 }
 
@@ -1092,6 +1119,10 @@ export const 错误可重试 = (error: unknown): boolean => {
         return false;
     }
     const status = 读取错误状态码(error);
+    // 上下文超限即使被中转包装成 500 也是确定性失败，重发必然同样被拒。
+    if (是否上下文超限错误文本(`${读取错误消息(error)}\n${(error as any)?.detail || ''}`, status)) {
+        return false;
+    }
     if (typeof status === 'number') {
         return 是可重试状态码(status);
     }
