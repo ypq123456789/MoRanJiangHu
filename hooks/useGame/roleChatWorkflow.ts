@@ -13,13 +13,25 @@ import { 规范化环境信息 } from './stateTransforms';
 import { 环境时间转标准串 } from './timeUtils';
 import { 判断角色对话位置 } from '../../utils/roleChatLocation';
 import { 执行带完整性校验的请求 } from './streamIntegrity';
+import { 获取游玩请求超时毫秒, type 游玩请求超时设置结构 } from '../../utils/gameRequestTimeouts';
 
 // 「角色对话」侧聊工作流。
 // 设计原则：注入的是“这一名角色的认知范围”，不是主剧情 AI 的全知视角——
 // 别的 NPC 的记忆、离场角色现状、中长期世界记忆、未来剧情规划一律不进扮演上下文。
 
-const 首次响应超时毫秒 = 45 * 1000;
-const 流式空闲超时毫秒 = 90 * 1000;
+// 角色对话原写死首响 45 秒/空闲 90 秒，不跟随设置里的「AI 请求超时」：
+// 玩家把上限调到 1800 秒等慢模型时，主剧情能等、角色对话仍 45 秒被掐。
+// 传了设置就跟随（不低于原写死值），没传保持原行为。
+const 默认首次响应超时毫秒 = 45 * 1000;
+const 默认流式空闲超时毫秒 = 90 * 1000;
+const 解析角色对话超时毫秒 = (设置?: Partial<游玩请求超时设置结构> | null) => {
+    if (!设置) return { firstResponseMs: 默认首次响应超时毫秒, idleMs: 默认流式空闲超时毫秒 };
+    const { firstResponseMs, idleMs } = 获取游玩请求超时毫秒(设置);
+    return {
+        firstResponseMs: Math.max(默认首次响应超时毫秒, firstResponseMs),
+        idleMs: Math.max(默认流式空闲超时毫秒, idleMs)
+    };
+};
 const 亲历回顾扫描回合上限 = 12; // 最多往前扫多少回合找该 NPC 的出场
 const 亲历回顾保留回合上限 = 6; // 命中再多也只保留最近 N 个出场回合
 const 暂存消息回放上限 = 60;
@@ -33,6 +45,7 @@ export type 角色对话依赖 = {
     历史记录: 聊天记录结构[];
     memoryConfig?: Partial<记忆配置结构> | null;
     prompts?: 提示词结构[];
+    游玩请求超时设置?: Partial<游玩请求超时设置结构> | null;
 };
 
 export type 角色对话参数 = {
@@ -469,8 +482,9 @@ export const 执行角色对话请求带超时 = (
         进入非流式重试: () => void
     ) => Promise<string>,
     parentSignal?: AbortSignal,
-    options?: { 中断时保留部分?: boolean }
+    options?: { 中断时保留部分?: boolean; 游玩请求超时设置?: Partial<游玩请求超时设置结构> | null }
 ): Promise<string> => {
+    const { firstResponseMs: 首次响应超时毫秒, idleMs: 流式空闲超时毫秒 } = 解析角色对话超时毫秒(options?.游玩请求超时设置);
     return new Promise<string>((resolve, reject) => {
         const controller = new AbortController();
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -603,7 +617,7 @@ export const 执行角色对话 = async (deps: 角色对话依赖, params: 角�
             return 完整性结果.结果;
         },
         params.signal,
-        { 中断时保留部分: true }
+        { 中断时保留部分: true, 游玩请求超时设置: deps.游玩请求超时设置 }
     );
     const 最终回复 = 清理角色对话输出(reply).trim();
     if (!最终回复) throw new Error('角色对话返回了空回复。');

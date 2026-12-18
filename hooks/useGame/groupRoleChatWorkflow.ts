@@ -254,7 +254,8 @@ const 生成群聊记录摘要 = async (
     npc: any,
     view: 群聊记录视图,
     roleChatApi: any,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    游玩请求超时设置?: 角色对话依赖['游玩请求超时设置']
 ): Promise<群聊摘要条目 | null> => {
     if (view.待摘要消息.length === 0) return null;
     const messages = 构建摘要请求(view, { 角色名: 取文本(npc?.姓名) });
@@ -280,7 +281,7 @@ const 生成群聊记录摘要 = async (
             return 完整性结果.结果;
         },
         signal,
-        { 中断时保留部分: false }
+        { 中断时保留部分: false, 游玩请求超时设置 }
     );
     const 解析 = 解析摘要输出(raw);
     // 事实清单由程序做并集，不信任模型“重写”，否则对话越长早期细节越容易丢。
@@ -418,7 +419,7 @@ export const 执行角色群聊 = async (deps: 角色对话依赖, params: 角�
             try {
                 let 视图: 群聊记录视图 = 构建群聊记录视图(现有记录, { groupId, npcId, audienceIds, extraSummaries: 摘要更新 });
                 if (需要生成摘要(视图) || 视图.需要补课) {
-                    const 条目 = await 生成群聊记录摘要(current, 视图, roleChatApi, params.signal);
+                    const 条目 = await 生成群聊记录摘要(current, 视图, roleChatApi, params.signal, deps.游玩请求超时设置);
                     if (条目) {
                         摘要更新.push(条目);
                         视图 = 构建群聊记录视图(现有记录, { groupId, npcId, audienceIds, extraSummaries: 摘要更新 });
@@ -463,7 +464,7 @@ export const 执行角色群聊 = async (deps: 角色对话依赖, params: 角�
                     return 完整性结果.结果;
                 },
                 params.signal,
-                { 中断时保留部分: true }
+                { 中断时保留部分: true, 游玩请求超时设置: deps.游玩请求超时设置 }
             );
         } catch (error) {
             if (params.signal?.aborted) { endReason = 'stopped'; break; }

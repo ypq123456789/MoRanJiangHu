@@ -268,6 +268,22 @@ describe('执行角色对话请求带超时', () => {
         await assertion;
     });
 
+    it('传了游玩请求超时设置时跟随设置，不再 45 秒掐断', async () => {
+        vi.useFakeTimers();
+        const promise = 执行角色对话请求带超时(
+            () => new Promise<string>(() => { /* 永不结算 */ }),
+            undefined,
+            { 游玩请求超时设置: { 首次响应超时秒: 1800, 流式空闲超时秒: 1800 } }
+        );
+        const assertion = expect(promise).rejects.toThrow('角色对话等待首次响应超时');
+        let settled = false;
+        void promise.catch(() => { settled = true; });
+        await vi.advanceTimersByTimeAsync(45 * 1000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1800 * 1000 - 45 * 1000);
+        await assertion;
+    });
+
     it('父级中断时立即拒绝，不等底层任务自己失败', async () => {
         const controller = new AbortController();
         const promise = 执行角色对话请求带超时(() => new Promise<string>(() => { /* 永不结算 */ }), controller.signal);

@@ -3205,7 +3205,8 @@ export const useGame = () => {
                     角色,
                     历史记录,
                     memoryConfig,
-                    prompts
+                    prompts,
+                    游玩请求超时设置: gameConfig?.游玩请求超时设置
                 },
                 {
                     npcId: params.npcId,
@@ -3256,7 +3257,8 @@ export const useGame = () => {
                     角色,
                     历史记录,
                     memoryConfig,
-                    prompts
+                    prompts,
+                    游玩请求超时设置: gameConfig?.游玩请求超时设置
                 },
                 {
                     npcId: params.npcId,
@@ -3306,7 +3308,7 @@ export const useGame = () => {
         const request = 创建角色对话请求(params.signal);
         try {
             const result = await 执行角色群聊工作流(
-                { apiConfig, 社交, 环境, 角色, 历史记录, memoryConfig, prompts },
+                { apiConfig, 社交, 环境, 角色, 历史记录, memoryConfig, prompts, 游玩请求超时设置: gameConfig?.游玩请求超时设置 },
                 {
                     ...params,
                     暂存对话: 场外对话Ref.current,
