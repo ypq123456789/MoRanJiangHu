@@ -269,8 +269,12 @@ describe('开局阶段失败专用弹窗', () => {
 
     it('阶段名称已有开局前缀时不重复，次数明确表示尝试次数', () => {
         render(<OpeningStageFailureModal failure={{ ...makeDisplay(), stageId: 'world', stageLabel: '开局动态世界', manualAttempt: 1 }} onDecision={vi.fn()} />);
+        expect(screen.queryByText(/渠道：/)).toBeNull();
         expect(screen.getByRole('dialog', { name: '开局动态世界失败' })).toBeTruthy();
         expect(screen.getByText('本阶段第 1 次尝试')).toBeTruthy();
+        cleanup();
+        render(<OpeningStageFailureModal failure={{ ...makeDisplay(), stageId: 'polish', stageLabel: '文章优化', channelName: '文章优化独立渠道：维云', modelName: 'gemini-neon' }} onDecision={vi.fn()} />);
+        expect(screen.getByText(/渠道：文章优化独立渠道：维云 · 模型：gemini-neon/)).toBeTruthy();
     });
 
     it('失焦、隐藏、遮罩、Esc、Enter 和长时间等待都不作答；signal 取消才关闭', async () => {

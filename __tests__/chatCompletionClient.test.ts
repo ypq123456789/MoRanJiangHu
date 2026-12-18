@@ -60,6 +60,27 @@ describe('上下文超限错误识别（自设世界观/常驻世界书过长）
         expect(错误可重试(plain500)).toBe(true);
     });
 
+    it('model_not_found / 404+model 标记不可重试并提示重选模型', () => {
+        const err = new 协议请求错误('API Error: 404 - model_not_found', 404, '{"error":{"code":"model_not_found","message":"model xyz not found"}}');
+        expect(err.不可重试).toBe(true);
+        expect(err.message).toContain('当前阶段所选模型在该渠道不存在');
+        expect(err.message).toContain('文章优化模型');
+        expect(err.message).toContain('跳过本阶段');
+        expect(错误可重试(err)).toBe(false);
+        const err400 = new 协议请求错误('API Error: 400 - model_not_found', 400, 'model_not_found');
+        expect(err400.不可重试).toBe(true);
+    });
+
+    it('401/403 密钥类与 404 地址类标记不可重试', () => {
+        const auth = new 协议请求错误('AI 接口鉴权失败（401）', 401, 'invalid api key');
+        expect(auth.不可重试).toBe(true);
+        expect(auth.message).toContain('API Key');
+        expect(错误可重试(auth)).toBe(false);
+        const addr = new 协议请求错误('AI 接口返回 404', 404, 'not found');
+        expect(addr.不可重试).toBe(true);
+        expect(addr.message).toContain('接口地址');
+    });
+
     it('普通协议错误不追加提示、不标记不可重试', () => {
         const err = new 协议请求错误('API Error: 500 - oops', 500, 'oops');
         expect(err.不可重试).toBeUndefined();

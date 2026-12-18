@@ -284,6 +284,24 @@ describe('执行角色对话请求带超时', () => {
         await assertion;
     });
 
+    it('首响 1800/空闲 90 时流式活动后停滞按空闲预算超时，不等满首响', async () => {
+        vi.useFakeTimers();
+        const promise = 执行角色对话请求带超时(
+            (_signal, onDelta) => new Promise<string>(() => {
+                setTimeout(() => onDelta('半截', ''), 10 * 1000);
+            }),
+            undefined,
+            { 中断时保留部分: false, 游玩请求超时设置: { 首次响应超时秒: 1800, 流式空闲超时秒: 90 } }
+        );
+        const assertion = expect(promise).rejects.toThrow('角色对话流式输出空闲超时');
+        let settled = false;
+        void promise.catch(() => { settled = true; });
+        await vi.advanceTimersByTimeAsync(99 * 1000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(2 * 1000);
+        await assertion;
+    });
+
     it('父级中断时立即拒绝，不等底层任务自己失败', async () => {
         const controller = new AbortController();
         const promise = 执行角色对话请求带超时(() => new Promise<string>(() => { /* 永不结算 */ }), controller.signal);
