@@ -20,7 +20,10 @@
         "【上下文超限提示】上下文超限时给出中文提示并停止无谓重试：自设世界观或常驻世界书过大时，会提示精简设定或拆成关键词命中条目，不再反复发送注定失败的请求。",
         "感谢 jyj 反馈。",
         "官网：https://msjh.loc.cc/"
-      ]
+      ],
+      "apkSha256": "156d74407c21ca71be044fc5c359c16399d522883eecf01d9e6aa81e6fcb1aae",
+      "apkSize": 6560455,
+      "releasePublishedAt": "2026-12-18T03:07:34.866090Z"
     },
     {
       "versionName": "2.0.55",
@@ -2441,7 +2444,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【上下文超限提示】上下文超限时给出中文提示并停止无谓重试：自设世界观或常驻世界书过大时，会提示精简设定或拆成关键词命中条目，不再反复发送注定失败的请求。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-18T02:16:49.789228Z",
+  "releasePublishedAt": "2026-12-18T03:07:34.866090Z",
   "apkSize": 6559538,
   "apkSha256": "76466bd80ca9d545f724dbe30aaa2d715dad02c3953dcfb206b652e0f6f0d71f"
 }
