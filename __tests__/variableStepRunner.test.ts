@@ -111,6 +111,7 @@ describe('分步变量实际请求与结算', () => {
         const f = fixture();
         f.config.变量生成并发数 = 2;
         f.params.baseState.社交 = Array.from({ length: 14 }, (_, i) => ({ id: `npc${i}`, 姓名: `旅客${i}`, 是否在场: true })) as any;
+        f.params.parsedResponse.t_var_plan = '更新NPC在场状态';
         let active = 0, peak = 0, calls = 0;
         model.mockImplementation(async (_, msgs) => {
             peak = Math.max(peak, ++active);
@@ -301,6 +302,7 @@ describe('分步变量实际请求与结算', () => {
     it('分批首批 push 带下一索引先规整再查分批权限', async () => {
         const f = fixture('serial');
         f.params.baseState.社交 = Array.from({ length: 14 }, (_, i) => ({ id: `npc${i}`, 姓名: `旅客${i}`, 是否在场: true })) as any;
+        f.params.parsedResponse.t_var_plan = '更新NPC在场状态';
         let socialCalls = 0;
         model.mockImplementation(async (_, msgs) => {
             if (!msgs[0].content.includes('STEP:social')) return answer(msgs[0].content);

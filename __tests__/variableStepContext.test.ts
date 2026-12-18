@@ -29,7 +29,7 @@ describe('分域上下文', () => {
         expect(run(p).map(s => s.id)).toEqual(['environment', 'player']);
         p.baseState.战斗.是否战斗中 = true;
         p.baseState.任务列表 = [{ 当前状态: '进行中' }];
-        p.parsedResponse.t_var_plan = '接任门派职位；买了茶';
+        p.parsedResponse.t_var_plan = '接任门派职位；买了茶；推进送信任务';
         p.parsedResponse.tavern_commands = [{ action: 'push', key: '社交', value: { 姓名: '新朋友' } }];
         const steps = run(p);
         expect(steps).toHaveLength(7);
@@ -44,6 +44,27 @@ describe('分域上下文', () => {
         const steps = run(p);
         expect(steps.map(s => s.id)).toEqual(expect.arrayContaining(['tasks', 'battle']));
         for (const step of steps) expect(step.context).toContain(p.playerInput);
+    });
+    it('静默在场人物、进行中任务、顺带提及的物品与店铺不触发空请求', () => {
+        const p = make();
+        p.playerInput = '在茶馆坐坐';
+        p.parsedResponse.logs[0].text = '午后坐在店铺里吃饭，长剑挂在腰间。邻桌老人说道：“这茶不错。”你望着窗外街道，同门师兄不在此处。';
+        p.parsedResponse.t_var_plan = '推进时间；无其他变化';
+        p.baseState.角色.物品列表 = [{ 名称: '长剑' }];
+        p.baseState.社交 = [{ 姓名: '师姐', 是否在场: true, 是否队友: true }];
+        p.baseState.任务列表 = [{ 标题: '送信', 当前状态: '进行中' }];
+        expect(run(p).map(s => s.id)).toEqual(['environment', 'player']);
+    });
+    it('有实际证据时社交、任务、经济与账本仍触发', () => {
+        const p = make();
+        p.parsedResponse.logs[0].text = '师姐把信交给你，提醒送信一事。你在柜台买了干粮，付了铜钱。';
+        p.baseState.社交 = [{ 姓名: '师姐', 是否在场: true }];
+        p.baseState.任务列表 = [{ 标题: '送信', 当前状态: '进行中' }];
+        expect(run(p).map(s => s.id)).toEqual(expect.arrayContaining(['inventory', 'social', 'tasks', 'world']));
+        const q = make();
+        q.baseState.战斗.是否战斗中 = true;
+        q.baseState.社交 = [{ 姓名: '师姐', 是否在场: true }];
+        expect(run(q).map(s => s.id)).toEqual(expect.arrayContaining(['social', 'battle']));
     });
     it('模糊的打赏也核对经济与社交', () => {
         const p = make();

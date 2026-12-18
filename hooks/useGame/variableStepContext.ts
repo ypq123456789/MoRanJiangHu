@@ -24,7 +24,8 @@ const assets = ['物品列表', '装备', '金钱'];
 const membership = ['所属门派ID', '门派职位', '门派贡献'];
 // 地图和镜头规划始终不归变量阶段；独立演变关闭时只承接正文已发生的事实。
 const worldCues: Record<string, RegExp> = {
-    场所交易账本: /场所交易账本|店铺|商铺|商店|交易|买卖/,
+    // 只在实际成交时核对账本；在店铺里停留、吃饭、闲聊不触发世界步。
+    场所交易账本: /场所交易账本|交易账本|交易|买卖|结账|付钱|付款|支付|买下|买了|卖出|卖掉|出售|赊账/,
     性别比例: /性别比例|男女比例/,
     活跃NPC列表: /活跃\s*NPC|局外人物/i,
     待执行事件: /待执行事件|预定事件/,
@@ -94,11 +95,15 @@ export function normalizeStepCommand(command: TavernCommand, state: 变量模型
 const cues: Record<VariableStepId, RegExp> = {
     environment: /环境|地点|时辰|时间|日期|昼夜|天色|天气|位置|到达|迁移|行程|地名/,
     player: /玩家|主角|角色|属性|六维|技能|技艺|体力|精力|内力|功法|修炼|境界|经验|血量|受伤|饱腹|口渴|恢复|突破|buff/i,
-    inventory: /物品|背包|行囊|装备|储物|道具|打赏|赏了|赏给|小费|赏银|赏金|碎银|几文|盘缠|花费|付了|结账|钱|银两|铜钱|金币|灵石|货币|余额|收入|支出|转账|支付|付款|交易|兑换|买|卖|入账|收下|收到|获得|获取|得到|拾|捡|递给|赠|交付|交出|丢失|遗失|消耗|服用|吃|饮|穿上|脱下|采集|炼制|制作|奖励|领奖|战利品|掉落|耐久|弹药|补给|物资/,
-    social: /NPC|社交|人物|关系|好感|记忆|在场|队友|同伴|伙伴|同门|同行|交谈|对话|搭话|结识|相遇|遇见|出现|问道|说道|答道|告别|离场|赠|递给|交给|交易|打赏|赏给|店小二|商贩|掌柜|陌生人|男子|女子|少女|少年|老人|[“「]/i,
+    // 触发词只认实际发生的收支/得失/消耗：吃饭、想买、提及钱物本身不发请求，
+    // 否则每回合多步只回空命令（个位数 token），玩家观感是变量在刷请求。
+    inventory: /物品|背包|行囊|装备|储物|道具|打赏|赏了|赏给|小费|赏银|赏金|碎银|几文|文钱|盘缠|花费|花了|付了|付钱|结账|找零|赊账|欠账|钱袋|银子|银两|铜钱|金币|灵石|货币|余额|收入|支出|转账|支付|付款|交易|兑换|买下|买了|购买|卖出|卖掉|出售|入账|收下|收到|获得|获取|得到|拾起|拾取|捡起|递给|赠予|赠送|转赠|交付|交出|丢失|遗失|消耗|服用|服下|吞下|丹药|药丸|药剂|穿上|脱下|采集|炼制|制作|奖励|领奖|战利品|掉落|耐久|损坏|破损|断裂|修复|弹药|补给|物资/,
+    // 对话引号、说道、男子/老人等叙事词不触发：具名人物靠姓名命中，未具名新人物靠身份词/结识类词，
+    // 已登记人物的发言靠 declaredSpeakers/对白发送者触发。
+    social: /NPC|社交|人物|关系|好感|记忆|队友|结识|相遇|遇见|告别|离场|赠予|赠送|递给|交给|交易|打赏|赏给|店小二|商贩|掌柜|陌生人/i,
     battle: /战斗|战况|敌方|交手|攻击|防御|迎击|对战|打斗|打架|开战|交战|迎战|战败|战胜|敌人|出招|袭击|击中|击败|击杀|挥剑|挥刀|挥拳|刺向|砍向|扑向|开火|开枪|厮杀|围攻|脱战|撤退|逃跑|停战|收招|切磋/,
-    tasks: /任务|约定|承诺|委托|差事|交差|接取|履约|践约|违约|赴约|约好|答应|许诺|誓言|悬赏|目标|期限|托付|交付|领奖|提交|奖励/,
-    world: /玩家门派|门派|宗门|帮派|组织|公会|阵营|势力|拜师|入门|入会|退会|晋升|职位|贡献|师门|同门|加入|退出|场所交易账本|性别比例|世界\./
+    tasks: /任务|约定|承诺|委托|差事|交差|接取|履约|践约|违约|赴约|约好|答应|许诺|誓言|悬赏|托付|领奖|奖励/,
+    world: /玩家门派|门派|宗门|帮派|组织|公会|阵营|势力|拜师|入会|退会|晋升|职位|贡献|师门|场所交易账本|性别比例|世界\./
 };
 const list = <T>(value: T[] | undefined): T[] => Array.isArray(value) ? value : [];
 const pick = (value: any, keys: string[]) => Object.fromEntries(keys.filter(k => value?.[k] !== undefined).map(k => [k, value[k]]));
@@ -166,23 +171,34 @@ export function buildVariableSteps(params: 变量模型校准参数, gameConfig:
     const people = list(state.社交);
     const items = list(role?.物品列表);
     const normalized = evidence.normalize('NFC').toLowerCase();
+    const socialMentioned = (p: any, index: number) =>
+        [p?.姓名, p?.id, p?.叙事名称, ...list(p?.曾用名)].some(name => typeof name === 'string' && mentions(normalized, name.normalize('NFC').toLowerCase()))
+        || evidence.includes(`社交[${index}]`) || paths.some(path => path.split('.').slice(0, 2).join('.') === `社交.${index}`);
+    // 在场/队友只决定触发时带哪些人物详档，不再单独触发：静默在场且未被提及的人物本回合无可更新项，
+    // 位置同步由本地在场同步处理。战斗中例外，参战 NPC 的血量/状态要随战斗步一起核对。
     const socialHit = people.map((p, index) => ({ index, data: p })).filter(({ data: p, index }) => opening || p?.是否在场 || p?.是否队友
-        || [p?.姓名, p?.id, p?.叙事名称, ...list(p?.曾用名)].some(name => typeof name === 'string' && mentions(normalized, name.normalize('NFC').toLowerCase()))
-        || evidence.includes(`社交[${index}]`) || paths.some(path => path.split('.').slice(0, 2).join('.') === `社交.${index}`));
+        || socialMentioned(p, index));
+    const socialEvidence = people.some((p, index) => socialMentioned(p, index));
     const itemHit = items.map((p, index) => ({ index, data: p })).filter(({ data: p, index }) => opening
         || mentions(evidence, p?.名称, p?.ID, `物品列表[${index}]`) || paths.some(path => path.split('.').slice(0, 3).join('.') === `角色.物品列表.${index}`));
     const hasSpeaker = logs.some(log => log.sender && log.sender !== role?.姓名 && !/^(旁白|系统|主角|玩家|我|你|判定|环境)$/.test(log.sender));
     const taskHit = (t: { 标题: string; 当前状态: string }) => !/^已(完成|失败|作废|过期|履行|违约)$/.test(t?.当前状态) || mentions(evidence, t?.标题);
     const activeTasks = [...list(state.任务列表), ...list(state.约定列表)].some(taskHit);
+    // 进行中任务本身不触发任务步：标题被提及、规划/正文出现任务类词或已有命令才核对，
+    // 否则挂着长线任务的每个回合都会多发一个只回空命令的请求。开局初始化仍全量核对。
+    const taskMentioned = [...list(state.任务列表), ...list(state.约定列表)]
+        .some(t => !/^已(完成|失败|作废|过期|履行|违约)$/.test(t?.当前状态) && mentions(evidence, t?.标题));
     const taskRows = (key: '任务列表' | '约定列表') => state[key]?.map((t, index) =>
         taskHit(t) || evidence.includes(`${key}[${index}]`) ? t : pick(t, ['标题', '当前状态', '奖励已发放']));
     const hasSect = [role?.所属门派ID, state.玩家门派?.ID, state.玩家门派?.名称, setup?.开局门派名称].some(s => s && !/^(none|无|无门派|无门无派|散修|散人)$/.test(s));
+    const inBattle = !!(state.战斗?.是否战斗中 || state.战斗?.敌方?.length);
     const needed: Record<VariableStepId, boolean> = {
         environment: true, player: true,
-        inventory: opening || itemHit.length > 0 || !!state.世界?._汇率生成任务 || mentions(evidence, mode.economy.primaryCurrency, mode.economy.accountingUnit, ...mode.items.activeResources),
-        social: !!(socialHit.length || hasSpeaker || response.declaredSpeakers?.length || (opening && (initial?.openingPartnerSetupText || setup?.初始伙伴 || setup?.初始伙伴列表?.length || setup?.开局生成同门))),
-        battle: !!(state.战斗?.是否战斗中 || state.战斗?.敌方?.length),
-        tasks: activeTasks,
+        // 物品被顺带提及（长剑挂在腰间）不触发；实际收支/得失靠触发词、规划与已有命令命中。
+        inventory: opening || !!state.世界?._汇率生成任务 || mentions(evidence, mode.economy.primaryCurrency, mode.economy.accountingUnit, ...mode.items.activeResources),
+        social: !!(socialEvidence || hasSpeaker || inBattle || response.declaredSpeakers?.length || (opening && (people.length || initial?.openingPartnerSetupText || setup?.初始伙伴 || setup?.初始伙伴列表?.length || setup?.开局生成同门))),
+        battle: inBattle,
+        tasks: opening ? activeTasks : taskMentioned,
         world: selectedWorld.length > 0 || !!(opening && (hasSect || setup?.开局生成门派)) || mentions(evidence, mode.organization.organizationName, mode.organization.contributionName, state.玩家门派?.名称)
     };
     const bookEntries = params.worldbooks?.length ? 选择生效世界书条目({
