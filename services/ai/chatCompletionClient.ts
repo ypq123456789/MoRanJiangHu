@@ -238,19 +238,26 @@ const 上下文超限提示标记 = '超过模型上下文上限';
  * 同样请求重发必然同样被拒。构造处统一识别并标记不可重试，避免自动
  * 重试连撞多次；提示给出可操作处置（重选模型/关独立模型/跳过不丢正文）。
  * 注意 404 不带 model 文案时可能是地址拼错，同样确定性，按地址问题提示。
+ * 余额/配额耗尽（402、insufficient_quota、余额不足等）同理：不充值/不换
+ * 渠道前重发必然同样被拒。注意只认明确的耗尽表述，普通 429 限流
+ * （rate_limit_exceeded 等）等一等能恢复，不在此列，仍可重试。
  */
 const 模型不存在正则 = /model_not_found|model not found|no such model|unknown model|invalid model|模型不存在|模型未找到|找不到.{0,8}模型/i;
+const 配额耗尽正则 = /insufficient_quota|insufficient (?:balance|funds|credits?|quota)|(?:balance|credits?|quota) (?:is )?(?:insufficient|exhausted|depleted)|out of (?:credits?|quota)|余额不足|额度不足|配额(?:不足|已用完|耗尽)|欠费|永久配额/i;
 
-export const 是否确定性配置错误文本 = (text: string, status?: number): 'model' | 'auth' | 'address' | null => {
+export const 是否确定性配置错误文本 = (text: string, status?: number): 'model' | 'auth' | 'address' | 'quota' | null => {
     const raw = text || '';
     if (模型不存在正则.test(raw)) return 'model';
+    if (status === 402 || 配额耗尽正则.test(raw)) return 'quota';
     if (status === 404) return /model|模型/i.test(raw) ? 'model' : 'address';
     if (status === 401 || status === 403) return 'auth';
     return null;
 };
 
-const 确定性配置错误提示 = (kind: 'model' | 'auth' | 'address'): string => kind === 'model'
-    ? '\n当前阶段所选模型在该渠道不存在（或模型名写错）。请到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型），或关闭该阶段的独立模型改用主剧情模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
+const 确定性配置错误提示 = (kind: 'model' | 'auth' | 'address' | 'quota'): string => kind === 'quota'
+    ? '\n当前阶段渠道的余额/配额已耗尽。请到该渠道充值或更换渠道/模型后再试；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。'
+    : kind === 'model'
+        ? '\n当前阶段所选模型在该渠道不存在（或模型名写错）。请到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型），或关闭该阶段的独立模型改用主剧情模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
     : kind === 'auth'
         ? '\n当前阶段渠道的 API Key 无效、无权限或余额不足。请到接口设置核对 Key 是否正确/过期、账户是否有余额与权限，或更换渠道/模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
         : '\n接口返回 404，接口地址或模型不存在。请检查接口地址（Base URL，含 /v1 等后缀）与模型名是否正确，或到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型）/关闭独立模型；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。';
@@ -1147,6 +1154,11 @@ export const 错误可重试 = (error: unknown): boolean => {
     const status = 读取错误状态码(error);
     // 上下文超限即使被中转包装成 500 也是确定性失败，重发必然同样被拒。
     if (是否上下文超限错误文本(`${读取错误消息(error)}\n${(error as any)?.detail || ''}`, status)) {
+        return false;
+    }
+    // 模型不存在/鉴权/地址/配额耗尽同理（配额耗尽常被包装成 429，
+    // 与普通限流不同，等一等不会恢复）；普通 429 限流仍可重试。
+    if (是否确定性配置错误文本(`${读取错误消息(error)}\n${(error as any)?.detail || ''}`, status)) {
         return false;
     }
     if (typeof status === 'number') {
