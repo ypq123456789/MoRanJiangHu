@@ -28,7 +28,7 @@ import { 补齐自动丹药预设, 古风丹药预设名称集合, 生存补给�
 import type { ModeRuntimeProfile, 题材模式类型, ExpandedCurrencySystem } from '../../models/system';
 import type { 功法类型 } from '../../models/kungfu';
 import { 获取展开货币系统 } from '../../utils/apiConfig';
-import { 获取境界配置, 规范化境界显示文本 as 规范化境界显示文本共享, 获取境界层级, 获取境界名称列表 } from '../../utils/realmConfig';
+import { 获取境界配置, 合并存档境界母板配置, 规范化境界显示文本 as 规范化境界显示文本共享, 获取境界层级, 获取境界名称列表 } from '../../utils/realmConfig';
 import { 确保角色金钱BaseAmount, 规范化角色金钱, 题材货币字段别名, 底层总值转角色金钱, 计算角色货币底层总值 } from '../../utils/currencyDisplay';
 import { normalizeStateCommandKey } from '../../utils/stateHelpers';
 import type { 境界配置 } from '../../utils/realmConfig';
@@ -198,10 +198,12 @@ const 合并运行时覆写 = (
     };
 };
 
-export const 设置默认技艺运行时配置 = (mode: 题材模式类型, runtimeProfile?: ModeRuntimeProfile | null) => {
+export const 设置默认技艺运行时配置 = (mode: 题材模式类型, runtimeProfile?: ModeRuntimeProfile | null, realmPrompt?: string | null) => {
     _当前题材模式 = mode;
     _当前运行时配置 = runtimeProfile ?? null;
-    _当前境界配置 = 获取境界配置(mode, runtimeProfile);
+    // 存档母板自定义标签（可多于 26 个）合并进来，NPC 回退守卫与层级
+    // 查询按自定义标签的锚点判断，不再只认题材默认名。
+    _当前境界配置 = 合并存档境界母板配置(获取境界配置(mode, runtimeProfile), realmPrompt);
     _当前题材默认值 = 合并运行时覆写(题材组默认定制(mode), _当前运行时配置);
 };
 

@@ -4,7 +4,7 @@ export type 游玩请求超时设置结构 = {
 };
 
 export const 游玩请求超时下限秒 = 60;
-export const 游玩请求超时上限秒 = 300;
+export const 游玩请求超时上限秒 = 1800;
 
 export const 默认游玩请求超时设置: 游玩请求超时设置结构 = {
     首次响应超时秒: 120,
@@ -35,4 +35,10 @@ export const 获取游玩请求超时毫秒 = (raw?: Partial<游玩请求超时�
         firstResponseMs: normalized.首次响应超时秒 * 1000,
         idleMs: normalized.流式空闲超时秒 * 1000
     };
+};
+
+/** 开局世界观/境界生成整阶段超时：至少 300 秒，玩家调大请求超时后跟随放大。 */
+export const 获取开局阶段超时毫秒 = (raw?: Partial<游玩请求超时设置结构> | null): number => {
+    const normalized = 规范化游玩请求超时设置(raw);
+    return Math.max(300, normalized.首次响应超时秒, normalized.流式空闲超时秒) * 1000;
 };

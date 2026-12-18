@@ -13,7 +13,9 @@ import {
     解析境界映射标签
 } from '../utils/realmEditor';
 import { 校验境界体系提示词完整性, 构建同人运行时提示词包 } from '../prompts/runtime/fandom';
-import { 获取境界配置, 获取境界层级 } from '../utils/realmConfig';
+import { 获取境界配置, 获取境界层级, 合并存档境界母板配置 } from '../utils/realmConfig';
+import { 创建境界分组 } from '../utils/realmEditor';
+import { 检测NPC境界回退风险命令 } from '../utils/npcRealmRegressionGuard';
 
 const 总小阶 = (stages: ReturnType<typeof 读取初始境界分组>) => stages.reduce((sum, s) => sum + s.标签.length, 0);
 
@@ -44,7 +46,8 @@ describe('境界可视化编辑器', () => {
         const 紫府Index = stages.findIndex((s) => s.名称 === '新境界');
         expect(紫府Index).toBe(3);
         stages = 重命名境界分组(stages, 紫府Index, '紫府');
-        expect(总小阶(stages)).toBe(境界数值点总数);
+        // 标签与数值解耦：新增境界不再吃别组小阶，总数可超过 26。
+        expect(总小阶(stages)).toBe(境界数值点总数 + 1);
         expect(校验境界分组(stages)).toEqual([]);
 
         const prompt = 境界分组转手动提示词(stages, { 题材模式: '都市修仙' });
@@ -63,24 +66,27 @@ describe('境界可视化编辑器', () => {
         expect(bundle.境界映射母板.mapping.map((item) => item.label)).toContain('紫府');
     });
 
-    it('删除境界后数值点并入相邻组，总数不变', () => {
+    it('删除境界只删本组，不影响其他境界小阶', () => {
         let stages = 读取初始境界分组('', '武侠');
         const before = stages.length;
+        const secondLabels = [...stages[1].标签];
         stages = 删除境界分组(stages, 0);
         expect(stages).toHaveLength(before - 1);
-        expect(总小阶(stages)).toBe(境界数值点总数);
+        expect(stages[0].标签).toEqual(secondLabels);
         expect(校验境界分组(stages)).toEqual([]);
+        const prompt = 境界分组转手动提示词(stages);
+        expect(校验境界体系提示词完整性(prompt).ok).toBe(true);
     });
 
-    it('调整小阶数在组间转移数值点', () => {
-        let stages = 读取初始境界分组('', '武侠');
-        const firstBefore = stages[0].标签.length;
+    it('调整小阶数只增减本组，前中后圆满不被吃掉', () => {
+        let stages = 读取初始境界分组('', '仙侠');
+        const 筑基Before = [...stages[1].标签];
         stages = 调整境界小阶数(stages, 0, 1);
-        expect(stages[0].标签).toHaveLength(firstBefore + 1);
-        expect(总小阶(stages)).toBe(境界数值点总数);
-        stages = 调整境界小阶数(stages, 0, -1);
-        expect(stages[0].标签).toHaveLength(firstBefore);
-        expect(总小阶(stages)).toBe(境界数值点总数);
+        expect(stages[1].标签).toEqual(筑基Before);
+        expect(stages[1].标签).toEqual(['筑基初期', '筑基中期', '筑基后期', '筑基圆满']);
+        stages = 新增境界分组(stages, 1);
+        expect(stages[1].标签).toEqual(筑基Before);
+        expect(校验境界分组(stages)).toEqual([]);
     });
 
     it('切换后缀风格重新生成小阶标签', () => {
@@ -115,7 +121,7 @@ describe('境界可视化编辑器', () => {
         const prompt = 境界分组转手动提示词(stages);
         const restored = 读取初始境界分组(prompt, '都市修仙');
         expect(restored.map((s) => s.名称)).toContain('紫府');
-        expect(总小阶(restored)).toBe(境界数值点总数);
+        expect(总小阶(restored)).toBe(境界数值点总数 + 1);
         expect(校验境界分组(restored)).toEqual([]);
     });
 
@@ -160,5 +166,52 @@ describe('境界可视化编辑器', () => {
         const bundle = 构建同人运行时提示词包({ openingConfig: { 题材模式: '都市修仙' } as any });
         expect(bundle.境界映射母板.mapping[0].label).toBe('炼气一层');
         expect(bundle.境界母板补丁).not.toContain('开脉境一重');
+    });
+
+    it('jyj 式约 20 境×前中后圆满：标签全保留、母板校验通过、层级查询正确', () => {
+        const names = ['炼体', '引气', '练气', '凝神', '紫府', '筑基', '凝丹', '结丹', '金丹', '碎丹',
+            '凝婴', '元婴', '碎婴', '分神', '化神', '炼虚', '合体', '大乘', '渡劫', '散仙'];
+        const stages = names.map((name) => 创建境界分组(name, '期', 4));
+        expect(总小阶(stages)).toBe(80);
+        expect(校验境界分组(stages)).toEqual([]);
+        for (const stage of stages) {
+            expect(stage.标签).toEqual([
+                `${stage.名称}初期`, `${stage.名称}中期`, `${stage.名称}后期`, `${stage.名称}圆满`
+            ]);
+        }
+        const prompt = 境界分组转手动提示词(stages, { 题材模式: '都市修仙' });
+        expect(校验境界体系提示词完整性(prompt).ok).toBe(true);
+        // 母板 26 锚点齐全且 80 标签全在
+        const labels = 解析境界映射标签(prompt);
+        expect(labels).toHaveLength(80);
+        expect(labels).toContain('碎丹后期');
+        expect(labels).toContain('散仙圆满');
+        // 回读分组不丢境界
+        const restored = 读取初始境界分组(prompt, '都市修仙');
+        expect(restored.map((stage) => stage.名称)).toEqual(names);
+        expect(总小阶(restored)).toBe(80);
+        // 运行时提示词包保留全部标签（归一化不折叠同锚点）
+        const bundle = 构建同人运行时提示词包({ realmPrompt: prompt });
+        expect(bundle.境界映射母板.mapping.map((item) => item.label)).toContain('碎丹后期');
+        expect(new Set(bundle.境界映射母板.mapping.map((item) => item.level)).size).toBe(26);
+        // 按存档母板自定义标签查层级：单调且首尾锚点正确
+        const cfg = 合并存档境界母板配置(获取境界配置('都市修仙'), prompt);
+        expect(获取境界层级('炼体初期', cfg)).toBe(1);
+        expect(获取境界层级('散仙圆满', cfg)).toBe(43);
+        const 碎丹 = 获取境界层级('碎丹后期', cfg);
+        const 金丹 = 获取境界层级('金丹圆满', cfg);
+        const 凝婴 = 获取境界层级('凝婴初期', cfg);
+        expect(碎丹).toBeGreaterThanOrEqual(金丹);
+        expect(凝婴).toBeGreaterThanOrEqual(碎丹);
+        expect(碎丹).toBeGreaterThan(1);
+        expect(碎丹).toBeLessThan(43);
+        // NPC 回退守卫按自定义标签锚点判断：碎丹后期被写回炼体初期应拦截。
+        const issues = 检测NPC境界回退风险命令(
+            [{ action: 'set', key: '社交[0].境界', value: '炼体初期' }] as any,
+            [{ id: 'npc_1', 姓名: '测试NPC', 境界: '碎丹后期', 境界层级: 碎丹 }] as any,
+            { logs: [{ sender: '旁白', text: '测试NPC继续赶路。' }], tavern_commands: [] } as any,
+            cfg
+        );
+        expect(issues).toHaveLength(1);
     });
 });

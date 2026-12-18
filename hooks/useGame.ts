@@ -178,7 +178,7 @@ import { 执行游戏后台重计算 } from '../utils/gameHeavyWorkerClient';
 import { 保存NPC变量本地备份, 自动备份NPC变量 } from '../services/npcVariableBackup';
 import { 合并保留既有NPC列表 } from '../utils/npcRetentionGuard';
 import { 获取境界配置 } from '../utils/realmConfig';
-import { 设置默认技艺运行时配置 } from './useGame/stateTransforms';
+import { 设置默认技艺运行时配置, 获取当前境界配置 } from './useGame/stateTransforms';
 import { 最新AI消息可继续变量生成 } from '../utils/chatRecovery';
 
 const 加载图片AI服务 = () => import('../services/ai/image/runtime');
@@ -716,11 +716,12 @@ export const useGame = () => {
         imageManagerConfigRef.current = 规范化图片管理设置(imageManagerConfig);
     }, [imageManagerConfig]);
 
+    const 存档境界提示词内容 = prompts.find((item) => item.id === 'core_realm')?.内容 || '';
     useEffect(() => {
         if (开局配置) {
-            设置默认技艺运行时配置(开局配置.题材模式, 开局配置.modeRuntimeProfile);
+            设置默认技艺运行时配置(开局配置.题材模式, 开局配置.modeRuntimeProfile, 存档境界提示词内容);
         }
-    }, [开局配置]);
+    }, [开局配置, 存档境界提示词内容]);
 
     useEffect(() => {
         刷新NPC记忆总结队列(Array.isArray(社交) ? 社交 : [], { 静默: NPC记忆总结阶段 === 'processing' || NPC记忆总结阶段 === 'review' });
@@ -3564,7 +3565,7 @@ export const useGame = () => {
                     modeRuntimeProfile: 开局配置?.modeRuntimeProfile,
                     补建缺失装备引用: options?.补建缺失装备引用 === true
                 },
-                境界配置: 获取境界配置(开局配置?.题材模式, 开局配置?.modeRuntimeProfile),
+                境界配置: 获取当前境界配置() || 获取境界配置(开局配置?.题材模式, 开局配置?.modeRuntimeProfile),
                 战斗结束自动清空,
                 设置角色,
                 设置环境,

@@ -412,7 +412,9 @@ const 移动端轻量预热目标 = [
 const 主界面懒加载keys: string[] = Array.from(
     new Set([
         ...桌面轻量预热目标.map((component) => component.importKey),
-        ...移动端轻量预热目标.map((component) => component.importKey)
+        ...移动端轻量预热目标.map((component) => component.importKey),
+        // 酒馆沙箱卡片在主界面内渲染，加载失败时重试也要能重建它。
+        'sandboxed-card'
     ])
 );
 

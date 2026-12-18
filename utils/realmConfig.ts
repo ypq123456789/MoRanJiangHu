@@ -8,6 +8,8 @@ export interface 境界配置 {
     // 避免同一境界在提示词与解析两处口径不一致、误判境界回退。
     levelValues?: number[];
     parseRules: Array<{ pattern: string; level: number }>;
+    // 存档母板自定义标签（标签与数值解耦时多于 26 个），名称列表优先用它。
+    customLevelNames?: string[];
     stageNames?: string[];
     tierAliases?: Record<string, string>;
     format?: string;
@@ -309,5 +311,41 @@ export const 获取境界层级 = (textRaw: string, cfg?: 境界配置): number 
 
 export const 获取境界名称列表 = (cfg?: 境界配置): string[] => {
     const config = cfg || 默认武侠境界;
-    return config.levelNames || [];
+    return config.customLevelNames && config.customLevelNames.length > 0
+        ? config.customLevelNames
+        : config.levelNames || [];
+};
+
+/**
+ * 把存档境界提示词母板里的自定义标签合并进境界配置：自定义标签按母板
+ * 锚点查层级（多标签共享锚点），题材默认名与解析规则保留作老存档兼容。
+ * 母板缺失或锚点不全时原样返回基础配置。
+ */
+export const 合并存档境界母板配置 = (base: 境界配置, realmPrompt?: string | null): 境界配置 => {
+    const text = typeof realmPrompt === 'string' ? realmPrompt : '';
+    const block = text.match(/【境界映射母板】([\s\S]*?)(?=\n【|$)/)?.[1] || '';
+    if (!block) return base;
+    const entries: Array<{ level: number; label: string }> = [];
+    for (const line of block.split('\n')) {
+        const matched = line.trim().match(/^-?\s*(\d{1,2})\s*(?:=>|=|:|：)\s*(.+)$/);
+        if (!matched) continue;
+        const level = Number(matched[1]);
+        const label = (matched[2] || '').trim();
+        if (!Number.isFinite(level) || !label) continue;
+        const last = entries[entries.length - 1];
+        if (last && last.label === label && last.level !== level) continue;
+        entries.push({ level, label });
+    }
+    if (entries.length < 3) return base;
+    const customLabels = entries.map((item) => item.label);
+    const customSet = new Set(customLabels);
+    const keptBase = base.levelNames
+        .map((name, index) => ({ name, value: base.levelValues?.[index] ?? index + 1 }))
+        .filter((item) => !customSet.has(item.name));
+    return {
+        ...base,
+        levelNames: [...customLabels, ...keptBase.map((item) => item.name)],
+        levelValues: [...entries.map((item) => item.level), ...keptBase.map((item) => item.value)],
+        customLevelNames: customLabels
+    };
 };

@@ -18,7 +18,7 @@ import { assertReviewAbsoluteSize, calculateVariableReviewCapacity, assertVariab
 import { 执行响应命令处理, type 响应命令处理状态, type 响应命令处理依赖 } from './responseCommandProcessor';
 import { 校验变量命令角色安全, validateVariableCommandBasics, readVariableCommandValue, variableCommandProtectionCode, type VariableCommandRejectionCode } from './variableCommandValidation';
 import { 流式结果疑似被上游掐断 } from './streamIntegrity';
-import { 规范化环境信息, 规范化角色物品容器映射, 规范化社交列表 } from './stateTransforms';
+import { 规范化环境信息, 规范化角色物品容器映射, 规范化社交列表, 获取当前境界配置 } from './stateTransforms';
 import { 规范化世界状态, 规范化战斗状态, 规范化门派状态, 规范化剧情状态, 规范化剧情规划状态, 规范化女主剧情规划状态, 规范化同人剧情规划状态, 规范化同人女主剧情规划状态, 战斗结束自动清空 } from './storyState';
 import { compareReviewEconomicChange, expectedReviewWealth, reviewNarratorFacts, extractReviewEconomicSnapshot } from './variableReviewEconomy';
 import { createVariableReviewBusinessSnapshot, stableVariableReviewJson, variableReviewRoots, isVariableReviewExcludedField, variableReviewCommandTouchesExcludedData, extractVariableReviewBusinessState } from './variableReviewSnapshot';
@@ -235,7 +235,7 @@ export const executeVariableReviewCommands = (prepared: Prepared, validation: Aw
     const execute = (commands: TavernCommand[]) => {
         const acceptedCommands: TavernCommand[] = [];
         const previewState = 执行响应命令处理({ ...prepared.response, tavern_commands: commands }, prepared.input.currentState,
-            { ...processorDeps, 境界配置: 获取境界配置(deps.openingConfig?.题材模式, deps.openingConfig?.modeRuntimeProfile), 角色规范化选项: { 题材模式: deps.openingConfig?.题材模式 } }, undefined,
+            { ...processorDeps, 境界配置: 获取当前境界配置() || 获取境界配置(deps.openingConfig?.题材模式, deps.openingConfig?.modeRuntimeProfile), 角色规范化选项: { 题材模式: deps.openingConfig?.题材模式 } }, undefined,
             { executionMode, applyState: false, reviewTimeReference: prepared.beforeState?.环境?.时间, reviewNameContext: validation.nameContext, reviewBeforeSocial: prepared.beforeState?.社交, reviewNotes: prepared.reviewContext.reviewNotes, onCommandDiagnostic: diagnostic => {
                 if (diagnostic.status === 'accepted') acceptedCommands.push(diagnostic.command);
                 else rejectedCommands.push({ command: diagnostic.command, code: diagnostic.code || 'safety', reason: diagnostic.reason || '未通过执行保护' });

@@ -693,14 +693,21 @@ const 读取境界区块优先级 = (params?: { realmPrompt?: string; worldPromp
 };
 
 const 补全境界映射母板 = (schema?: 境界映射母板): 境界映射母板 => {
-    const sourceMapping = new Map((schema?.mapping || []).map((item) => [item.level, item.label]));
+    // 多标签可共享同一锚点（标签与数值解耦），补全时逐锚点保留全部标签，
+    // 只为缺失锚点补默认标签，不把自定义多标签折叠成一个。
+    const labelsByLevel = new Map<number, string[]>();
+    (schema?.mapping || []).forEach((item) => {
+        labelsByLevel.set(item.level, [...(labelsByLevel.get(item.level) || []), item.label]);
+    });
     return {
         strategy: schema?.strategy || '现体系回退',
         source: schema?.source || 'default',
-        mapping: 默认境界映射.map((item) => ({
-            level: item.level,
-            label: sourceMapping.get(item.level) || item.label
-        }))
+        mapping: 默认境界映射.flatMap((item) => {
+            const labels = labelsByLevel.get(item.level);
+            return labels && labels.length > 0
+                ? labels.map((label) => ({ level: item.level, label }))
+                : [{ level: item.level, label: item.label }];
+        })
     };
 };
 

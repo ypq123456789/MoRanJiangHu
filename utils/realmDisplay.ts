@@ -87,8 +87,15 @@ export const 获取单位境界显示 = (
 ): string => {
     const raw = 规范化修真境界文本(unit?.境界);
     const mappedRealm = 规范化修真境界文本(获取境界映射名称(unit?.境界层级, options));
-    const manualMappedRealm = options?.realmPrompt
-        ? 规范化修真境界文本(提取境界映射(options.realmPrompt).find((item) => item.level === Math.max(1, Math.floor(Number(unit?.境界层级) || 1)))?.label || '')
+    const manualMapping = options?.realmPrompt ? 提取境界映射(options.realmPrompt) : [];
+    const manualMappedRealm = manualMapping.length > 0
+        ? 规范化修真境界文本(
+            // 多标签共享锚点时，单位自身境界文本若是母板标签就原样显示，
+            // 不被同锚点首标签覆盖。
+            manualMapping.find((item) => 规范化修真境界文本(item.label) === raw)?.label
+            || manualMapping.find((item) => item.level === Math.max(1, Math.floor(Number(unit?.境界层级) || 1)))?.label
+            || ''
+        )
         : '';
     const hardcodedXianxia = 规范化修真境界文本(获取硬编码仙侠境界名称(unit?.境界层级));
     const explicitMode = 读取文本(options?.openingConfig?.题材模式);

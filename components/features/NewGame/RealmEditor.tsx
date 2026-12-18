@@ -2,9 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { 题材模式类型 } from '../../../models/system';
 import {
     境界分组,
-    境界数值点总数,
-    境界数值轴,
     境界后缀风格,
+    计算境界标签锚点,
     删除境界分组,
     切换境界后缀风格,
     境界分组转手动提示词,
@@ -92,13 +91,14 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange, onValidit
         onChange('');
     };
 
-    let 数值点游标 = 0;
+    const 标签锚点 = 计算境界标签锚点(stages.flatMap((stage) => stage.标签));
+    let 标签游标 = 0;
 
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] text-gray-500 leading-5">
-                    直接增删、改名境界即可，保存后自动生成境界体系；小阶总数固定 {境界数值点总数}，增删时自动在相邻境界间调配。
+                    直接增删、改名境界即可，境界与小阶数量不限，增删不会影响其他境界；保存后自动生成境界体系，多个小阶可共享同一数值档位。
                 </div>
                 <button type="button" onClick={恢复题材默认} className={小按钮样式}>
                     恢复题材默认
@@ -107,9 +107,9 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange, onValidit
 
             <div className="space-y-2">
                 {stages.map((stage, index) => {
-                    const 起始数值 = 境界数值轴[数值点游标];
-                    数值点游标 += stage.标签.length;
-                    const 结束数值 = 境界数值轴[数值点游标 - 1];
+                    const 起始数值 = 标签锚点[标签游标];
+                    标签游标 += stage.标签.length;
+                    const 结束数值 = 标签锚点[标签游标 - 1];
                     return (
                         <div
                             key={stage.id}
@@ -150,7 +150,6 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange, onValidit
                                     <button
                                         type="button"
                                         className={小按钮样式}
-                                        disabled={stages.length >= 境界数值点总数}
                                         onClick={() => 应用编辑(调整境界小阶数(stages, index, 1))}
                                         aria-label="增加小阶"
                                     >
@@ -163,7 +162,6 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange, onValidit
                                     <button
                                         type="button"
                                         className={小按钮样式}
-                                        disabled={stages.length >= 境界数值点总数}
                                         onClick={() => 应用编辑(新增境界分组(stages, index))}
                                     >
                                         + 新增境界

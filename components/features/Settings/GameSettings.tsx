@@ -402,7 +402,7 @@ const GameSettings: React.FC<Props> = ({ settings, onSave, gameInitialTime, curr
                         />
                     </label>
                 </div>
-                <div className="text-xs text-gray-500">可设置范围 {游玩请求超时下限秒}-{游玩请求超时上限秒} 秒。</div>
+                <div className="text-xs text-gray-500">可设置范围 {游玩请求超时下限秒}-{游玩请求超时上限秒} 秒。调大后上游真卡死时等待也会更久；非流式请求走中继时受 Cloudflare 约 100 秒限制，调大对那种请求无效。</div>
             </div>
 
             {当前为DeepSeek模式 && (
