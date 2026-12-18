@@ -252,7 +252,11 @@ export const 是否确定性配置错误文本 = (text: string, status?: number)
     const raw = text || '';
     if (敏感拦截正则.test(raw)) return 'sensitive';
     if (模型不存在正则.test(raw)) return 'model';
-    if (status === 402 || 配额耗尽正则.test(raw)) return 'quota';
+    // 时间窗口限流（per-minute quota exhausted; retry after 60s）等一等能恢复，
+    // 不是余额耗尽；明确 insufficient_quota/余额不足才算配额耗尽。
+    const 时间窗口限流 = /retry[- ]?after|per[- ]?(?:minute|second|hour)|rate[_ ]?limit/i.test(raw)
+        && !/insufficient_quota|insufficient (?:balance|funds|credits?)|余额不足|欠费/i.test(raw);
+    if (!时间窗口限流 && (status === 402 || 配额耗尽正则.test(raw))) return 'quota';
     if (status === 404) return /model|模型/i.test(raw) ? 'model' : 'address';
     if (status === 401 || status === 403) return 'auth';
     return null;

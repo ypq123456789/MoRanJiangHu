@@ -173,6 +173,7 @@ import { 执行变量模型校准工作流 } from './useGame/variableModelWorkfl
 import { 合并变量校准结果到响应 as 合并变量生成结果到响应 } from './useGame/variableCalibrationMerge';
 import { 获取图片展示地址, 图片资源记录含可恢复地址, 压缩图片资源字段 } from '../utils/imageAssets';
 import { 设置键 } from '../utils/settingsSchema';
+import { 构建最近开局配置持久化, 解析最近开局配置持久化 } from '../utils/openingConfigPersistence';
 import { countOpenAIChatMessagesTokens, countOpenAITextTokens } from '../utils/tokenEstimate';
 import { 执行游戏后台重计算 } from '../utils/gameHeavyWorkerClient';
 import { 保存NPC变量本地备份, 自动备份NPC变量 } from '../services/npcVariableBackup';
@@ -515,7 +516,26 @@ export const useGame = () => {
     const 最近自动存档时间戳Ref = useRef<number>(0);
     const 最近自动存档签名Ref = useRef<string>('');
     const [可重Roll计数, set可重Roll计数] = useState(0);
-    const [最近开局配置, 设置最近开局配置] = useState<最近开局配置结构 | null>(null);
+    const [最近开局配置, 设置最近开局配置State] = useState<最近开局配置结构 | null>(null);
+    // [修复] 最近开局配置持久化：此前只存内存，阶段失败后刷新页面建角/设想
+    // 全丢、快速重开不可用。写入时同步落 db，挂载时恢复；清空同步清 db。
+    const 设置最近开局配置 = (value: 最近开局配置结构 | null) => {
+        设置最近开局配置State(value);
+        void dbService.保存设置(设置键.最近开局配置, 构建最近开局配置持久化(value as any)).catch(error => {
+            console.error('保存最近开局配置失败', error);
+        });
+    };
+    useEffect(() => {
+        let cancelled = false;
+        void dbService.读取设置(设置键.最近开局配置).then(stored => {
+            if (cancelled) return;
+            const parsed = 解析最近开局配置持久化(stored);
+            if (parsed) {
+                设置最近开局配置State(prev => prev ?? (parsed as unknown as 最近开局配置结构));
+            }
+        }).catch(error => console.error('恢复最近开局配置失败', error));
+        return () => { cancelled = true; };
+    }, []);
     const apiConfigRef = useRef(apiConfig);
     const 社交Ref = useRef<any[]>(Array.isArray(社交) ? 社交 : []);
     const 场外对话Ref = useRef<场外对话消息结构[]>(Array.isArray(场外对话) ? 场外对话 : []);

@@ -103,6 +103,10 @@ describe('上下文超限错误识别（自设世界观/常驻世界书过长）
         expect(错误可重试(rateLimit)).toBe(true);
         const plain429 = new 协议请求错误('API Error: 429 - too many requests', 429, 'rate limit');
         expect(plain429.不可重试).toBeUndefined();
+        // 时间窗口限流不是余额耗尽（CodeRabbit PR #194）
+        const windowQuota = new 协议请求错误('API Error: 429', 429, 'per-minute quota is exhausted; retry after 60 seconds');
+        expect(windowQuota.不可重试).toBeUndefined();
+        expect(错误可重试(windowQuota)).toBe(true);
     });
 
 
