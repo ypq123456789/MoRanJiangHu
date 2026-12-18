@@ -1233,10 +1233,16 @@ const 带重试执行 = async <T>(
         if (options?.signal?.aborted) {
             throw new DOMException('The operation was aborted.', 'AbortError');
         }
-
+        const attemptStartedAt = Date.now();
         try {
             return await fn();
         } catch (error) {
+            // 空内容且本次已耗时很久（慢渠道流了几分钟才空）：内层再整发一遍
+            // 只会再等几分钟，外层也别静默重试，交给玩家换渠道/手动重试。
+            if ((error as any)?.name === 'EmptyModelTextError' && Date.now() - attemptStartedAt > 120_000) {
+                (error as any).不可重试 = true;
+                throw error;
+            }
             lastError = error;
             const message = 读取错误消息(error).toLowerCase();
             if (message.includes('aborted') || message.includes('abort') || message.includes('取消')) {

@@ -414,7 +414,15 @@ const 主界面懒加载keys: string[] = Array.from(
         ...桌面轻量预热目标.map((component) => component.importKey),
         ...移动端轻量预热目标.map((component) => component.importKey),
         // 酒馆沙箱卡片在主界面内渲染，加载失败时重试也要能重建它。
-        'sandboxed-card'
+        'sandboxed-card',
+        // 非预热目标的弹窗同样在主界面渲染（2026-12-18 jyj role-chat-modal
+        // 加载失败后重试名单漏了它，rejected payload 永久缓存打不开）。
+        'image-manager-modal', 'mobile-image-manager-modal', 'worldbook-manager-modal',
+        'skills-panel', 'mobile-skills-panel', 'new-game-wizard', 'mobile-new-game-wizard',
+        'memory-summary-flow-modal', 'mobile-memory-summary-flow-modal',
+        'npc-memory-summary-flow-modal', 'mobile-npc-memory-summary-flow-modal',
+        'role-chat-modal', 'trade-plugin-modal', 'tactical-clash-modal', 'interaction-hub-modal',
+        'mobile-music-player', 'novel-decomposition-workbench-modal'
     ])
 );
 
