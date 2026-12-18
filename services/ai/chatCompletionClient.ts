@@ -238,22 +238,39 @@ const 上下文超限提示标记 = '超过模型上下文上限';
  * 同样请求重发必然同样被拒。构造处统一识别并标记不可重试，避免自动
  * 重试连撞多次；提示给出可操作处置（重选模型/关独立模型/跳过不丢正文）。
  * 注意 404 不带 model 文案时可能是地址拼错，同样确定性，按地址问题提示。
+ * 余额/配额耗尽（402、insufficient_quota、余额不足等）同理：不充值/不换
+ * 渠道前重发必然同样被拒。注意只认明确的耗尽表述，普通 429 限流
+ * （rate_limit_exceeded 等）等一等能恢复，不在此列，仍可重试。
  */
 const 模型不存在正则 = /model_not_found|model not found|no such model|unknown model|invalid model|模型不存在|模型未找到|找不到.{0,8}模型/i;
+const 配额耗尽正则 = /insufficient_quota|insufficient (?:balance|funds|credits?|quota)|(?:balance|credits?|quota) (?:is )?(?:insufficient|exhausted|depleted)|out of (?:credits?|quota)|余额不足|额度不足|配额(?:不足|已用完|耗尽)|欠费|永久配额/i;
+// 上游敏感审核拦截（火山 SensitiveContentDetected、content_filter 等）：
+// 同样输入重发必然同样被拦。只认明确审核表述，不误伤普通 400 参数错误。
+const 敏感拦截正则 = /SensitiveContentDetected|content[_ ]?filter|sensitive (?:content|information)|敏感内容|内容审核.{0,8}(?:拦截|拒绝|未通过)|安全审核.{0,8}(?:拦截|拒绝|未通过)|触发.{0,8}(?:敏感|安全审核|内容审核)/i;
 
-export const 是否确定性配置错误文本 = (text: string, status?: number): 'model' | 'auth' | 'address' | null => {
+export const 是否确定性配置错误文本 = (text: string, status?: number): 'model' | 'auth' | 'address' | 'quota' | 'sensitive' | null => {
     const raw = text || '';
+    if (敏感拦截正则.test(raw)) return 'sensitive';
     if (模型不存在正则.test(raw)) return 'model';
+    // 时间窗口限流（per-minute quota exhausted; retry after 60s）等一等能恢复，
+    // 不是余额耗尽；明确 insufficient_quota/余额不足才算配额耗尽。
+    const 时间窗口限流 = /retry[- ]?after|per[- ]?(?:minute|second|hour)|rate[_ ]?limit/i.test(raw)
+        && !/insufficient_quota|insufficient (?:balance|funds|credits?)|余额不足|欠费/i.test(raw);
+    if (!时间窗口限流 && (status === 402 || 配额耗尽正则.test(raw))) return 'quota';
     if (status === 404) return /model|模型/i.test(raw) ? 'model' : 'address';
     if (status === 401 || status === 403) return 'auth';
     return null;
 };
 
-const 确定性配置错误提示 = (kind: 'model' | 'auth' | 'address'): string => kind === 'model'
-    ? '\n当前阶段所选模型在该渠道不存在（或模型名写错）。请到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型），或关闭该阶段的独立模型改用主剧情模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
+const 确定性配置错误提示 = (kind: 'model' | 'auth' | 'address' | 'quota' | 'sensitive'): string => kind === 'sensitive'
+    ? '\n输入内容触发了上游敏感审核拦截。请修改世界观/正文相关表述后重试，或更换渠道/模型；也可以直接跳过本阶段，已生成的内容（正文/地图等）会保留。重发同样内容无效，已停止自动重试。'
+    : kind === 'quota'
+    ? '\n当前阶段渠道的余额/配额已耗尽。请到该渠道充值或更换渠道/模型后再试；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。'
+    : kind === 'model'
+        ? '\n当前阶段所选模型在该渠道不存在（或模型名写错）。请到设置里重新选择该阶段的独立模型（变量计算、动态世界/世界演变、文章优化各自有独立模型设置，渠道测试只测主剧情模型、测不出各阶段旧模型名），或关闭该阶段的独立模型改用主剧情模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
     : kind === 'auth'
         ? '\n当前阶段渠道的 API Key 无效、无权限或余额不足。请到接口设置核对 Key 是否正确/过期、账户是否有余额与权限，或更换渠道/模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
-        : '\n接口返回 404，接口地址或模型不存在。请检查接口地址（Base URL，含 /v1 等后缀）与模型名是否正确，或到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型）/关闭独立模型；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。';
+        : '\n接口返回 404，接口地址或模型不存在。请检查接口地址（Base URL，含 /v1 等后缀）与模型名是否正确，或到设置里重新选择该阶段的独立模型（变量计算、动态世界/世界演变、文章优化各自有独立模型设置）/关闭独立模型；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。';
 
 export class 协议请求错误 extends Error {
     status?: number;
@@ -278,14 +295,19 @@ export class 协议请求错误 extends Error {
         // 带重试执行与外层自动重试把同一请求重复发送。
         const 上下文超限 = 是否上下文超限错误文本(`${message}\n${detail || ''}`, status);
         const 配置错误 = 上下文超限 ? null : 是否确定性配置错误文本(`${message}\n${detail || ''}`, status);
+        // 旧翻译文案里「可稍后重试」与确定性错误「已停止自动重试」自相矛盾，
+        // 确定性错误时先剥掉该句，避免新旧文案叠加误导玩家。
+        const 清理后消息 = 配置错误
+            ? message.replace(/；?部分渠道过载或限流时也会短暂返回 404，可稍后重试。?/g, '。').replace(/可稍后重试/g, '重发无效')
+            : message;
         super(配置错误 && !message.includes('已停止自动重试')
-            ? `${message}${确定性配置错误提示(配置错误)}`
+            ? `${清理后消息}${确定性配置错误提示(配置错误)}`
             : 上下文超限 && !message.includes(上下文超限提示标记)
             ? `${message}\n输入内容${上下文超限提示标记}，上游已拒绝本次生成。` +
                 '自设世界观、世界书「始终注入」条目与常驻大纲每回合都会全文注入，叠加系统提示词和历史记录后容易超过小上下文模型的上限。' +
                 '建议：① 精简自设世界观/常驻条目，或把大段设定拆成「关键词命中」条目按需注入；' +
                 '② 换用上下文更长的模型或渠道；③ 减少历史/记忆注入量。重发同样内容无效，已停止自动重试。'
-            : message);
+            : 清理后消息);
         this.name = '协议请求错误';
         this.status = status;
         this.detail = detail;
@@ -333,7 +355,7 @@ export const 翻译鉴权与地址错误提示 = (status: number, detail?: strin
             ? 'AI 接口拒绝访问（403）：这把 Key 无权使用该接口，或来源 IP/地区被限制。'
             : 'AI 接口返回 404：接口地址或模型不存在。';
     const 建议 = status === 404
-        ? '请检查 Base URL 是否拼错（例如缺 /v1 后缀）、模型名在该服务商处是否确实存在；部分渠道过载或限流时也会短暂返回 404，可稍后重试。'
+        ? '请检查 Base URL 是否拼错（例如缺 /v1 后缀）、模型名在该服务商处是否确实存在；各阶段独立模型（变量计算、动态世界/世界演变、文章优化）存的旧模型名也会 404，渠道测试只测主剧情模型。'
         : '请到接口设置核对 API Key 是否正确、是否过期，账户是否有余额或权限；更换 Key 或渠道后再试。';
     const 原始 = (detail || '').trim().replace(/\s+/g, ' ').slice(0, 120);
     return `${前缀}${建议}${原始 ? `（原始信息：${原始}）` : ''}`;
@@ -1147,6 +1169,11 @@ export const 错误可重试 = (error: unknown): boolean => {
     const status = 读取错误状态码(error);
     // 上下文超限即使被中转包装成 500 也是确定性失败，重发必然同样被拒。
     if (是否上下文超限错误文本(`${读取错误消息(error)}\n${(error as any)?.detail || ''}`, status)) {
+        return false;
+    }
+    // 模型不存在/鉴权/地址/配额耗尽同理（配额耗尽常被包装成 429，
+    // 与普通限流不同，等一等不会恢复）；普通 429 限流仍可重试。
+    if (是否确定性配置错误文本(`${读取错误消息(error)}\n${(error as any)?.detail || ''}`, status)) {
         return false;
     }
     if (typeof status === 'number') {

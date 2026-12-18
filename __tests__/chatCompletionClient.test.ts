@@ -64,7 +64,9 @@ describe('上下文超限错误识别（自设世界观/常驻世界书过长）
         const err = new 协议请求错误('API Error: 404 - model_not_found', 404, '{"error":{"code":"model_not_found","message":"model xyz not found"}}');
         expect(err.不可重试).toBe(true);
         expect(err.message).toContain('当前阶段所选模型在该渠道不存在');
-        expect(err.message).toContain('文章优化模型');
+        expect(err.message).toContain('变量计算');
+        expect(err.message).toContain('动态世界');
+        expect(err.message).not.toContain('可稍后重试');
         expect(err.message).toContain('跳过本阶段');
         expect(错误可重试(err)).toBe(false);
         const err400 = new 协议请求错误('API Error: 400 - model_not_found', 400, 'model_not_found');
@@ -79,6 +81,55 @@ describe('上下文超限错误识别（自设世界观/常驻世界书过长）
         const addr = new 协议请求错误('AI 接口返回 404', 404, 'not found');
         expect(addr.不可重试).toBe(true);
         expect(addr.message).toContain('接口地址');
+    });
+
+    it('402 / 配额耗尽标记不可重试并提示充值或换渠道，普通 429 限流仍可重试', () => {
+        const quota402 = new 协议请求错误('API Error: 402 - payment required', 402, 'insufficient balance');
+        expect(quota402.不可重试).toBe(true);
+        expect(quota402.message).toContain('余额/配额已耗尽');
+        expect(quota402.message).toContain('跳过本阶段');
+        expect(错误可重试(quota402)).toBe(false);
+        // 配额耗尽常被上游包装成 429，与普通限流区分
+        const quota429 = new 协议请求错误('API Error: 429', 429, '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}');
+        expect(quota429.不可重试).toBe(true);
+        expect(错误可重试(quota429)).toBe(false);
+        const wrappedQuota = Object.assign(new Error('insufficient_quota'), { status: 429 });
+        expect(错误可重试(wrappedQuota)).toBe(false);
+        const zhQuota = new 协议请求错误('API Error: 403 - 余额不足，请充值', 403, '余额不足');
+        expect(zhQuota.不可重试).toBe(true);
+        expect(zhQuota.message).toContain('余额/配额已耗尽');
+        // 普通限流等一等能恢复，不误伤
+        const rateLimit = Object.assign(new Error('rate_limit_exceeded: too many requests'), { status: 429 });
+        expect(错误可重试(rateLimit)).toBe(true);
+        const plain429 = new 协议请求错误('API Error: 429 - too many requests', 429, 'rate limit');
+        expect(plain429.不可重试).toBeUndefined();
+        // 时间窗口限流不是余额耗尽（CodeRabbit PR #194）
+        const windowQuota = new 协议请求错误('API Error: 429', 429, 'per-minute quota is exhausted; retry after 60 seconds');
+        expect(windowQuota.不可重试).toBeUndefined();
+        expect(错误可重试(windowQuota)).toBe(true);
+    });
+
+
+    it('SensitiveContentDetected / 敏感审核标记不可重试，普通 400 不误伤', () => {
+        const err = new 协议请求错误('API Error: 400 - SensitiveContentDetected', 400, '{"error":{"code":"SensitiveContentDetected","message":"The request failed because the input may contain sensitive information."}}');
+        expect(err.不可重试).toBe(true);
+        expect(err.message).toContain('敏感审核拦截');
+        expect(err.message).toContain('已生成的内容');
+        expect(错误可重试(err)).toBe(false);
+        const wrapped = Object.assign(new Error('content_filter'), { status: 400 });
+        expect(错误可重试(wrapped)).toBe(false);
+        const plain400 = new 协议请求错误('API Error: 400 - invalid parameter: temperature', 400, 'invalid parameter');
+        expect(plain400.不可重试).toBeUndefined();
+    });
+
+    it('404 旧翻译文案不再叠加可稍后重试', () => {
+        const translated = 翻译鉴权与地址错误提示(404, 'model_not_found');
+        expect(translated).not.toContain('可稍后重试');
+        const err = new 协议请求错误(translated!, 404, 'model_not_found');
+        expect(err.message).not.toContain('可稍后重试');
+        expect(err.message).toContain('已停止自动重试');
+        const legacy = new 协议请求错误('AI 接口返回 404：请检查；部分渠道过载或限流时也会短暂返回 404，可稍后重试。', 404, 'model_not_found');
+        expect(legacy.message).not.toContain('可稍后重试');
     });
 
     it('普通协议错误不追加提示、不标记不可重试', () => {
