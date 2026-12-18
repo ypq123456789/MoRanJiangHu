@@ -119,6 +119,7 @@ const ActiveFailureModal: React.FC<{ failure: OpeningFailureDisplay; onDecision:
                 <p id={descriptionId}>流程已暂停，等待你选择</p>
                 <div className="opening-stage-failure-body">
                     <p>本阶段第 {failure.manualAttempt} 次尝试</p>
+                    {(failure.channelName || failure.modelName) && <p>渠道：{failure.channelName || '未配置渠道'} · 模型：{failure.modelName || '未选择模型'}</p>}
                     <div className="opening-stage-failure-error" role="region" aria-label="失败详情" tabIndex={0}>{failure.errorText}</div>
                     {repair ? <>
                         {split ? <p><strong>重试失败步骤：</strong>保留已完成的步骤，只重新请求或补写失败项。</p>

@@ -254,12 +254,13 @@ const 生成群聊记录摘要 = async (
     npc: any,
     view: 群聊记录视图,
     roleChatApi: any,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    游玩请求超时设置?: 角色对话依赖['游玩请求超时设置']
 ): Promise<群聊摘要条目 | null> => {
     if (view.待摘要消息.length === 0) return null;
     const messages = 构建摘要请求(view, { 角色名: 取文本(npc?.姓名) });
     const raw = await 执行角色对话请求带超时(
-        async (innerSignal, _onDelta, 进入非流式重试) => {
+        async (innerSignal, onDelta, 进入非流式重试) => {
             // 摘要会被写进事实清单，而事实清单只做并集、不删；截断的半句一旦入库就是永久污染，
             // 所以这里和「群聊发言」走同一套完整性校验，而不是只靠外层空闲超时。
             const 完整性结果 = await 执行带完整性校验的请求({
@@ -269,7 +270,9 @@ const 生成群聊记录摘要 = async (
                     temperature: 0.2,
                     streamOptions: {
                         stream: true,
-                        onDelta: () => {},
+                        // 转发流式活动让包装器切到空闲计时（首响设 1800/空闲 90 时摘要停滞 90 秒即回退原文，
+                        // 不再等满首响预算）；accumulated 传空，超时不会把摘要半成品当成功结果返回。
+                        onDelta: (delta) => onDelta(delta, ''),
                         onStreamEnd: streamOptions.onStreamEnd
                     }
                 }),
@@ -280,7 +283,7 @@ const 生成群聊记录摘要 = async (
             return 完整性结果.结果;
         },
         signal,
-        { 中断时保留部分: false }
+        { 中断时保留部分: false, 游玩请求超时设置 }
     );
     const 解析 = 解析摘要输出(raw);
     // 事实清单由程序做并集，不信任模型“重写”，否则对话越长早期细节越容易丢。
@@ -418,7 +421,7 @@ export const 执行角色群聊 = async (deps: 角色对话依赖, params: 角�
             try {
                 let 视图: 群聊记录视图 = 构建群聊记录视图(现有记录, { groupId, npcId, audienceIds, extraSummaries: 摘要更新 });
                 if (需要生成摘要(视图) || 视图.需要补课) {
-                    const 条目 = await 生成群聊记录摘要(current, 视图, roleChatApi, params.signal);
+                    const 条目 = await 生成群聊记录摘要(current, 视图, roleChatApi, params.signal, deps.游玩请求超时设置);
                     if (条目) {
                         摘要更新.push(条目);
                         视图 = 构建群聊记录视图(现有记录, { groupId, npcId, audienceIds, extraSummaries: 摘要更新 });
@@ -463,7 +466,7 @@ export const 执行角色群聊 = async (deps: 角色对话依赖, params: 角�
                     return 完整性结果.结果;
                 },
                 params.signal,
-                { 中断时保留部分: true }
+                { 中断时保留部分: true, 游玩请求超时设置: deps.游玩请求超时设置 }
             );
         } catch (error) {
             if (params.signal?.aborted) { endReason = 'stopped'; break; }

@@ -232,6 +232,29 @@ export const 是否上下文超限错误文本 = (text: string, status?: number)
 
 const 上下文超限提示标记 = '超过模型上下文上限';
 
+/**
+ * 模型不存在 / 鉴权失败是确定性失败：当前阶段所选模型在该渠道不存在
+ * （model_not_found、404+model 文案）或 Key 无效/无权限（401/403）时，
+ * 同样请求重发必然同样被拒。构造处统一识别并标记不可重试，避免自动
+ * 重试连撞多次；提示给出可操作处置（重选模型/关独立模型/跳过不丢正文）。
+ * 注意 404 不带 model 文案时可能是地址拼错，同样确定性，按地址问题提示。
+ */
+const 模型不存在正则 = /model_not_found|model not found|no such model|unknown model|invalid model|模型不存在|模型未找到|找不到.{0,8}模型/i;
+
+export const 是否确定性配置错误文本 = (text: string, status?: number): 'model' | 'auth' | 'address' | null => {
+    const raw = text || '';
+    if (模型不存在正则.test(raw)) return 'model';
+    if (status === 404) return /model|模型/i.test(raw) ? 'model' : 'address';
+    if (status === 401 || status === 403) return 'auth';
+    return null;
+};
+
+const 确定性配置错误提示 = (kind: 'model' | 'auth' | 'address'): string => kind === 'model'
+    ? '\n当前阶段所选模型在该渠道不存在（或模型名写错）。请到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型），或关闭该阶段的独立模型改用主剧情模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
+    : kind === 'auth'
+        ? '\n当前阶段渠道的 API Key 无效、无权限或余额不足。请到接口设置核对 Key 是否正确/过期、账户是否有余额与权限，或更换渠道/模型；也可以直接跳过本阶段，正文不会丢。同时请检查接口地址（Base URL）是否正确。重发同样请求无效，已停止自动重试。'
+        : '\n接口返回 404，接口地址或模型不存在。请检查接口地址（Base URL，含 /v1 等后缀）与模型名是否正确，或到设置里重新选择该阶段的模型（文章优化在 设置 → 文章优化模型）/关闭独立模型；也可以直接跳过本阶段，正文不会丢。重发同样请求无效，已停止自动重试。';
+
 export class 协议请求错误 extends Error {
     status?: number;
     detail?: string;
@@ -254,7 +277,10 @@ export class 协议请求错误 extends Error {
         // 错误帧、XHR/原生路径），追加可操作提示并标记不可重试，阻止内层
         // 带重试执行与外层自动重试把同一请求重复发送。
         const 上下文超限 = 是否上下文超限错误文本(`${message}\n${detail || ''}`, status);
-        super(上下文超限 && !message.includes(上下文超限提示标记)
+        const 配置错误 = 上下文超限 ? null : 是否确定性配置错误文本(`${message}\n${detail || ''}`, status);
+        super(配置错误 && !message.includes('已停止自动重试')
+            ? `${message}${确定性配置错误提示(配置错误)}`
+            : 上下文超限 && !message.includes(上下文超限提示标记)
             ? `${message}\n输入内容${上下文超限提示标记}，上游已拒绝本次生成。` +
                 '自设世界观、世界书「始终注入」条目与常驻大纲每回合都会全文注入，叠加系统提示词和历史记录后容易超过小上下文模型的上限。' +
                 '建议：① 精简自设世界观/常驻条目，或把大段设定拆成「关键词命中」条目按需注入；' +
@@ -263,7 +289,7 @@ export class 协议请求错误 extends Error {
         this.name = '协议请求错误';
         this.status = status;
         this.detail = detail;
-        if (上下文超限) this.不可重试 = true;
+        if (上下文超限 || 配置错误) this.不可重试 = true;
     }
 }
 

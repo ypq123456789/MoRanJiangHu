@@ -7,6 +7,9 @@ type OpeningFailureDetails = {
     stageLabel: string;
     errorText: string;
     manualAttempt: number;
+    /** 本阶段实际使用的渠道/模型名，失败时让玩家一眼看出是哪套配置出的问题。 */
+    channelName?: string;
+    modelName?: string;
 };
 
 type OpeningFailureKind =

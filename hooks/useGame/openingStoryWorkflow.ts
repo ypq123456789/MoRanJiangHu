@@ -867,9 +867,14 @@ export const 执行开场剧情生成工作流 = async (
                             || '未知错误'
                         );
                     params.onError?.(errorText, error);
+                    const 阶段模型信息 = {
+                        polish: openingPolishInfo, variable: openingVariableInfo, world: openingWorldInfo,
+                        planning: openingPlanningInfo, map: openingMapInfo
+                    }[params.stageId];
                     const decision = await 请求开局阶段失败决策({
                         stageId: params.stageId, stageLabel: params.stageLabel, errorText,
-                        manualAttempt, signal: controller.signal, kind: 'stage', canReroll: false
+                        manualAttempt, signal: controller.signal, kind: 'stage', canReroll: false,
+                        channelName: 阶段模型信息?.channelName, modelName: 阶段模型信息?.modelName
                     });
                     检查开局请求();
                     if (decision === 'retry') {
@@ -997,6 +1002,7 @@ export const 执行开场剧情生成工作流 = async (
                             : '等待选择：重试当前阶段，或跳过继续。'}` });
                         const decision = await 请求开局阶段失败决策({
                             stageId: 'variable', stageLabel: splitFailure ? '开局变量分步生成' : '开局变量生成', errorText, manualAttempt, signal: controller.signal,
+                            channelName: openingVariableInfo.channelName, modelName: openingVariableInfo.modelName,
                             ...(canReroll ? { kind: 'variable-repair' as const, canReroll: true as const }
                                 : { kind: 'stage' as const, canReroll: false as const })
                         });

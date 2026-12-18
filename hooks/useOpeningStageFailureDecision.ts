@@ -52,9 +52,10 @@ export function useOpeningStageFailureDecision() {
     const requestDecision = useCallback((request: OpeningFailureRequest): Promise<OpeningFailureDecision> => {
         if (!mounted.current || request.signal.aborted) return Promise.reject(abortError());
         return new Promise((resolve, reject) => {
-            const { stageId, stageLabel, errorText, manualAttempt, kind, canReroll, signal } = request;
+            const { stageId, stageLabel, errorText, manualAttempt, channelName, modelName, kind, canReroll, signal } = request;
             const display = Object.freeze({
                 stageId, stageLabel, errorText, manualAttempt, kind, canReroll,
+                ...(channelName ? { channelName } : {}), ...(modelName ? { modelName } : {}),
                 requestId: ++nextRequestId
             }) as OpeningFailureDisplay;
             const entry: PendingFailure = {

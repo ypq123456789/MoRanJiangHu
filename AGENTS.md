@@ -124,6 +124,14 @@
 - If the user says "修改" (modify/fix), "修复" (fix), or "改" (change), do NOT deploy.
 - Only deploy when the user says "发布" (publish), "部署" (deploy), or "上线" (go live).
 
+## Release Order Rule (user instruction 2026-12-18)
+
+- Fixed order for every release: **build first → local end-to-end test → PR → CodeRabbit → publish → announcement**.
+- Local E2E means local preview with a real run of the changed feature plus one real game turn; publish only after it passes. Never publish first and E2E after.
+- After local tests pass, open the PR and read CodeRabbit's review; as long as CodeRabbit quota is not cooling, fix its valid findings, then publish the new version directly. Quota cooling/skipped is recorded and does not block.
+- After publishing, post the announcement to the Discord thread (https://discord.com/channels/1380075940285124724/1507996890304872630, via a logged-in browser session — webhooks cannot post into threads, and `npm run notify:discord` only sends to its configured webhook/bot channel target, which is a different place) and confirm it is visible in the thread; if the release fixes a player's bug, reply to that player in the thread.
+- If webhook/bot credentials are missing, `notify:discord` may be skipped (with the reason stated in the release report) and its visibility check does not apply; the thread announcement is still required whenever thread access is available, and if it is not, state that in the report instead of claiming it was posted.
+
 ## Deploy Report Rule
 
 - After every successful deployment, immediately report:
