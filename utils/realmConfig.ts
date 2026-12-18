@@ -3,6 +3,10 @@ import { 获取题材模式配置 } from './topicModeProfiles';
 
 export interface 境界配置 {
     levelNames: string[];
+    // 与 levelNames 平行的累计境界值；缺省时按下标+1。仙侠母板是稀疏轴
+    // （元婴圆满24/化神27/炼虚33/合体43），名字个数多于轴点时用此对齐，
+    // 避免同一境界在提示词与解析两处口径不一致、误判境界回退。
+    levelValues?: number[];
     parseRules: Array<{ pattern: string; level: number }>;
     stageNames?: string[];
     tierAliases?: Record<string, string>;
@@ -29,7 +33,7 @@ const 默认武侠境界: 境界配置 = {
         { pattern: '筑基|归元', level: 9 },
         { pattern: '御劲|凝真|玄照', level: 13 },
         { pattern: '化罡|金丹|玄丹', level: 17 },
-        { pattern: '通玄|元婴', level: 21 },
+        { pattern: '通玄|元婴|紫府', level: 21 },
         { pattern: '神照|化神', level: 27 },
         { pattern: '返真|炼虚', level: 33 },
         { pattern: '合体', level: 38 },
@@ -88,7 +92,7 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
                 { pattern: '专家|中级', level: 9 },
                 { pattern: '骨干|高级', level: 13 },
                 { pattern: '精英|资深', level: 17 },
-                { pattern: '王牌|大师', level: 21 },
+                { pattern: '王牌|大师|紫府|元婴', level: 21 },
                 { pattern: '传奇|超越', level: 24 }
             ],
         };
@@ -149,7 +153,7 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
             levelNames: [
                 '炼气一层', '炼气二层', '炼气三层', '炼气四层',
                 '炼气五层', '炼气六层', '炼气七层', '炼气八层',
-                '炼气九层', '炼气十层', '炼气十一层', '炼气十二层',
+                '炼气九层', '炼气十层', '炼气十一层', '炼气圆满',
                 '筑基初期', '筑基中期', '筑基后期', '筑基圆满',
                 '金丹初期', '金丹中期', '金丹后期', '金丹圆满',
                 '元婴初期', '元婴中期', '元婴后期', '元婴圆满',
@@ -159,20 +163,33 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
                 '大乘初期', '大乘中期', '大乘后期', '大乘圆满',
                 '渡劫初期', '渡劫中期', '渡劫后期', '渡劫圆满'
             ],
+            // 对齐提示词境界映射母板的累计轴：炼气1~12、筑基13~16、金丹17~20、
+            // 元婴21/22/23/24，化神统一27、炼虚统一33，合体及以上（大乘/渡劫）封顶43。
+            // 名字列表保留全部写法供显示与老存档识别，只改解析数值口径。
+            levelValues: [
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+                13, 14, 15, 16,
+                17, 18, 19, 20,
+                21, 22, 23, 24,
+                27, 27, 27, 27,
+                33, 33, 33, 33,
+                43, 43, 43, 43,
+                43, 43, 43, 43,
+                43, 43, 43, 43
+            ],
             stageNames: ['炼气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫'],
             tierAliases: { 初期: '初期', 前期: '初期', 中期: '中期', 后期: '后期', 圆满: '圆满', '一': '一层', '二': '二层', '三': '三层', '四': '四层' },
             format: '{stage}{tier}',
             parseRules: [
                 { pattern: '凡人|普通|未入道|无修为', level: 1 },
                 { pattern: '炼气|练气', level: 1 },
+                { pattern: '炼气圆满|炼气十二层', level: 12 },
                 { pattern: '筑基', level: 13 },
                 { pattern: '金丹', level: 17 },
-                { pattern: '元婴', level: 21 },
-                { pattern: '化神', level: 25 },
-                { pattern: '炼虚', level: 29 },
-                { pattern: '合体', level: 33 },
-                { pattern: '大乘', level: 37 },
-                { pattern: '渡劫', level: 41 }
+                { pattern: '元婴|紫府', level: 21 },
+                { pattern: '化神', level: 27 },
+                { pattern: '炼虚', level: 33 },
+                { pattern: '合体|大乘|渡劫', level: 43 }
             ]
         };
     }
@@ -206,7 +223,9 @@ const 查找完整境界层级 = (text: string, cfg: 境界配置): number => {
         .filter(item => item.name)
         .sort((a, b) => b.name.length - a.name.length)
         .find(item => compactText.includes(item.name))?.index;
-    return typeof matchedIndex === 'number' ? matchedIndex + 1 : 0;
+    if (typeof matchedIndex !== 'number') return 0;
+    const mapped = cfg.levelValues?.[matchedIndex];
+    return Number.isFinite(mapped) ? Number(mapped) : matchedIndex + 1;
 };
 
 export const 规范化境界显示文本 = (value: unknown, fallback = '', cfg?: 境界配置): string => {
