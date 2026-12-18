@@ -24,7 +24,9 @@
         "感谢 jyj 反馈。",
         "官网：https://msjh.loc.cc/"
       ],
-      "releasePublishedAt": "2026-12-18T05:01:43.818263Z"
+      "releasePublishedAt": "2026-12-18T05:05:08.210923Z",
+      "apkSha256": "8a732f3ae52d5e0e33fdba5b8bd449501a354bcadb5f2c55b35b972a503a743a",
+      "apkSize": 6567220
     },
     {
       "versionName": "2.0.57",
@@ -2482,7 +2484,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【开局境界可视化编辑】开局境界可直接增删改名、调整小阶与后缀风格，不用再改提示词文本。\n【都市修仙默认修真境界】都市修仙/灵气复苏未自定义时默认使用炼气、筑基、金丹、元婴等修真境界，不再回退武侠境界；老存档旧境界名仍可正常识别。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-18T05:01:43.818263Z",
+  "releasePublishedAt": "2026-12-18T05:05:08.210923Z",
   "apkSize": 6561167,
   "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600"
 }
