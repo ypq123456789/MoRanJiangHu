@@ -28,7 +28,9 @@ export const RELEASE_INFO = {
                 "感谢 jyj 反馈。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "releasePublishedAt": "2026-12-18T09:28:15.587455Z"
+            "releasePublishedAt": "2026-12-18T09:31:30.283711Z",
+            "apkSha256": "ce52b3dff238e0044e51b79ceb99aba61f56a89d0da802a473574ada454f3627",
+            "apkSize": 6572180
         },
         {
             "versionName": "2.0.61",
@@ -2561,7 +2563,7 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【错误提示】余额/配额耗尽、敏感审核拦截不再反复自动重试，直接提示充值/换渠道或改表述/跳过，已生成内容保留。\n【404提示修正】模型不存在时不再出现自相矛盾的重试建议，并提示变量计算、动态世界、文章优化各自的独立模型入口。\n【开局恢复】开局参数持久化保存，阶段失败后刷新页面也能恢复快速重开，设想不再丢失。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T09:28:15.587455Z",
+    "releasePublishedAt": "2026-12-18T09:31:30.283711Z",
     "apkSize": 6569085,
     "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630"
 } as const;
