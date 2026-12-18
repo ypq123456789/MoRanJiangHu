@@ -850,7 +850,7 @@ export const 构建同人运行时提示词包 = (params: {
     realmPrompt?: string;
 }): 同人运行时提示词包 => {
     const fandom = 读取同人配置(params.openingConfig);
-    const isXianxia = params.openingConfig?.题材模式 === '仙侠';
+    const isXianxia = params.openingConfig?.题材模式 === '仙侠' || params.openingConfig?.题材模式 === '都市修仙' || params.openingConfig?.题材模式 === '灵气复苏';
     const workshopRealmConfig = params.openingConfig?.modeRuntimeProfile?.ability?.realmConfig;
     const customLevelNames = workshopRealmConfig && Array.isArray(workshopRealmConfig.levelNames) && workshopRealmConfig.levelNames.length > 0
         ? workshopRealmConfig.levelNames

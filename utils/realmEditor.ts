@@ -1,4 +1,9 @@
-import { 归一化或补全境界体系提示词, 默认境界母板提示词} from '../prompts/runtime/fandom';
+import {
+归一化或补全境界体系提示词,
+默认境界母板提示词,
+默认累计境界武侠硬边界提示词,
+仙侠累计境界硬边界提示词
+} from '../prompts/runtime/fandom';
 import { 构建题材默认境界体系提示词} from './topicRealmDefaults';
 import type { 题材模式类型} from '../models/system';
 
@@ -53,8 +58,12 @@ id: 新分组ID(),
 /** 从境界体系提示词文本中提取「数值 => 名称」映射（按数值轴顺序）。 */
 export const 解析境界映射标签 = (prompt: string): string[] | null => {
 const source = typeof prompt === 'string'? prompt: '';
-const blockMatch = source.match(/([\s\S]*?)(?=\n【|$)/);
-const block = blockMatch? blockMatch[1]: source;
+// 带 <境界体系> 包装的完整文本中，映射在【境界映射母板】之后；
+// 先定位母板标题再截取，避免在第一个【处截断导致整段映射丢失。
+const mappingStart = source.indexOf('【境界映射母板】');
+const scoped = mappingStart >= 0? source.slice(mappingStart + '【境界映射母板】'.length): source;
+const blockMatch = scoped.match(/([\s\S]*?)(?=\n【|$)/);
+const block = blockMatch? blockMatch[1]: scoped;
 const byLevel = new Map<number, string>();
 for (const line of block.split('\n')) {
 const matched = line.trim().match(/^-?\s*(\d{1,2})\s*(?:=>|=|:|：)\s*(.+)$/);
@@ -108,11 +117,8 @@ return stages;
 export const 读取初始境界分组 = (manualRealmPrompt: string, 题材模式?: 题材模式类型 | null): 境界分组[] => {
 const fromManual = 解析境界映射标签(manualRealmPrompt || '');
 if (fromManual) return 标签列表转境界分组(fromManual);
-const topicPrompt = 构建题材默认境界体系提示词(题材模式);
-const fromTopic = topicPrompt? 解析境界映射标签(topicPrompt): null;
-if (fromTopic) return 标签列表转境界分组(fromTopic);
-// 仙侠题材没有题材默认提示词（走仙侠母板），手动为空时用仙侠标签兜底。
-if (题材模式 === '仙侠') {
+// 仙侠/都市修仙/灵气复苏默认修真体系（与仙侠母板同口径），不回退武侠母板。
+if (题材模式 === '仙侠' || 题材模式 === '都市修仙' || 题材模式 === '灵气复苏') {
 return 标签列表转境界分组([
 '炼气一层', '炼气二层', '炼气三层', '炼气四层', '炼气五层', '炼气六层',
 '炼气七层', '炼气八层', '炼气九层', '炼气十层', '炼气十一层', '炼气圆满',
@@ -121,6 +127,9 @@ return 标签列表转境界分组([
 '元婴初期', '元婴中期', '元婴圆满', '化神期', '炼虚期', '合体期'
 ]);
 }
+const topicPrompt = 构建题材默认境界体系提示词(题材模式);
+const fromTopic = topicPrompt? 解析境界映射标签(topicPrompt): null;
+if (fromTopic) return 标签列表转境界分组(fromTopic);
 const fromDefault = 解析境界映射标签(默认境界母板提示词);
 return 标签列表转境界分组(fromDefault || 境界数值轴.map((level) => `境界${level}`));
 };
@@ -147,11 +156,180 @@ labels.add(label);
 return [...new Set(errors)];
 };
 
-/** 分组 -> 等价手动境界提示词（完整母板结构，走现有校验与注入链路）。 */
-export const 境界分组转手动提示词 = (stages: 境界分组[]): string => {
+const 已知境界区块标题 = ['境界映射母板', '九阶命名与能力边界', '境界差距口径', '终点文案', '阶段推进表', '大境突破表', '题材硬边界', '武侠硬边界', '仙侠硬边界', '都市硬边界', '末日硬边界', '能力硬边界', '硬边界'];
+
+/** 提取【标题】区块正文（到下一个【标题】或 </境界体系> 为止）。 */
+const 提取境界区块 = (source: string, titles: string[]): string => {
+for (const title of titles) {
+const marker = `【${title}】`;
+const start = source.indexOf(marker);
+if (start < 0) continue;
+const rest = source.slice(start + marker.length);
+const endMatch = rest.match(/\n【[^】]+】|<\/境界体系>/);
+return (endMatch && typeof endMatch.index === 'number'? rest.slice(0, endMatch.index): rest).trim();
+}
+return '';
+};
+
+/** 原提示词中不属于已知区块的自定义段落，编辑后原样保留。 */
+const 提取自定义保留段落 = (source: string): string[] => {
+const segments: string[] = [];
+const pattern = /【([^】]+)】([\s\S]*?)(?=\n【[^】]+】|<\/境界体系>|$)/g;
+let matched: RegExpExecArray | null;
+while ((matched = pattern.exec(source)) !== null) {
+const title = matched[1].trim();
+if (已知境界区块标题.includes(title)) continue;
+const body = matched[2].trim();
+if (body) segments.push(`【${title}】\n${body}`);
+}
+return segments;
+};
+
+/**
+* 把保留下来的原规则文本里的旧境界标签/组名同步为编辑后的新名，
+* 避免同一提示词里映射与能力规则、硬边界互相矛盾。
+*/
+const 同步旧境界名称 = (text: string, 原提示词: string, stages: 境界分组[]): string => {
+if (!text) return text;
+const oldLabels = 解析境界映射标签(原提示词);
+if (!oldLabels) return text;
+const newLabels = stages.flatMap((stage) => stage.标签);
+const pairs: Array<[string, string]> = [];
+oldLabels.forEach((oldLabel, index) => {
+const newLabel = newLabels[index];
+if (oldLabel && newLabel && oldLabel !== newLabel) pairs.push([oldLabel, newLabel]);
+});
+const oldStages = 标签列表转境界分组(oldLabels);
+if (oldStages.length === stages.length) {
+oldStages.forEach((oldStage, index) => {
+const newName = stages[index].名称.trim();
+if (oldStage.名称 && newName && oldStage.名称 !== newName) pairs.push([oldStage.名称, newName]);
+});
+}
+let result = text;
+for (const [from, to] of pairs.sort((a, b) => b[0].length - a[0].length)) {
+result = result.split(from).join(to);
+}
+return result;
+};
+
+const 修真题材 = (题材模式?: 题材模式类型 | null): boolean => (
+题材模式 === '仙侠' || 题材模式 === '都市修仙' || 题材模式 === '灵气复苏'
+);
+
+/**
+* 分组 -> 等价手动境界提示词（完整母板结构，走现有校验与注入链路）。
+*
+* 九阶命名、终点文案、阶段推进表按编辑后的分组同步生成，不再套用固定
+* 武侠区块；原提示词里的能力规则、差距口径、题材硬边界与自定义段落
+* 予以保留（旧境界名同步替换为新名）。原提示词为空时，硬边界按当前
+* 题材取（修真题材用仙侠硬边界，其余题材用其默认硬边界）。
+*/
+export const 境界分组转手动提示词 = (
+stages: 境界分组[],
+options?: { 原提示词?: string; 题材模式?: 题材模式类型 | null }
+): string => {
 const labels = stages.flatMap((stage) => stage.标签);
+const labelAt = (level: number): string => labels[境界数值轴.indexOf(level as typeof 境界数值轴[number])] || `累计值${level}`;
 const mapping = 境界数值轴.map((level, index) => `${level} => ${labels[index] || ''}`).join('\n');
-return 归一化或补全境界体系提示词('【境界映射母板】\n' + mapping);
+const 原提示词 = options?.原提示词 || '';
+const 题材模式 = options?.题材模式;
+
+let cursor = 0;
+const groupRanges = stages.map((stage) => {
+const start = 境界数值轴[cursor];
+cursor += stage.标签.length;
+const end = 境界数值轴[cursor - 1];
+return { stage, start, end };
+});
+const 九阶命名 = [
+'- 九阶命名顺序固定：',
+...groupRanges.map(({ stage, start, end }) => (
+start === end
+? `  - ${stage.名称.trim()}（\`${start}\`）`
+: `  - ${stage.名称.trim()}（\`${start}~${end}\`）`
+))
+].join('\n');
+
+// 能力边界：优先保留原提示词的自定义规则（同步旧名）；原规则是武侠
+// 默认文案而当前为修真题材时，改用与新境界名一致的通用口径。
+const 原九阶区块 = 提取境界区块(原提示词, ['九阶命名与能力边界']);
+const abilityStart = 原九阶区块.indexOf('境界能力边界');
+let 能力边界 = abilityStart >= 0? 原九阶区块.slice(abilityStart).trim(): '';
+if (abilityStart >= 0 && !能力边界.startsWith('-')) 能力边界 = `- ${能力边界}`;
+if (能力边界 && 修真题材(题材模式) && /凡俗武道|武侠边界/.test(能力边界)) 能力边界 = '';
+能力边界 = 同步旧境界名称(能力边界, 原提示词, stages) || [
+'- 境界能力边界：',
+`  - ${labelAt(1)}~${labelAt(4)}：强于常人，但仍明显受围攻、地形、资源与伤势压制`,
+`  - ${labelAt(5)}~${labelAt(12)}：成熟好手到地方强者门槛，仍非刀枪不入`,
+`  - ${labelAt(13)}~${labelAt(20)}：攻防转换成熟，可成大势力中坚，但依旧受伤势、资源、围攻与环境约束`,
+`  - ${labelAt(21)}~${labelAt(24)}：一流上位，短时高机动与压制感增强，但仍会疲、会伤、会死`,
+`  - ${labelAt(27)}~${labelAt(43)}：顶尖到顶峰，能左右高端战局，但仍受规则、资源、伤势与同阶制衡`
+].join('\n');
+
+const 差距口径 = 同步旧境界名称(提取境界区块(原提示词, ['境界差距口径']), 原提示词, stages) || [
+'- 累计境界差值统一按以下层次体现：',
+'  - 小差距：`1~2`，体现稳定性、细节和爆发窗口优势',
+'  - 明显差距：`3~5`，低位方需要地利、克制或奇策来弥补',
+'  - 压制差距：`6~9`，正面硬拼通常进入稳弱势',
+'  - 断层差距：`10+`，攻防、续航、掌控力会出现明显代差'
+].join('\n');
+
+const 终点文案 = `- 当前境界文案位于本段终点写法：\`${groupRanges.map(({ stage }) => stage.标签[stage.标签.length - 1]).join(' / ')}\``;
+
+const 阶段段 = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20], [21, 22, 24]];
+const 阶段推进表 = [
+'- 阶段推进统一采用以下跳转表：',
+...阶段段.map((segment) => `  - ${labelAt(segment[0])}~${labelAt(segment[segment.length - 1])}：\`${segment.join('→')}\``)
+].join('\n');
+
+const 大境突破表 = [
+'- 大境突破统一采用以下跳转表：',
+'  - `4→5`', '  - `8→9`', '  - `12→13`', '  - `16→17`',
+'  - `20→21`', '  - `24→27`', '  - `27→33`', '  - `33→43`'
+].join('\n');
+
+let 硬边界 = 提取境界区块(原提示词, ['题材硬边界', '武侠硬边界', '仙侠硬边界', '都市硬边界', '末日硬边界', '能力硬边界', '硬边界']);
+if (硬边界 && 修真题材(题材模式) && /凡俗武道|武侠边界/.test(硬边界)) 硬边界 = '';
+硬边界 = 同步旧境界名称(硬边界, 原提示词, stages);
+if (!硬边界) {
+if (修真题材(题材模式)) {
+硬边界 = 仙侠累计境界硬边界提示词;
+} else {
+const topicPrompt = 构建题材默认境界体系提示词(题材模式);
+硬边界 = (topicPrompt? 提取境界区块(topicPrompt, ['题材硬边界']): '') || 默认累计境界武侠硬边界提示词;
+}
+}
+
+const text = [
+'【境界映射母板】',
+mapping,
+'',
+'【九阶命名与能力边界】',
+九阶命名,
+能力边界,
+'',
+'【境界差距口径】',
+差距口径,
+'',
+'【终点文案】',
+终点文案,
+'',
+'【阶段推进表】',
+阶段推进表,
+'',
+'【大境突破表】',
+大境突破表,
+'',
+'【题材硬边界】',
+硬边界,
+].join('\n');
+// 归一化只重建已知区块，自定义段落在其后补回（同步旧境界名）。
+const normalized = 归一化或补全境界体系提示词(text);
+const customSegments = 提取自定义保留段落(原提示词)
+.map((segment) => 同步旧境界名称(segment, 原提示词, stages))
+.filter((segment) => !normalized.includes(segment.split('\n')[0]));
+return customSegments.length > 0? `${normalized}\n\n${customSegments.join('\n\n')}`: normalized;
 };
 
 const 唯一新境界名 = (stages: 境界分组[]): string => {

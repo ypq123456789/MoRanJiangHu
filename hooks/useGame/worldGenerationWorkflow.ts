@@ -387,7 +387,7 @@ export const 执行世界生成工作流 = async (
             : '';
         const manualRealmPromptIsModePackageFragment = 是否模式包能力片段(normalizedManualRealmPrompt);
         const useManualWorldPrompt = normalizedManualWorldPrompt.length > 0 && !manualWorldPromptIsModePackageFragment;
-        const isXianxiaOpening = effectiveOpeningConfig?.题材模式 === '仙侠';
+        const isXianxiaOpening = effectiveOpeningConfig?.题材模式 === '仙侠' || effectiveOpeningConfig?.题材模式 === '都市修仙' || effectiveOpeningConfig?.题材模式 === '灵气复苏';
         const normalizedWorldExtraRequirement = [
             typeof worldConfig.worldExtraRequirement === 'string' ? worldConfig.worldExtraRequirement.trim() : '',
             manualWorldPromptIsModePackageFragment ? normalizedManualWorldPrompt : '',

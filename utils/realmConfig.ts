@@ -71,7 +71,7 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
             ],
         };
     }
-    if (group === 'urban_xianxia' || group === 'modern') {
+    if (group === 'modern') {
         return {
             levelNames: [
                 '普通人一阶', '普通人二阶', '普通人三阶', '普通人四阶',
@@ -148,7 +148,7 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
             ]
         };
     }
-    if (group === 'xianxia') {
+    if (group === 'xianxia' || group === 'urban_xianxia') {
         return {
             levelNames: [
                 '炼气一层', '炼气二层', '炼气三层', '炼气四层',
@@ -189,7 +189,36 @@ const 按模式获取默认境界配置 = (模式?: 题材模式类型 | null): 
                 { pattern: '元婴|紫府', level: 21 },
                 { pattern: '化神', level: 27 },
                 { pattern: '炼虚', level: 33 },
-                { pattern: '合体|大乘|渡劫', level: 43 }
+                { pattern: '合体|大乘|渡劫', level: 43 },
+                // 老存档兼容：都市修仙/灵气复苏旧默认曾用武侠母板名与现代名，
+                // 已存境界名仍按原累计值解析，不误判境界回退。
+                { pattern: '开脉.*四重|普通人四阶', level: 4 },
+                { pattern: '开脉.*三重|普通人三阶', level: 3 },
+                { pattern: '开脉.*二重|普通人二阶', level: 2 },
+                { pattern: '开脉|普通人', level: 1 },
+                { pattern: '聚息.*四重|熟练者四阶', level: 8 },
+                { pattern: '聚息.*三重|熟练者三阶', level: 7 },
+                { pattern: '聚息.*二重|熟练者二阶', level: 6 },
+                { pattern: '聚息|熟练者', level: 5 },
+                { pattern: '归元.*四重|专家四阶', level: 12 },
+                { pattern: '归元.*三重|专家三阶', level: 11 },
+                { pattern: '归元.*二重|专家二阶', level: 10 },
+                { pattern: '归元|专家', level: 9 },
+                { pattern: '御劲.*四重|骨干四阶', level: 16 },
+                { pattern: '御劲.*三重|骨干三阶', level: 15 },
+                { pattern: '御劲.*二重|骨干二阶', level: 14 },
+                { pattern: '御劲|骨干', level: 13 },
+                { pattern: '化罡.*四重|精英四阶', level: 20 },
+                { pattern: '化罡.*三重|精英三阶', level: 19 },
+                { pattern: '化罡.*二重|精英二阶', level: 18 },
+                { pattern: '化罡|精英', level: 17 },
+                { pattern: '通玄.*圆满|王牌圆满', level: 23 },
+                { pattern: '通玄.*中期|王牌中阶', level: 22 },
+                { pattern: '通玄|王牌', level: 21 },
+                { pattern: '神照', level: 27 },
+                { pattern: '返真', level: 33 },
+                { pattern: '天人', level: 43 },
+                { pattern: '传奇级|城市级|时代级', level: 24 }
             ]
         };
     }

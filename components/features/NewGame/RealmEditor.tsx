@@ -21,6 +21,8 @@ interface Props {
     value: string;
     题材模式?: 题材模式类型 | null;
     onChange: (prompt: string) => void;
+    /** 草稿校验状态上报：无效时向导应阻止下一步/开局，避免带着未生效编辑继续。 */
+    onValidityChange?: (errors: string[]) => void;
 }
 
 const 后缀选项: Array<{ value: 境界后缀风格; label: string }> = [
@@ -38,7 +40,7 @@ const 小按钮样式 = 'px-2 py-1 text-[11px] rounded border border-gray-700 te
  * 编辑结果实时生成等价的手动境界提示词写入上层状态；未编辑时不改动原值，
  * 「恢复题材默认」清空手动提示词回到题材默认体系。
  */
-const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange }) => {
+const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange, onValidityChange }) => {
     const [stages, setStages] = useState<境界分组[]>(() => 读取初始境界分组(value, 题材模式));
     const 已编辑Ref = useRef(false);
     const 上次外部值Ref = useRef(value);
@@ -56,7 +58,7 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange }) => {
         }
         if (外部变化) {
             // 自己编辑回写的值与当前分组等价时不重置，避免输入中途跳动。
-            const 当前生成 = 校验境界分组(stages).length === 0 ? 境界分组转手动提示词(stages) : '';
+            const 当前生成 = 校验境界分组(stages).length === 0 ? 境界分组转手动提示词(stages, { 原提示词: value, 题材模式 }) : '';
             if (value !== 当前生成) {
                 已编辑Ref.current = Boolean(value.trim());
                 setStages(读取初始境界分组(value, 题材模式));
@@ -66,13 +68,18 @@ const RealmEditor: React.FC<Props> = ({ value, 题材模式, onChange }) => {
     }, [value, 题材模式]);
 
     const errors = useMemo(() => 校验境界分组(stages), [stages]);
+
+    useEffect(() => {
+        onValidityChange?.(errors);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [errors]);
     const 总小阶 = stages.reduce((sum, stage) => sum + stage.标签.length, 0);
 
     const 应用编辑 = (next: 境界分组[]) => {
         已编辑Ref.current = true;
         setStages(next);
         if (校验境界分组(next).length === 0) {
-            const prompt = 境界分组转手动提示词(next);
+            const prompt = 境界分组转手动提示词(next, { 原提示词: value, 题材模式 });
             上次外部值Ref.current = prompt;
             onChange(prompt);
         }

@@ -218,6 +218,7 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
     const dayRef = useRef<HTMLDivElement>(null);
     const manualWorldPromptInputRef = useRef<HTMLInputElement>(null);
     const manualRealmPromptInputRef = useRef<HTMLInputElement>(null);
+    const [境界编辑器错误, set境界编辑器错误] = useState<string[]>([]);
     
     const [stats, setStats] = useState<属性结构>(创建默认属性分配);
     const [openingConfig, setOpeningConfig] = useState<OpeningConfig>(默认开局配置);
@@ -1493,6 +1494,10 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
     };
 
     const handleNextStep = () => {
+        if (境界编辑器错误.length > 0) {
+            alert(`境界设置有误，请先修正：${境界编辑器错误.join('')}`);
+            return;
+        }
         if (step === 2 && !校验属性点是否合法()) return;
         if (step === 3 && !校验属性点是否合法()) return;
         setStep((prev) => Math.min(prev + 1, STEPS.length - 1));
@@ -1879,6 +1884,10 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
         if (!effectiveGender.trim()) {
             alert("请先填写角色性别");
             setStep(2);
+            return;
+        }
+        if (!preset && 境界编辑器错误.length > 0) {
+            alert(`境界设置有误，请先修正：${境界编辑器错误.join('')}`);
             return;
         }
         if (!preset && !校验属性点是否合法()) return;
@@ -2405,6 +2414,7 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
                                                     value={worldConfig.manualRealmPrompt}
                                                     题材模式={openingConfig.题材模式}
                                                     onChange={(prompt) => setWorldConfig((prev) => ({ ...prev, manualRealmPrompt: prompt }))}
+                                                    onValidityChange={set境界编辑器错误}
                                                 />
                                                 <details className="rounded-xl border border-gray-800 bg-black/20 px-3 py-2">
                                                     <summary className="text-xs text-gray-400 cursor-pointer select-none">高级：手动境界提示词文本（导入/导出模板）</summary>

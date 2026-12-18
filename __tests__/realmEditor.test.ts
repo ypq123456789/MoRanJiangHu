@@ -13,15 +13,18 @@ import {
     解析境界映射标签
 } from '../utils/realmEditor';
 import { 校验境界体系提示词完整性, 构建同人运行时提示词包 } from '../prompts/runtime/fandom';
+import { 获取境界配置, 获取境界层级 } from '../utils/realmConfig';
 
 const 总小阶 = (stages: ReturnType<typeof 读取初始境界分组>) => stages.reduce((sum, s) => sum + s.标签.length, 0);
 
 describe('境界可视化编辑器', () => {
-    it('都市修仙未自定义时与开局实际生效的默认母板一致，总数 26', () => {
-        const stages = 读取初始境界分组('', '都市修仙');
-        expect(总小阶(stages)).toBe(境界数值点总数);
-        expect(stages[0].名称).toBe('开脉境');
-        expect(校验境界分组(stages)).toEqual([]);
+    it('都市修仙/灵气复苏未自定义时默认修真体系，不回退武侠母板', () => {
+        for (const mode of ['都市修仙', '灵气复苏'] as const) {
+            const stages = 读取初始境界分组('', mode);
+            expect(总小阶(stages)).toBe(境界数值点总数);
+            expect(stages.map((stage) => stage.名称)).toEqual(['炼气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体']);
+            expect(校验境界分组(stages)).toEqual([]);
+        }
     });
 
     it('仙侠默认体系为炼气到合体，炼气 12 小阶', () => {
@@ -31,7 +34,7 @@ describe('境界可视化编辑器', () => {
         expect(stages[0].标签[11]).toBe('炼气圆满');
     });
 
-    it('都市修仙改名练气筑基金丹并新增紫府，生成母板通过完整性校验', () => {
+    it('都市修仙改名并新增紫府，生成母板通过完整性校验且名称全区块同步', () => {
         let stages = 读取初始境界分组('', '都市修仙');
         stages = 重命名境界分组(stages, 0, '练气');
         stages = 重命名境界分组(stages, 1, '筑基');
@@ -44,12 +47,16 @@ describe('境界可视化编辑器', () => {
         expect(总小阶(stages)).toBe(境界数值点总数);
         expect(校验境界分组(stages)).toEqual([]);
 
-        const prompt = 境界分组转手动提示词(stages);
+        const prompt = 境界分组转手动提示词(stages, { 题材模式: '都市修仙' });
         const validation = 校验境界体系提示词完整性(prompt);
         expect(validation.ok).toBe(true);
         const labels = 解析境界映射标签(prompt);
         expect(labels).toContain('紫府');
         expect(labels?.some((label) => label.startsWith('练气'))).toBe(true);
+        // 九阶命名/终点/阶段推进与映射同步，不再残留武侠默认名与硬边界
+        expect(prompt).toContain('紫府');
+        expect(prompt).not.toContain('开脉境');
+        expect(prompt).not.toContain('凡俗武道');
 
         // 提示词层遵循：运行时提示词包的映射母板包含自定义境界
         const bundle = 构建同人运行时提示词包({ realmPrompt: prompt });
@@ -110,5 +117,48 @@ describe('境界可视化编辑器', () => {
         expect(restored.map((s) => s.名称)).toContain('紫府');
         expect(总小阶(restored)).toBe(境界数值点总数);
         expect(校验境界分组(restored)).toEqual([]);
+    });
+
+    it('现代都市等题材默认映射可解析，不回退武侠分组', () => {
+        const stages = 读取初始境界分组('', '现代都市');
+        expect(stages[0].名称).toBe('普通人');
+        expect(总小阶(stages)).toBe(境界数值点总数);
+        const apocalypse = 读取初始境界分组('', '末日丧尸');
+        expect(apocalypse[0].名称).toBe('幸存者');
+    });
+
+    it('导入完整提示词后只改一个境界名，保留原能力规则与硬边界且同步旧名', () => {
+        let stages = 读取初始境界分组('', '仙侠');
+        const original = 境界分组转手动提示词(stages, { 题材模式: '仙侠' })
+            .replace('【题材硬边界】', '【题材硬边界】\n- 自定义硬边界：炼气期不得御剑，筑基后才可短时御器。\n【自定义宗门规则】\n- 炼气弟子每月领取三枚灵石。');
+        stages = 重命名境界分组(stages, 0, '引气');
+        const prompt = 境界分组转手动提示词(stages, { 原提示词: original, 题材模式: '仙侠' });
+        expect(校验境界体系提示词完整性(prompt).ok).toBe(true);
+        expect(prompt).toContain('自定义硬边界：引气期不得御剑');
+        expect(prompt).toContain('【自定义宗门规则】');
+        expect(prompt).toContain('引气弟子每月领取三枚灵石');
+        expect(prompt).not.toContain('炼气一层');
+    });
+
+    it('仙侠默认改名不生成武侠硬边界', () => {
+        let stages = 读取初始境界分组('', '仙侠');
+        stages = 重命名境界分组(stages, 0, '引气');
+        const prompt = 境界分组转手动提示词(stages, { 题材模式: '仙侠' });
+        expect(prompt).not.toContain('凡俗武道');
+        expect(prompt).not.toContain('开脉境');
+        expect(校验境界体系提示词完整性(prompt).ok).toBe(true);
+    });
+
+    it('都市修仙境界配置为修真体系，老存档旧名仍可解析', () => {
+        const cfg = 获取境界配置('都市修仙');
+        expect(cfg.levelNames[0]).toBe('炼气一层');
+        expect(cfg.levelNames).toContain('筑基初期');
+        expect(获取境界层级('开脉境四重', cfg)).toBe(4);
+        expect(获取境界层级('通玄圆满', cfg)).toBe(24);
+        expect(获取境界层级('普通人四阶', cfg)).toBe(4);
+        expect(获取境界层级('紫府', cfg)).toBe(21);
+        const bundle = 构建同人运行时提示词包({ openingConfig: { 题材模式: '都市修仙' } as any });
+        expect(bundle.境界映射母板.mapping[0].label).toBe('炼气一层');
+        expect(bundle.境界母板补丁).not.toContain('开脉境一重');
     });
 });
