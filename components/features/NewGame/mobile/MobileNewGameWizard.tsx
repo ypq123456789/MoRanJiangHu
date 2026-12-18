@@ -57,6 +57,7 @@ import { 获取主剧情接口配置, 接口配置是否可用 } from '../../../
 import { 请求模型文本 } from '../../../../services/ai/chatCompletionClient';
 import { 构建默认技艺 } from '../../../../utils/skillDefaults';
 import { 默认境界母板提示词 } from '../../../../prompts/runtime/fandom';
+import RealmEditor from '../RealmEditor';
 import { 设置键 } from '../../../../utils/settingsSchema';
 import { 根据名称映射天赋抽卡, 根据名称映射抽卡, 补全天赋抽卡名称列表, 补全抽卡名称列表, 天赋抽卡数量, 出身抽卡数量, 抽取天赋卡牌, 抽取卡牌 } from '../../../../utils/talentDraw';
 import {
@@ -217,6 +218,7 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
     const dayRef = useRef<HTMLDivElement>(null);
     const manualWorldPromptInputRef = useRef<HTMLInputElement>(null);
     const manualRealmPromptInputRef = useRef<HTMLInputElement>(null);
+    const [境界编辑器错误, set境界编辑器错误] = useState<string[]>([]);
     
     const [stats, setStats] = useState<属性结构>(创建默认属性分配);
     const [openingConfig, setOpeningConfig] = useState<OpeningConfig>(默认开局配置);
@@ -1492,6 +1494,10 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
     };
 
     const handleNextStep = () => {
+        if (境界编辑器错误.length > 0) {
+            alert(`境界设置有误，请先修正：${境界编辑器错误.join('')}`);
+            return;
+        }
         if (step === 2 && !校验属性点是否合法()) return;
         if (step === 3 && !校验属性点是否合法()) return;
         setStep((prev) => Math.min(prev + 1, STEPS.length - 1));
@@ -1878,6 +1884,10 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
         if (!effectiveGender.trim()) {
             alert("请先填写角色性别");
             setStep(2);
+            return;
+        }
+        if (!preset && 境界编辑器错误.length > 0) {
+            alert(`境界设置有误，请先修正：${境界编辑器错误.join('')}`);
             return;
         }
         if (!preset && !校验属性点是否合法()) return;
@@ -2358,7 +2368,7 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
 
                                             <div className="space-y-3">
                                                 <div className="flex items-center justify-between gap-3">
-                                                    <label className="text-sm text-gray-200 font-bold">手动境界提示词</label>
+                                                    <label className="text-sm text-gray-200 font-bold">境界设置</label>
                                                     <div className="flex items-center gap-2">
                                                         <input
                                                             ref={manualRealmPromptInputRef}
@@ -2400,6 +2410,15 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
                                                         )}
                                                     </div>
                                                 </div>
+                                                <RealmEditor
+                                                    value={worldConfig.manualRealmPrompt}
+                                                    题材模式={openingConfig.题材模式}
+                                                    onChange={(prompt) => setWorldConfig((prev) => ({ ...prev, manualRealmPrompt: prompt }))}
+                                                    onValidityChange={set境界编辑器错误}
+                                                />
+                                                <details className="rounded-xl border border-gray-800 bg-black/20 px-3 py-2">
+                                                    <summary className="text-xs text-gray-400 cursor-pointer select-none">高级：手动境界提示词文本（导入/导出模板）</summary>
+                                                    <div className="pt-3 space-y-2">
                                                 <textarea
                                                     value={worldConfig.manualRealmPrompt}
                                                     onChange={(e) => setWorldConfig((prev) => ({ ...prev, manualRealmPrompt: e.target.value }))}
@@ -2407,6 +2426,8 @@ const MobileNewGameWizard: React.FC<Props> = ({ onComplete, onCancel, loading, a
                                                     className="w-full h-36 bg-black/50 border-2 border-transparent focus:border-wuxia-gold p-3 text-xs text-white outline-none rounded-md transition-all resize-none"
                                                 />
                                                 <div className="text-[11px] text-gray-500">这里会复用现有境界体系完整性校验；结构不全时会直接阻止开局。保存自定义开局方案时也会一并保存。</div>
+                                                    </div>
+                                                </details>
                                             </div>
                                         </div>
                                     </div>
