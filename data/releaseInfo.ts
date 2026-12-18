@@ -28,7 +28,9 @@ export const RELEASE_INFO = {
                 "感谢 jyj 反馈。",
                 "官网：https://msjh.loc.cc/"
             ],
-            "releasePublishedAt": "2026-12-18T06:28:39.749565Z"
+            "releasePublishedAt": "2026-12-18T06:32:44.030635Z",
+            "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630",
+            "apkSize": 6569085
         },
         {
             "versionName": "2.0.59",
@@ -2523,9 +2525,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【超时可调】AI 请求超时上限提升到 1800 秒，开局世界观/境界生成也跟随设置。\n【境界编辑】境界与小阶数量不限，增删境界不再吃掉其他境界的前中后圆满。\n【加载修复】酒馆卡片加载失败后点「重新加载」可真正重试。\n感谢 jyj 反馈。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-18T06:28:39.749565Z",
-    "apkSize": 6561167,
-    "apkSha256": "e25e6933eb100dfa9f5fa02e73078bff977e52e4d21df93669f84f9ef6b4a600"
+    "releasePublishedAt": "2026-12-18T06:32:44.030635Z",
+    "apkSize": 6569085,
+    "apkSha256": "f415104eec784236079647dd33bad05f152ce186772ae5ca45e8b140f3e04630"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
