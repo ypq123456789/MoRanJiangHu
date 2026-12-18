@@ -114,6 +114,10 @@ return labels.map((label, index) => `${anchors[index]} => ${label}`);
 };
 
 const 后缀解析规则: Array<{ pattern: RegExp; style: 境界后缀风格}> = [
+{ pattern: /^(.*?)\d+重$/, style: '重'},
+{ pattern: /^(.*?)\d+层$/, style: '层'},
+{ pattern: /^(.*?)\d+阶$/, style: '阶'},
+{ pattern: /^(.*?)\d+期$/, style: '期'},
 { pattern: /^(.*?)(?:初期|中期|后期|圆满)$/, style: '期'},
 { pattern: /^(.*?)(?:初阶|中阶)$/, style: '阶'},
 { pattern: new RegExp(`^(.*?)(?:${中文数字.join('|')})重$`), style: '重'},
@@ -174,8 +178,9 @@ return 标签列表转境界分组(fromDefault || 境界数值轴.map((level) =>
 export const 校验境界分组 = (stages: 境界分组[]): string[] => {
 const errors: string[] = [];
 if (stages.length === 0) errors.push('至少保留一个境界。');
-const total = stages.reduce((sum, stage) => sum + stage.标签.length, 0);
-if (total > 200) errors.push(`境界小阶总数最多 200，当前 ${total}，请精简。`);
+for (const stage of stages) {
+if (stage.标签.length > 200) errors.push(`境界「${stage.名称.trim() || '未命名'}」小阶最多 200，当前 ${stage.标签.length}，请精简。`);
+}
 const names = new Set<string>();
 const labels = new Set<string>();
 for (const stage of stages) {
@@ -268,7 +273,6 @@ stages: 境界分组[],
 options?: { 原提示词?: string; 题材模式?: 题材模式类型 | null }
 ): string => {
 const labels = stages.flatMap((stage) => stage.标签);
-const anchors = 计算境界标签锚点(labels);
 const mappingLines = 构建境界映射行(labels);
 const labelAt = (level: number): string => {
 const line = mappingLines.find((item) => item.startsWith(`${level} => `));
@@ -278,12 +282,16 @@ const mapping = mappingLines.join('\n');
 const 原提示词 = options?.原提示词 || '';
 const 题材模式 = options?.题材模式;
 
-let cursor = 0;
+// 组范围从映射行取该组标签的最小/最大累计值，与母板映射行口径一致
+// （标签少于 26 时同一标签占多个锚点，范围是带状而非单点）。
+const labelLevels = new Map<string, number[]>();
+for (const line of mappingLines) {
+const matched = line.match(/^(\d+) => (.+)$/);
+if (matched) labelLevels.set(matched[2], [...(labelLevels.get(matched[2]) || []), Number(matched[1])]);
+}
 const groupRanges = stages.map((stage) => {
-const start = anchors[cursor];
-cursor += stage.标签.length;
-const end = anchors[cursor - 1];
-return { stage, start, end };
+const levels = stage.标签.flatMap((label) => labelLevels.get(label) || []);
+return { stage, start: Math.min(...levels), end: Math.max(...levels) };
 });
 const 九阶命名 = [
 '- 九阶命名顺序固定：',

@@ -200,6 +200,7 @@ export const validateVariableReviewCommands = async (prepared: Prepared, command
         baseState: prepared.input.currentState,
         parsedResponse: prepared.response,
         openingConfig: deps.openingConfig,
+        realmConfig: 获取当前境界配置() || 获取境界配置(deps.openingConfig?.题材模式, deps.openingConfig?.modeRuntimeProfile),
         npcNameContext: nameContext,
         beforeSocial: prepared.beforeState?.社交,
         reviewNotes: prepared.reviewContext.reviewNotes

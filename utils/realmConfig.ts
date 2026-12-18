@@ -325,18 +325,29 @@ export const 合并存档境界母板配置 = (base: 境界配置, realmPrompt?:
     const text = typeof realmPrompt === 'string' ? realmPrompt : '';
     const block = text.match(/【境界映射母板】([\s\S]*?)(?=\n【|$)/)?.[1] || '';
     if (!block) return base;
-    const entries: Array<{ level: number; label: string }> = [];
+    const axis = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 27, 33, 43];
+    const axisSet = new Set(axis);
+    const rawEntries: Array<{ level: number; label: string }> = [];
     for (const line of block.split('\n')) {
-        const matched = line.trim().match(/^-?\s*(\d{1,2})\s*(?:=>|=|:|：)\s*(.+)$/);
+        const matched = line.trim().match(/^-?\s*(\d{1,3})\s*(?:=>|=|:|：)\s*(.+)$/);
         if (!matched) continue;
         const level = Number(matched[1]);
         const label = (matched[2] || '').trim();
         if (!Number.isFinite(level) || !label) continue;
-        const last = entries[entries.length - 1];
-        if (last && last.label === label && last.level !== level) continue;
-        entries.push({ level, label });
+        // 锚点必须是固定数值轴上的合法值，出现轴外数值视为母板不完整。
+        if (!axisSet.has(level)) return base;
+        rawEntries.push({ level, label });
     }
-    if (entries.length < 3) return base;
+    // 折叠前先验 26 个锚点齐全；完整母板只有一两个不同标签也合法。
+    const presentLevels = new Set(rawEntries.map((item) => item.level));
+    if (axis.some((level) => !presentLevels.has(level))) return base;
+    const entries: Array<{ level: number; label: string }> = [];
+    for (const item of rawEntries) {
+        const last = entries[entries.length - 1];
+        if (last && last.label === item.label) continue;
+        entries.push(item);
+    }
+    if (entries.length === 0) return base;
     const customLabels = entries.map((item) => item.label);
     const customSet = new Set(customLabels);
     const keptBase = base.levelNames

@@ -214,4 +214,37 @@ describe('境界可视化编辑器', () => {
         );
         expect(issues).toHaveLength(1);
     });
+
+    it('CodeRabbit 回归：锚点不全/轴外数值不合并，完整母板一两个标签合法', () => {
+        const base = 获取境界配置('都市修仙');
+        const incomplete = '【境界映射母板】\n1 => 甲\n2 => 乙\n3 => 丙';
+        expect(合并存档境界母板配置(base, incomplete)).toBe(base);
+        const axis = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,24,27,33,43];
+        const offAxis = '【境界映射母板】\n' + axis.map((l) => `${l} => 甲`).join('\n') + '\n99 => 乙';
+        expect(合并存档境界母板配置(base, offAxis)).toBe(base);
+        const twoLabels = '【境界映射母板】\n' + axis.map((l, i) => `${l} => ${i < 13 ? '凡人' : '仙人'}`).join('\n');
+        const cfg = 合并存档境界母板配置(base, twoLabels);
+        expect(cfg.customLevelNames).toEqual(['凡人', '仙人']);
+        expect(获取境界层级('仙人', cfg)).toBe(14);
+    });
+
+    it('CodeRabbit 回归：标签少于 26 时九阶命名范围与映射行一致', () => {
+        const stages = ['甲境', '乙境', '丙境'].map((name) => 创建境界分组(name, '无', 1));
+        const prompt = 境界分组转手动提示词(stages, { 题材模式: '武侠' });
+        expect(prompt).toContain('甲境（`1~9`）');
+        expect(prompt).toContain('乙境（`10~18`）');
+        expect(prompt).toContain('丙境（`19~43`）');
+    });
+
+    it('CodeRabbit 回归：200 上限按每境计，51 境×4 小阶合法；27 小阶阿拉伯后缀回读不拆组', () => {
+        const many = Array.from({ length: 51 }, (_, i) => 创建境界分组(`境界${i + 1}号`, '期', 4));
+        expect(校验境界分组(many)).toEqual([]);
+        const big = [创建境界分组('炼气', '重', 27)];
+        expect(big[0].标签[26]).toBe('炼气27重');
+        const prompt = 境界分组转手动提示词(big, { 题材模式: '仙侠' });
+        const restored = 读取初始境界分组(prompt, '仙侠');
+        expect(restored).toHaveLength(1);
+        expect(restored[0].名称).toBe('炼气');
+        expect(restored[0].标签).toHaveLength(27);
+    });
 });
