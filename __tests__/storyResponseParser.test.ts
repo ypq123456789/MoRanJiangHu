@@ -1206,3 +1206,55 @@ describe('storyResponseParser', () => {
     });
 
 });
+
+describe('孤立闭合标签残片', () => {
+    it('剥掉正文末尾无开标签的闭合标签残片', () => {
+        const parsed = parseStoryRawText([
+            '<正文>',
+            '【旁白】差役三人上楼敲门喝问，暂未露面。</掌白>',
+            '</正文>',
+            '<短期记忆>差役上楼敲门。</短期记忆>'
+        ].join('\n'), { validateDialogueFormat: false });
+        expect(parsed.logs).toEqual([
+            { sender: '旁白', text: '差役三人上楼敲门喝问，暂未露面。' }
+        ]);
+    });
+});
+
+describe('正文之后的 thinking 不吞正文（ASk 格式误报）', () => {
+    const 长正文 = Array.from({ length: 30 }, (_, i) => `【旁白】第${i}段叙事内容，人物在客栈中行动交谈，环境细节丰富完整。`).join('\n');
+    const 正文字符数 = (logs: Array<{ text: string }>) => logs.map(l => l.text).join('').replace(/\s/g, '').length;
+
+    it('正文之后有复核 thinking 时正文完整提取', () => {
+        const parsed = parseStoryRawText([
+            '<thinking>先思考剧情走向。</thinking>',
+            '<正文>', 长正文, '</正文>',
+            '<thinking>复核：格式无误，字数达标。</thinking>',
+            '<短期记忆>主角在客栈交谈。</短期记忆>',
+            '<行动选项>A. 继续交谈</行动选项>'
+        ].join('\n'), { validateDialogueFormat: false });
+        expect(正文字符数(parsed.logs)).toBeGreaterThan(800);
+        expect(parsed.shortTerm).toContain('客栈交谈');
+    });
+
+    it('thinking 包裹正文且闭合落在正文之后时正文完整提取', () => {
+        const parsed = parseStoryRawText([
+            '<thinking>思考中直接开始写：',
+            '<正文>', 长正文, '</正文>',
+            '<短期记忆>主角在客栈交谈。</短期记忆>',
+            '</thinking>',
+            '【旁白】夜色渐深，众人散去。'
+        ].join('\n'), { validateDialogueFormat: false });
+        expect(正文字符数(parsed.logs)).toBeGreaterThan(800);
+    });
+
+    it('正常前置 thinking 仍被剥离、正文不受影响', () => {
+        const parsed = parseStoryRawText([
+            '<thinking>思考若干。</thinking>',
+            '<正文>', 长正文, '</正文>',
+            '<短期记忆>主角在客栈交谈。</短期记忆>'
+        ].join('\n'), { validateDialogueFormat: false });
+        expect(正文字符数(parsed.logs)).toBeGreaterThan(800);
+        expect(parsed.thinking_pre).toContain('思考若干');
+    });
+});

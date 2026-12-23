@@ -439,6 +439,9 @@ const 清理正文残留协议内容 = (body: string): string => {
         const escapedTag = 转义正则片段(tag);
         stripped = stripped.replace(new RegExp(`<\\s*${escapedTag}\\s*>[\\s\\S]*?<\\s*/\\s*${escapedTag}\\s*>`, 'gi'), '\n');
     }
+    // 模型偶尔在正文末尾留下无开标签的孤立闭合标签（如把旁白写成 </掌白>），
+    // 这类残片不是叙事内容，直接剥掉，避免原样显示给玩家。
+    stripped = stripped.replace(/<\s*\/\s*[\u3400-\u9fff]{1,16}\s*>/g, '');
     const lines: string[] = [];
     for (const rawLine of stripped.split('\n')) {
         const line = rawLine.trim();
@@ -720,7 +723,14 @@ export const 提取首尾思考区段 = (text: string): { thinking: string; text
     const thinkingCloseRegex = /<\s*\/\s*(thinking|think)\s*>/gi;
     let closeMatch: RegExpExecArray | null = null;
     let lastThinkingCloseMatch: RegExpExecArray | null = null;
+    // 只认 <正文> 之前的 thinking 闭合作为思考区边界：模型/预设在正文之后再输出
+    // 复核 thinking（或 thinking 闭合落在正文之后）时，旧实现取最后一个闭合切分，
+    // 会把整段正文吞进思考区，只剩尾巴残片，误报正文过短/标签缺少（ASk 现场：
+    // 原始响应 10984 字，提取正文仅 16 字）。正文之后的 thinking 留在尾段，
+    // 由标签协议解析按普通区块处理，不影响正文提取。
+    const firstBodyOpenIndex = source.search(/<\s*正文\s*>/i);
     while ((closeMatch = thinkingCloseRegex.exec(source)) !== null) {
+        if (firstBodyOpenIndex >= 0 && closeMatch.index > firstBodyOpenIndex) break;
         lastThinkingCloseMatch = closeMatch;
     }
     if (lastThinkingCloseMatch && typeof lastThinkingCloseMatch.index === 'number') {
