@@ -135,8 +135,44 @@ const parseLineCommands = (text: string): TavernCommand[] | null => {
 };
 
 const completeFinishReasons = new Set(['stop', 'stop_sequence', 'end_turn', 'done', 'complete', 'completed']);
-const thinkingBlock = /^<\s*(thinking|think)\s*>([\s\S]*?)<\s*\/\s*\1\s*>\s*/iu;
-const thinkingTag = /<\s*\/?\s*(?:thinking|think)(?=\s|>|$)/iu;
+const thinkingTagToken = /<\s*(\/?)\s*(?:thinking|think)\s*>/giu;
+// 前置思考区按平衡计数剥离：模型在思考里举例/嵌套 thinking 标签时，
+// 非贪婪匹配会把内层闭合误认成思考区结束，随后又因内部残留标签整批拒绝。
+// 深度归零处才是真边界；始终不归零（内层未闭合吞掉命令区）仍拒绝。
+const stripLeadingThinkingBlocks = (text: string): string | null => {
+    let rest = text;
+    for (;;) {
+        const opening = /^<\s*(?:thinking|think)\s*>/iu.exec(rest);
+        if (!opening) return rest;
+        let depth = 0;
+        let end = -1;
+        for (const token of rest.matchAll(thinkingTagToken)) {
+            depth += token[1] ? -1 : 1;
+            if (depth === 0) { end = token.index + token[0].length; break; }
+            if (depth < 0) break;
+        }
+        if (end < 0) return null;
+        rest = rest.slice(end).trimStart();
+    }
+};
+// 命令区之后的事后复核 thinking 同理剥离（须平衡闭合且其后无其他内容），
+// 未闭合或夹带其他文字时不剥，仍由后续协议校验拒绝。
+const stripTrailingThinkingBlocks = (text: string): string => {
+    let rest = text.trimEnd();
+    for (;;) {
+        if (!/<\s*\/\s*(?:thinking|think)\s*>$/iu.test(rest)) return rest;
+        let depth = 0;
+        let start = -1;
+        const tokens = [...rest.matchAll(thinkingTagToken)];
+        for (let i = tokens.length - 1; i >= 0; i -= 1) {
+            depth += tokens[i][1] ? 1 : -1;
+            if (depth === 0) { start = tokens[i].index; break; }
+            if (depth < 0) break;
+        }
+        if (start < 0) return rest;
+        rest = rest.slice(0, start).trimEnd();
+    }
+};
 const protocolTag = /<\s*\/?\s*(?:说明|校准说明|校准报告|命令|think(?:ing)?)(?=\s|>|$)/iu;
 
 type OpeningReplyEnd = { sawDone: boolean; finishReason?: string };
@@ -158,11 +194,9 @@ const readClosedCommandBlock = (rawText: string, end?: OpeningReplyEnd, allowCom
     }
     if (!rawText.trim()) return { reason: 'AI 返回空响应，没有可校验的变量命令。' };
     const withoutHtmlComments = stripVariableOuterHtmlComments(rawText);
-    let text = withoutHtmlComments.trim();
-    for (let block = thinkingBlock.exec(text); block; block = thinkingBlock.exec(text)) {
-        if (thinkingTag.test(block[2])) return { reason: '思考标签嵌套或没有正确配对，无法确认命令区块的起点。' };
-        text = text.slice(block[0].length);
-    }
+    const strippedLeading = stripLeadingThinkingBlocks(withoutHtmlComments.trim());
+    if (strippedLeading === null) return { reason: '思考标签嵌套或没有正确配对，无法确认命令区块的起点。' };
+    const text = stripTrailingThinkingBlocks(strippedLeading);
     // 命令块结尾缺 </命令> 时与 inspectVariableCommandBlock 同口径容错补闭合。
     const tagged = /^<(说明|校准说明|校准报告)>([\s\S]*?)<\/\1>\s*<命令>([\s\S]*?)(?:<\/命令>)?$/u.exec(text);
     let block = tagged && !protocolTag.test(tagged[2]) ? tagged[3] : undefined;
