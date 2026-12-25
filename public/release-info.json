@@ -21,7 +21,9 @@
         "感谢 josnake1903 反馈。",
         "官网：https://msjh.loc.cc/"
       ],
-      "releasePublishedAt": "2026-12-25T01:12:57.831190Z"
+      "releasePublishedAt": "2026-12-25T01:17:34.523987Z",
+      "apkSha256": "7c4e5551b185422872fba9e1fd16e1e6881c8b7e38de9f6eebef9172b1e456c1",
+      "apkSize": 6574823
     },
     {
       "versionName": "2.0.65",
@@ -2634,7 +2636,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【开局变量】模型思考区嵌套或举例 thinking 标签时不再误拒整批开局变量，3.8 等模型跑开局成功率恢复。\n感谢 josnake1903 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-25T01:12:57.831190Z",
+  "releasePublishedAt": "2026-12-25T01:17:34.523987Z",
   "apkSize": 6574459,
   "apkSha256": "ab97c316c668e0fe6d173e5547bf25afbac232007ade813adbeb5fcd591e3f42"
 }
