@@ -158,20 +158,24 @@ const stripLeadingThinkingBlocks = (text: string): string | null => {
 // 命令区之后的事后复核 thinking 同理剥离（须平衡闭合且其后无其他内容），
 // 未闭合或夹带其他文字时不剥，仍由后续协议校验拒绝。
 const stripTrailingThinkingBlocks = (text: string): string => {
-    let rest = text.trimEnd();
-    for (;;) {
-        if (!/<\s*\/\s*(?:thinking|think)\s*>$/iu.test(rest)) return rest;
-        let depth = 0;
-        let start = -1;
-        const tokens = [...rest.matchAll(thinkingTagToken)];
-        for (let i = tokens.length - 1; i >= 0; i -= 1) {
-            depth += tokens[i][1] ? 1 : -1;
-            if (depth === 0) { start = tokens[i].index; break; }
-            if (depth < 0) break;
+    const rest = text.trimEnd();
+    if (!/<\s*\/\s*(?:thinking|think)\s*>$/iu.test(rest)) return rest;
+    // 标签只收集一次，反向连续确定可剥离边界，避免多区段时重复扫描。
+    const tokens = [...rest.matchAll(thinkingTagToken)];
+    let depth = 0;
+    let boundary = rest.length;
+    let stripStart = -1;
+    for (let i = tokens.length - 1; i >= 0; i -= 1) {
+        const token = tokens[i];
+        if (depth === 0 && rest.slice(token.index + token[0].length, boundary).trim()) break;
+        depth += token[1] ? 1 : -1;
+        if (depth < 0) break;
+        if (depth === 0) {
+            stripStart = token.index;
+            boundary = token.index;
         }
-        if (start < 0) return rest;
-        rest = rest.slice(0, start).trimEnd();
     }
+    return stripStart < 0 ? rest : rest.slice(0, stripStart).trimEnd();
 };
 const protocolTag = /<\s*\/?\s*(?:说明|校准说明|校准报告|命令|think(?:ing)?)(?=\s|>|$)/iu;
 
