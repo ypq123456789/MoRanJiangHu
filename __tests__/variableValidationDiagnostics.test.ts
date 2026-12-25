@@ -137,6 +137,25 @@ describe('开局变量的失败原因', () => {
         expect(inspectOpeningVariableReply(response, [])).toEqual({ reason: expect.stringMatching(message) });
     });
 
+    it('前置思考区内嵌套/举例 thinking 标签按平衡计数剥离，不误拒正式命令', () => {
+        const expected = [{ action: 'set', key: '角色.年龄', value: 21 }] as const;
+        const tail = '<说明>校准</说明><命令>set 角色.年龄 = 21</命令>';
+        for (const raw of [
+            `<thinking>外<thinking>内</thinking>续</thinking>${tail}`,
+            `<thinking>格式如 <thinking>示例</thinking> 这样</thinking>${tail}`,
+            `<thinking>外<think>内</think>续</thinking>${tail}`,
+            `${tail}<thinking>复核<thinking>内</thinking></thinking>`
+        ]) expect(inspectOpeningVariableReply(raw, [...expected])).toEqual({ slots: [{ command: expected[0] }] });
+    });
+
+    it('思考区内层未闭合吞掉命令区时仍拒绝，不把思考示例当正式命令', () => {
+        const tail = '<说明>校准</说明><命令>set 角色.年龄 = 21</命令>';
+        expect(inspectOpeningVariableReply(`<thinking>外<thinking>内未闭合</thinking>${tail}`, []))
+            .toEqual({ reason: expect.stringContaining('思考标签嵌套') });
+        expect(inspectOpeningVariableReply(`<thinking>想${tail}</thinking>`, []))
+            .toEqual({ reason: expect.stringContaining('没有可单独识别') });
+    });
+
     it('语法不完整时指出失败行，而非静默使用已解析的合法子集', () => {
         const reply = tagged('set 角色.年龄 = 20\n坏行');
         expect(inspectOpeningVariableReply(reply, [{ action: 'set', key: '角色.年龄', value: 20 }]))
