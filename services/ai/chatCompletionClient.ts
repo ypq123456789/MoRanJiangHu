@@ -9,6 +9,7 @@ import { supportsVariableReviewTopP } from '../../utils/variableReviewSampling';
 import { 从残片抢救文本, 终局宽限毫秒, type 流活动种类 } from './streamResilience';
 import { 构建http本地服务提示 } from '../../utils/httpLocalServiceHint';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
+import { 确保Nova令牌已就绪 } from '../../utils/novaClientToken';
 import {
     构建Anthropic端点,
     构建Anthropic请求体,
@@ -3263,6 +3264,7 @@ export const 请求模型文本 = async (
         onContinuationPrefix?: (snapshot: 文本补全续接快照) => void;
     }
 ): Promise<string> => {
+    await 确保Nova令牌已就绪(apiConfig.baseUrl);
     const noRetry = options.variableReviewSampling || options.disableAutoRetry;
     if (!文本接口支持限制补写输出(apiConfig)) {
         return 带重试执行('请求模型文本(gemini-interactions)', async () => {
@@ -3765,6 +3767,7 @@ export const 请求模型工具轮次 = async (
     }
 ): Promise<工具轮次响应结果> => {
     if (!apiConfig.apiKey) throw new Error('Missing API Key');
+    await 确保Nova令牌已就绪(apiConfig.baseUrl);
     if (是否Anthropic原生接口配置(apiConfig)) {
         return 请求Anthropic工具轮次(apiConfig, messages, options);
     }

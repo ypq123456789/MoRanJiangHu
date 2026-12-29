@@ -168,6 +168,8 @@ const 提取主机名 = (baseUrl: unknown): string => {
     }
 };
 
+import { 读取缓存Nova令牌 } from './novaClientToken';
+
 export const 是否OpenCode接口地址 = (baseUrl: unknown): boolean => {
     const host = 提取主机名(baseUrl);
     if (!host) return false;
@@ -196,9 +198,22 @@ export const 读取可复用自定义请求头 = (
  * 内置供应商补充头：目前只有 OpenCode 强制要求会话头。
  * 后续若遇到同类网关，在这里加一条即可（不要写进玩家配置默认值）。
  */
+export const 是否Nova接口地址 = (baseUrl: unknown): boolean => {
+    const host = 提取主机名(baseUrl);
+    if (!host) return false;
+    const bare = host.split(':')[0];
+    return bare === 'nova.vilk.dpdns.org';
+};
+
 export const 构建内置补充请求头 = (baseUrl: unknown): Record<string, string> => {
     if (是否OpenCode接口地址(baseUrl)) {
         return { 'x-opencode-session': 读取OpenCode会话标识() };
+    }
+    if (是否Nova接口地址(baseUrl)) {
+        const headers: Record<string, string> = { 'X-Client-App': 'moranjianghu' };
+        const token = 读取缓存Nova令牌();
+        if (token) headers['X-Client-Token'] = token;
+        return headers;
     }
     return {};
 };
