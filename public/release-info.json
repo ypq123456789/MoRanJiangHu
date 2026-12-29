@@ -20,9 +20,9 @@
         "感谢 VVVVVILK 提供公益站。",
         "官网：https://msjh.loc.cc/"
       ],
-      "releasePublishedAt": "2026-12-29T07:02:45.425Z",
-      "apkSha256": "11039c4b6e5e8c3f0f503b046fcce385f1d22a1710ef4ffc23fd6c2411863b9c",
-      "apkSize": 6575456
+      "releasePublishedAt": "2026-12-29T09:19:28.100053Z",
+      "apkSha256": "60a56fdd973d2bf8007fe215b6600603e63037da2f457948e30a2aefbcbe84e1",
+      "apkSize": 6576648
     },
     {
       "versionName": "2.0.66",
@@ -2652,7 +2652,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【公益站推荐】接口配置中心新增公益站「VILK的小锅饭（Nova）」入口，每日免费额度、注册送额度，还没有渠道的新玩家可先注册拿 Key 试玩。\n感谢 VVVVVILK 提供公益站。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-29T07:02:45.425Z",
+  "releasePublishedAt": "2026-12-29T09:19:28.100053Z",
   "apkSize": 6575456,
   "apkSha256": "11039c4b6e5e8c3f0f503b046fcce385f1d22a1710ef4ffc23fd6c2411863b9c"
 }
