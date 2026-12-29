@@ -168,6 +168,8 @@ const 提取主机名 = (baseUrl: unknown): string => {
     }
 };
 
+import { 读取缓存Nova令牌, 确保Nova令牌已就绪 } from './novaClientToken';
+
 export const 是否OpenCode接口地址 = (baseUrl: unknown): boolean => {
     const host = 提取主机名(baseUrl);
     if (!host) return false;
@@ -196,9 +198,23 @@ export const 读取可复用自定义请求头 = (
  * 内置供应商补充头：目前只有 OpenCode 强制要求会话头。
  * 后续若遇到同类网关，在这里加一条即可（不要写进玩家配置默认值）。
  */
+export const 是否Nova接口地址 = (baseUrl: unknown): boolean => {
+    try {
+        return new URL(String(baseUrl ?? '')).hostname.toLowerCase() === 'nova.vilk.dpdns.org';
+    } catch {
+        return false;
+    }
+};
+
 export const 构建内置补充请求头 = (baseUrl: unknown): Record<string, string> => {
     if (是否OpenCode接口地址(baseUrl)) {
         return { 'x-opencode-session': 读取OpenCode会话标识() };
+    }
+    if (是否Nova接口地址(baseUrl)) {
+        const headers: Record<string, string> = { 'X-Client-App': 'moranjianghu' };
+        const token = 读取缓存Nova令牌();
+        if (token) headers['X-Client-Token'] = token;
+        return headers;
     }
     return {};
 };
@@ -227,4 +243,15 @@ export const 构建模型列表请求头 = (params: {
         合并请求头(base, 构建内置补充请求头(baseUrl)),
         解析自定义请求头(params.自定义请求头)
     );
+};
+
+/** 模型列表请求头（先确保 Nova 令牌就绪，领不到时降级只带标识头）。 */
+export const 构建模型列表请求头已就绪 = async (params: {
+    baseUrl: unknown;
+    apiKey: unknown;
+    供应商?: unknown;
+    自定义请求头?: unknown;
+}): Promise<Record<string, string>> => {
+    await 确保Nova令牌已就绪(typeof params.baseUrl === 'string' ? params.baseUrl : undefined);
+    return 构建模型列表请求头(params);
 };

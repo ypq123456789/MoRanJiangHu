@@ -1,6 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { 构建OpenAI兼容模型列表候选地址 } from './apiConfig';
 import { 构建模型列表请求头 } from './customRequestHeaders';
+import { 确保Nova令牌已就绪 } from './novaClientToken';
 import { 是否原生Capacitor环境 } from './nativeRuntime';
 import { readReviewModelCapacity, type ReviewModelCapacity } from './variableReviewBudget';
 import { 构建http本地服务提示 } from './httpLocalServiceHint';
@@ -22,6 +23,7 @@ export const 获取OpenAI兼容模型元数据 = async (config: 模型列表获�
         throw new Error('请先填写当前配置的 API Key 和 Base URL');
     }
 
+    await 确保Nova令牌已就绪(baseUrl);
     const candidateUrls = 构建OpenAI兼容模型列表候选地址(baseUrl);
     // 与对话请求共用同一套补头逻辑：否则会出现「模型列表能拉、一生成就 400」的怪现象
     // （OpenCode 等网关按请求头做校验，缺 x-opencode-session 直接拒绝）。
