@@ -1,6 +1,6 @@
 {
-  "versionCode": 785,
-  "versionName": "2.0.66",
+  "versionCode": 786,
+  "versionName": "2.0.67",
   "releaseChannel": "stable",
   "releaseNotes": [
     "【开局变量】模型思考区嵌套或举例 thinking 标签时不再误拒整批开局变量，3.8 等模型跑开局成功率恢复。",
@@ -2631,12 +2631,12 @@
   "multiDeviceSyncGuideUrl": "https://msjh.loc.cc/tutorials.html#sync",
   "tutorialsUrl": "https://msjh.loc.cc/tutorials.html",
   "changes": [
-    "【开局变量】模型思考区嵌套或举例 thinking 标签时不再误拒整批开局变量，3.8 等模型跑开局成功率恢复。",
-    "感谢 josnake1903 反馈。",
+    "【公益站推荐】接口配置中心新增公益站「VILK的小锅饭（Nova）」入口，每日免费额度、注册送额度，还没有渠道的新玩家可先注册拿 Key 试玩。",
+    "感谢 VVVVVILK 提供公益站。",
     "官网：https://msjh.loc.cc/"
   ],
-  "notes": "【开局变量】模型思考区嵌套或举例 thinking 标签时不再误拒整批开局变量，3.8 等模型跑开局成功率恢复。\n感谢 josnake1903 反馈。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2026-12-25T01:17:34.523987Z",
+  "notes": "【公益站推荐】接口配置中心新增公益站「VILK的小锅饭（Nova）」入口，每日免费额度、注册送额度，还没有渠道的新玩家可先注册拿 Key 试玩。\n感谢 VVVVVILK 提供公益站。\n官网：https://msjh.loc.cc/",
+  "releasePublishedAt": "2026-12-29T06:58:48.983Z",
   "apkSize": 6574459,
   "apkSha256": "ab97c316c668e0fe6d173e5547bf25afbac232007ade813adbeb5fcd591e3f42"
 }
