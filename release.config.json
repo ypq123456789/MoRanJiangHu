@@ -1,10 +1,9 @@
 {
-  "versionCode": 786,
-  "versionName": "2.0.67",
+  "versionCode": 787,
+  "versionName": "2.0.68",
   "releaseChannel": "stable",
   "releaseNotes": [
-    "【公益站推荐】接口配置中心新增公益站「VILK的小锅饭（Nova）」入口，每日免费额度、注册送额度，还没有渠道的新玩家可先注册拿 Key 试玩。",
-    "感谢 VVVVVILK 提供公益站。",
+    "【公益站】使用 VILK 小锅饭（Nova）渠道时，客户端会自动带来源标识与短期令牌，方便站长识别墨色江湖玩家并放宽限流；其他渠道不受影响。",
     "官网：https://msjh.loc.cc/"
   ],
   "releaseHistory": [
