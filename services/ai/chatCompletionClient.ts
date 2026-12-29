@@ -3388,6 +3388,7 @@ export const 请求模型文本 = async (
                 // 仅追加会拼出两个连续 assistant，部分兼容接口会拒绝或错误解释后面的反馈。
                 const serialized = { ...result.serialized, messages: [...去除续接末尾预填充(result.serialized.messages), ...wireSuffix] };
                 // 调用方需要识别明确的上下文或角色协议拒绝；只透传有限详情，不写入日志。
+                await 确保Nova令牌已就绪(apiConfig.baseUrl);
                 const continued = await 带重试执行('请求模型文本(续接)',
                     () => 发送文本请求([...prefix, ...suffix], signal, { stream: false, onStreamEnd: onEnd }, 1024, {
                         upstreamOutput: options.upstreamOutput,

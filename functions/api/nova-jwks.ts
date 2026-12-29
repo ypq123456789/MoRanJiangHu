@@ -34,39 +34,23 @@ function parsePrivateJwk(raw?: string): JsonWebKey | null {
 
 export async function 构建NovaJwks(env: NovaJwksEnv): Promise<Response> {
   const privateJwk = parsePrivateJwk(env.NOVA_TOKEN_PRIVATE_JWK);
-  if (!privateJwk) {
+  if (!privateJwk || !privateJwk.x || !privateJwk.y) {
     return jsonResponse(
       { error: 'nova token not configured' },
-      {
-        status: 503,
-        headers: { 'Cache-Control': 'no-store' },
-      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-
-  const privateKey = await crypto.subtle.importKey(
-    'jwk',
-    privateJwk,
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign'],
-  );
-  const publicJwk = await crypto.subtle.exportKey('jwk', privateKey);
-  delete publicJwk.d;
-  publicJwk.key_ops = undefined;
-  publicJwk.ext = undefined;
-  publicJwk.kid = KID;
-  publicJwk.use = 'sig';
-  publicJwk.alg = 'ES256';
-
-  return jsonResponse(
-    { keys: [publicJwk] },
-    {
-      headers: {
-        'Cache-Control': 'public, max-age=3600',
-      },
-    },
-  );
+  const publicJwk: JsonWebKey = {
+    kty: privateJwk.kty,
+    crv: privateJwk.crv,
+    x: privateJwk.x,
+    y: privateJwk.y,
+    kid: KID,
+    use: 'sig',
+    alg: 'ES256',
+  };
+  await crypto.subtle.importKey('jwk', publicJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  return jsonResponse({ keys: [publicJwk] }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
 }
 
 export async function onRequestOptions(): Promise<Response> {
