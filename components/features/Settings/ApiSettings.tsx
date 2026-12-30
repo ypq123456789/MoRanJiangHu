@@ -657,20 +657,6 @@ const ApiSettings: React.FC<Props> = ({ settings, onSave }) => {
                 <h3 className="text-xl font-bold font-serif text-wuxia-gold">接口配置中心</h3>
                 <div className="mt-1 text-xs text-gray-400">这里只保留主接口连接与主剧情模型设置；功能模型请到对应独立页面管理。</div>
             </div>
-            <div className="rounded-md border border-wuxia-gold/25 bg-black/30 p-4 [html[data-theme='day']_&]:border-amber-700/30 [html[data-theme='day']_&]:bg-amber-50">
-                <div className="text-sm font-bold text-wuxia-gold [html[data-theme='day']_&]:text-amber-800">公益站推荐 · VILK的小锅饭（Nova）</div>
-                <div className="mt-1 text-xs leading-5 text-gray-300 [html[data-theme='day']_&]:text-gray-700">
-                    站长 VVVVVILK 的公益共享站，每日免费额度、注册送额度（以站内说明为准）。还没有渠道的新玩家可以先去注册拿 Key，再回来填到下方接口配置里试玩。
-                </div>
-                <a
-                    href="https://nova.vilk.dpdns.org/?v=2"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-block break-all text-xs font-bold text-wuxia-cyan underline decoration-wuxia-cyan/50 underline-offset-2 hover:text-cyan-200 [html[data-theme='day']_&]:text-cyan-800"
-                >
-                    https://nova.vilk.dpdns.org/?v=2
-                </a>
-            </div>
             {saveError && (
                 <div role="alert" className="rounded border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
                     {saveError}
