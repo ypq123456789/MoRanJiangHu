@@ -2653,9 +2653,9 @@ export const RELEASE_INFO = {
         "官网：https://msjh.loc.cc/"
     ],
     "notes": "【公益站推荐】接口配置中心新增公益站「VILK的小锅饭（Nova）」入口，每日免费额度、注册送额度，还没有渠道的新玩家可先注册拿 Key 试玩。\n感谢 VVVVVILK 提供公益站。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2026-12-29T09:19:28.100053Z",
-    "apkSize": 6575456,
-    "apkSha256": "11039c4b6e5e8c3f0f503b046fcce385f1d22a1710ef4ffc23fd6c2411863b9c"
+    "releasePublishedAt": "2026-12-30T15:15:28.968426Z",
+    "apkSize": 6575948,
+    "apkSha256": "04d9787c22aa1fed55359b91682f0fb39109f5cbd6e72563e7a8711359d061cc"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
