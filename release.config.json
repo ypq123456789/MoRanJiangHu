@@ -2654,7 +2654,7 @@
     "【兼容】修复 Gemini 别名渠道开局报 400（Requests ending with a model turn）的问题，改名模型与锁格式预设也能正常开局。",
     "官网：https://msjh.loc.cc/"
   ],
-  "releasePublishedAt": "2026-12-30T15:15:28.968426Z",
-  "apkSize": 6575948,
-  "apkSha256": "04d9787c22aa1fed55359b91682f0fb39109f5cbd6e72563e7a8711359d061cc"
+  "releasePublishedAt": "2027-01-01T12:01:26.692Z",
+  "apkSize": 6576363,
+  "apkSha256": "0a954b70fc4f2eeb3247fc12979eab16789a834a5bd18e7ac6d3b0bf8249094f"
 }
