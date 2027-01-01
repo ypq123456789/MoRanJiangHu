@@ -619,7 +619,16 @@ export const 应用Gemini尾部Model回合修正 = (
     if (解析请求协议类型(apiConfig) !== 'openai') return messages;
     // 是否Gemini接口地址 的定义在本函数之后，这里内联同样的地址判定，避免依赖声明顺序。
     const baseUrl = (apiConfig.baseUrl || '').toLowerCase();
-    const isGeminiEndpoint = baseUrl.includes('generativelanguage.googleapis.com') || baseUrl.includes('googleapis.com');
+    const isGeminiEndpoint = (() => {
+        try {
+            const hostname = new URL(baseUrl).hostname;
+            return hostname === 'generativelanguage.googleapis.com'
+                || hostname === 'googleapis.com'
+                || hostname.endsWith('.googleapis.com');
+        } catch {
+            return false;
+        }
+    })();
     if (!是否Gemini系模型(apiConfig.model) && !isGeminiEndpoint && apiConfig.供应商 !== 'gemini') return messages;
     return 强制尾部Assistant转续写基准(messages) ?? messages;
 };
@@ -2740,9 +2749,9 @@ const 请求OpenAI家族文本 = async (
         return true;
     };
 
-    // 最多需要依次消化流式降级、prefix 剥离和 Model 回合结尾兜底三次重试，
-    // 因而不是所有合法链路都能在原来的三次 pass 内完成。
-    for (let pass = 0; pass < 4; pass++) {
+    // 最多需要依次消化流式降级、stream_options 剥离、prefix 剥离和 Model 回合结尾兜底四次重试，
+    // 因此需要五次 pass，才能覆盖上述合法链路。
+    for (let pass = 0; pass < 5; pass++) {
         const requestModel = 规范化请求模型名称(apiConfig.model);
         const endpoint = 构建OpenAI端点(apiConfig.baseUrl, apiConfig.供应商, requestModel, {
             protocol,
