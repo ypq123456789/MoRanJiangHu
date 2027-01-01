@@ -769,13 +769,19 @@ describe('chatCompletionClient Gemini trailing model turn normalization', () => 
         expect(normalized.some(msg => msg.role === 'assistant')).toBe(false);
     });
 
-    it('keeps explicit prefix assistant turns untouched for Gemini models', () => {
+    it('converts explicit prefix assistant turns for Gemini models', () => {
         const messages: 通用消息[] = [
             { role: 'user', content: '继续' },
             { role: 'assistant', content: '<thinking>\n', prefix: true }
         ];
 
-        expect(应用Gemini尾部Model回合修正(messages, { ...baseConfig, model: 'gemini-3.6-flash-high' })).toBe(messages);
+        const normalized = 应用Gemini尾部Model回合修正(messages, { ...baseConfig, model: 'gemini-3.6-flash-high' });
+
+        expect(normalized).toHaveLength(2);
+        expect(normalized.at(-1)?.role).toBe('user');
+        expect(normalized.at(-1)?.content).toContain('【续写基准】');
+        expect(normalized.at(-1)?.content).toContain('<thinking>');
+        expect(normalized.some(msg => msg.role === 'assistant')).toBe(false);
     });
 
     it('leaves non-Gemini models unchanged', () => {
@@ -785,6 +791,55 @@ describe('chatCompletionClient Gemini trailing model turn normalization', () => 
         ];
 
         expect(应用Gemini尾部Model回合修正(messages, { ...baseConfig, model: 'gpt-4.1' })).toBe(messages);
+    });
+
+    it('normalizes an aliased Gemini model when the endpoint uses googleapis', () => {
+        const messages: 通用消息[] = [
+            { role: 'user', content: '生成世界观' },
+            { role: 'assistant', content: '伪历史', prefix: true }
+        ];
+
+        const normalized = 应用Gemini尾部Model回合修正(messages, {
+            ...baseConfig,
+            model: 'hydrogen-3.8',
+            供应商: 'openai_compatible',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai'
+        });
+
+        expect(normalized.at(-1)?.role).toBe('user');
+        expect(normalized.at(-1)?.content).toContain('伪历史');
+    });
+
+    it('normalizes an aliased Gemini model when the supplier is gemini', () => {
+        const messages: 通用消息[] = [
+            { role: 'user', content: '生成世界观' },
+            { role: 'assistant', content: '伪历史' }
+        ];
+
+        const normalized = 应用Gemini尾部Model回合修正(messages, {
+            ...baseConfig,
+            model: 'hydrogen-3.8',
+            供应商: 'gemini',
+            baseUrl: 'https://example.com/v1'
+        });
+
+        expect(normalized.at(-1)?.role).toBe('user');
+        expect(normalized.at(-1)?.content).toContain('【续写基准】');
+    });
+
+    it('leaves a non-Gemini aliased model unchanged', () => {
+        const messages: 通用消息[] = [
+            { role: 'user', content: '生成世界观' },
+            { role: 'assistant', content: '伪历史' }
+        ];
+        const config = {
+            ...baseConfig,
+            model: 'hydrogen-3.8',
+            供应商: 'openai_compatible',
+            baseUrl: 'https://example.com/v1'
+        };
+
+        expect(应用Gemini尾部Model回合修正(messages, config)).toBe(messages);
     });
 
     it('folds multiple trailing assistant turns into one continuation note', () => {
@@ -829,6 +884,48 @@ describe('chatCompletionClient Gemini trailing model turn normalization', () => 
 
         expect(normalized).toHaveLength(1);
         expect(normalized[0].role).toBe('user');
+    });
+
+    it('retries once with a continuation user turn after a trailing model turn 400', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                error: { message: 'Requests ending with a model turn are not supported.' }
+            }), {
+                status: 400,
+                headers: { 'content-type': 'application/json' }
+            }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                choices: [{ message: { role: 'assistant', content: '生成成功' } }]
+            }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            }));
+        const originalAssistant = '<thinking>\n既定格式\n</thinking>';
+
+        const result = await 请求模型文本(
+            {
+                ...baseConfig,
+                model: 'hydrogen-3.8',
+                供应商: 'openai_compatible',
+                baseUrl: 'https://example.com/v1'
+            },
+            [
+                { role: 'user', content: '生成世界观' },
+                { role: 'assistant', content: originalAssistant, prefix: true }
+            ],
+            { temperature: 0.7, streamOptions: { stream: false } }
+        );
+
+        expect(result).toContain('生成成功');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as {
+            messages: 通用消息[];
+            stream: boolean;
+        };
+        expect(secondBody.stream).toBe(false);
+        expect(secondBody.messages.at(-1)?.role).toBe('user');
+        expect(secondBody.messages.at(-1)?.content).toContain('【续写基准】');
+        expect(secondBody.messages.at(-1)?.content).toContain(originalAssistant);
     });
 
     it('fires onStreamEnd exactly once with final info when an empty stream attempt is retried', async () => {

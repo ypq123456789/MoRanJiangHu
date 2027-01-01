@@ -572,24 +572,15 @@ const 解析请求协议类型 = (apiConfig: 当前可用接口结构): 请求�
     return 'openai';
 };
 
-export const 是否Gemini系模型 = (model: string): boolean => /gemini/i.test(标准化模型名(model));
-
-// Gemini 原生 API 不允许请求以 model 回合结尾（400: Requests ending with a model turn
-// are not supported）。开局各阶段（世界观/境界/变量等）会在消息尾部追加 CoT 伪装历史
-// assistant 回合做格式预填充，DeepSeek/GLM 协议各自有清理或原生支持，openai 协议需要
-// 这里兜底：弹出尾部非 prefix 的 assistant，转换为"续写基准"user 回合收尾。
-export const 应用Gemini尾部Model回合修正 = (
-    messages: 通用消息[],
-    apiConfig: 当前可用接口结构
-): 通用消息[] => {
-    if (解析请求协议类型(apiConfig) !== 'openai') return messages;
-    if (!是否Gemini系模型(apiConfig.model)) return messages;
+// 将末尾 assistant（含显式 prefix）折叠成 user 续写基准；事前修正与报错兜底共用，
+// 确保两条路径生成的请求结构一致，且不修改调用方持有的消息数组。
+const 强制尾部Assistant转续写基准 = (messages: 通用消息[]): 通用消息[] | null => {
     const normalized = [...messages];
     const trailingAssistant: string[] = [];
     let removedTrailingAssistant = false;
     while (normalized.length > 0) {
         const tail = normalized[normalized.length - 1];
-        if (tail.role !== 'assistant' || tail.prefix === true) break;
+        if (tail.role !== 'assistant') break;
         const content = tail.content.trim();
         if (content) trailingAssistant.unshift(content);
         normalized.pop();
@@ -597,7 +588,7 @@ export const 应用Gemini尾部Model回合修正 = (
     }
     // 空白 assistant 尾回合虽不产生续写基准，但同样必须从请求中移除，
     // 否则 Gemini 仍会收到以 model 回合结尾的请求。
-    if (!removedTrailingAssistant) return messages;
+    if (!removedTrailingAssistant) return null;
     if (trailingAssistant.length === 0) return normalized;
     const anchor = trailingAssistant.join('\n\n');
     normalized.push({
@@ -609,6 +600,28 @@ export const 应用Gemini尾部Model回合修正 = (
         ].join('\n')
     });
     return normalized;
+};
+
+const 是否Model回合结尾错误文本 = (text: string): boolean =>
+    /ending with a model turn/i.test(text || '');
+
+export const 是否Gemini系模型 = (model: string): boolean => /gemini/i.test(标准化模型名(model));
+
+// Gemini 原生 API 不允许请求以 model 回合结尾（400: Requests ending with a model turn
+// are not supported）。开局各阶段（世界观/境界/变量等）会在消息尾部追加 CoT 伪装历史
+// assistant 回合做格式预填充，DeepSeek/GLM 协议各自有清理或原生支持，openai 协议需要
+// 这里兜底：弹出尾部 assistant（Gemini 同样拒绝 prefix model 回合），转换为"续写基准"
+// user 回合收尾。渠道可能给 Gemini 起别名，因此地址与供应商也必须参与事前判定。
+export const 应用Gemini尾部Model回合修正 = (
+    messages: 通用消息[],
+    apiConfig: 当前可用接口结构
+): 通用消息[] => {
+    if (解析请求协议类型(apiConfig) !== 'openai') return messages;
+    // 是否Gemini接口地址 的定义在本函数之后，这里内联同样的地址判定，避免依赖声明顺序。
+    const baseUrl = (apiConfig.baseUrl || '').toLowerCase();
+    const isGeminiEndpoint = baseUrl.includes('generativelanguage.googleapis.com') || baseUrl.includes('googleapis.com');
+    if (!是否Gemini系模型(apiConfig.model) && !isGeminiEndpoint && apiConfig.供应商 !== 'gemini') return messages;
+    return 强制尾部Assistant转续写基准(messages) ?? messages;
 };
 
 const 读取自定义最大输出Token = (apiConfig: 当前可用接口结构): number | undefined => {
@@ -2710,7 +2723,26 @@ const 请求OpenAI家族文本 = async (
         }
     }
 
-    for (let pass = 0; pass < 3; pass++) {
+    let 已尝试Model回合结尾兜底 = false;
+    const 尝试Model回合结尾兜底 = (error: unknown): boolean => {
+        // continuation 有固定序列化载荷，变量审查也沿用既有的不自动重发约束。
+        if (continuation || requestOptions?.variableReviewSampling || 已尝试Model回合结尾兜底) return false;
+        const text = typeof error === 'string' ? error : 读取错误消息(error);
+        if (!是否Model回合结尾错误文本(text)) return false;
+        const normalized = 强制尾部Assistant转续写基准(requestMessages);
+        if (!normalized) return false;
+        // 该 400 是确定性的请求结构错误；先改写再 continue，避免落入外层不可重试逻辑。
+        已尝试Model回合结尾兜底 = true;
+        requestMessages = normalized;
+        写入流式诊断日志('retry after converting trailing model turn to continuation user turn', {
+            message: 读取诊断错误(error)
+        });
+        return true;
+    };
+
+    // 最多需要依次消化流式降级、prefix 剥离和 Model 回合结尾兜底三次重试，
+    // 因而不是所有合法链路都能在原来的三次 pass 内完成。
+    for (let pass = 0; pass < 4; pass++) {
         const requestModel = 规范化请求模型名称(apiConfig.model);
         const endpoint = 构建OpenAI端点(apiConfig.baseUrl, apiConfig.供应商, requestModel, {
             protocol,
@@ -2796,6 +2828,7 @@ const 请求OpenAI家族文本 = async (
                 写入流式诊断日志('native stream failed', {
                     message: 读取诊断错误(error)
                 });
+                if (尝试Model回合结尾兜底(error)) continue;
                 if (错误疑似原生插件未实现(error)) {
                     // [修复] 原生插件未实现（旧包/异常包）：本会话停用原生流式，
                     // 不中断当前请求，直接落到下面的 XHR/fetch 流式传输
@@ -2851,6 +2884,7 @@ const 请求OpenAI家族文本 = async (
                 写入流式诊断日志('xhr stream failed', {
                     message: 读取诊断错误(error)
                 });
+                if (尝试Model回合结尾兜底(error)) continue;
                 // [修复] 浏览器直连被网络层拦截（CORS/混合内容/私有网络预检）时，
                 // 改走同域中转 /api/ai-relay 再试一次——此前流式路径完全没有中转兜底，
                 // 导致"测试连接（非流式，有兜底）正常、进游戏生成（流式）报无法连接"。
@@ -2875,6 +2909,7 @@ const 请求OpenAI家族文本 = async (
                         写入流式诊断日志('xhr stream via relay failed', {
                             message: 读取诊断错误(relayError)
                         });
+                        if (尝试Model回合结尾兜底(relayError)) continue;
                         const 友好提示 = relayError instanceof 协议请求错误
                             ? 翻译跨域中转拒绝(relayError.status, relayError.detail || 读取错误消息(relayError))
                             : null;
@@ -2920,6 +2955,7 @@ const 请求OpenAI家族文本 = async (
 
         if (!response.ok) {
             const detail = await 读取失败详情文本(response, errorDetailLimit);
+            if (尝试Model回合结尾兜底(detail)) continue;
             // 中转端点自身的拒绝（内网地址/非标准端口/体积超限）要翻译成处置建议，
             // 不能让玩家看到 `API Error: 400 - {"error":...}`。
             const 中转拒绝提示 = viaRelay ? 翻译跨域中转拒绝(response.status, detail) : null;
@@ -2990,6 +3026,7 @@ const 请求OpenAI家族文本 = async (
             提交滚动缓存锚点(openRouterPlan?.commitPlan);
             return 完成请求(收尾流式结果(fetchStreamText));
         } catch (error) {
+            if (尝试Model回合结尾兜底(error)) continue;
             if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
                 useStream = false;
                 downgradedFromStream = true;
