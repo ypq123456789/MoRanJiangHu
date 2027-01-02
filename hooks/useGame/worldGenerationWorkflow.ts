@@ -18,6 +18,7 @@ import { 构建开局运行时快照 } from '../../utils/customNewGamePresets';
 import { 写入开局失败提示, 清理开局临时历史 } from '../../utils/openingHistoryStatus';
 import { 是否官方题材世界观口径提示词, 是否官方题材境界口径提示词 } from '../../data/workshopThemes/topicModeThemeData';
 import { recordDiagnosticLog } from '../../services/diagnosticLog';
+import { RELEASE_INFO } from '../../data/releaseInfo';
 import { 生成世界与导演圣经V2, 从圣经初始化世界势力与社交 } from '../../engine/storyV2/worldBibleGenerator';
 import { 从状态构建2_0导演圣经 } from '../../engine/storyV2/legacySaveBridge';
 import { 将导演圣经投影为剧情规划视图, type DirectorWorldBible } from '../../models/directorBible';
@@ -918,8 +919,8 @@ export const 执行世界生成工作流 = async (
         console.error(error);
         const errorMessage = error?.message || '未知错误';
         const guidance = error?.name === 'WorldBibleValidationError'
-            ? '[开局生成失败] 建角参数已保留，可点击输入栏左侧的“快速重开”再试。'
-            : `[开局生成失败] ${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`;
+            ? `[开局生成失败]（v${RELEASE_INFO.versionName}）建角参数已保留，可点击输入栏左侧的“快速重开”再试。`
+            : `[开局生成失败]（v${RELEASE_INFO.versionName}）${errorMessage}\n可点击输入栏左侧闪电按钮“快速重开”立即重试，建角参数已保留。`;
         deps.设置历史记录(prev => 写入开局失败提示(prev, errorMessage, guidance));
         deps.setLoading(false);
     } finally {
