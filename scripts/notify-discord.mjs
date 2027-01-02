@@ -1,26 +1,23 @@
 #!/usr/bin/env node
 /**
- * 把当前版本的更新说明发到 Discord 频道。
+ * Discord webhook/bot 发布通知 —— 默认禁用（用户 2027-01-02 决定）。
  *
- * 为什么用 Webhook 而不是 MCP：MCP 只能在「有人开着会话」时手动触发，
- * 而发版是本机脚本流水线，需要无人值守地自动发。Discord Webhook 是最短路径：
- * 频道设置 → 整合 → Webhook → 复制 URL，把 URL 写进 `.dev.vars` 即可。
+ * 发布公告只发墨色江湖 Discord 帖子（经已登录浏览器会话，见 AGENTS.md），
+ * 不再发到用户自己的 bacon159 频道。本脚本保留仅供显式启用时手动使用，
+ * 发布流水线不要调用它。
  *
  * 用法：
- *   node scripts/notify-discord.mjs --dry-run     # 只打印将发送的内容，不发网络请求
- *   node scripts/notify-discord.mjs               # 发到 DISCORD_WEBHOOK_URL
- *   node scripts/notify-discord.mjs --force       # 同一版本重复发（默认会跳过已发过的版本）
- *   node scripts/notify-discord.mjs --webhook https://discord.com/api/webhooks/... 
+ *   node scripts/notify-discord.mjs
+ *     默认禁用：打印跳过、退出码 0，不要求 webhook 配置，不发网络请求。
+ *   node scripts/notify-discord.mjs --dry-run
+ *     预览消息体；通知未启用，不发送。
+ *   node scripts/notify-discord.mjs --enable-webhook-notify [--force]
+ *     显式启用后才发到 DISCORD_WEBHOOK_URL / bot 频道。
+ *   DISCORD_NOTIFY_ENABLED=1 node scripts/notify-discord.mjs
+ *     同上（也可在 .dev.vars 设置 DISCORD_NOTIFY_ENABLED=1；只有 "1" 启用）。
  *
- * 配置（.dev.vars 或环境变量，两者都支持）：
- *   DISCORD_WEBHOOK_URL   频道 Webhook 地址（推荐；需要在频道里有「管理 Webhook」权限）
- *   DISCORD_BOT_TOKEN     可选，机器人令牌（频道不是自己的、只拿到「邀请机器人」这条路时用）
- *   DISCORD_CHANNEL_ID    可选，目标频道 ID，多个用逗号分隔；与 BOT_TOKEN 配套
- *   DISCORD_MENTION       可选，正文里的提醒，例如 <@&1234567890>（@某身份组）
- *   DISCORD_PROXY         可选，HTTP 代理，例如 http://127.0.0.1:7890（仅直连失败时使用）
- *
- * 权限说明：Webhook 需要「管理 Webhook」；Bot 需要「查看频道 + 发送消息」。
- * 两者都必须由频道管理员/所有者授予——没有权限时任何方案都无法往别人的频道发消息。
+ * 配置（仅显式启用时需要，.dev.vars 或环境变量）：
+ *   DISCORD_WEBHOOK_URL / DISCORD_BOT_TOKEN+DISCORD_CHANNEL_ID / DISCORD_MENTION / DISCORD_PROXY
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -95,6 +92,11 @@ const 读取配置项 = (键, 本地配置) => (process.env[键] || 本地配置
  * 生成 Discord 消息体。纯函数，方便单测与 --dry-run 预览。
  * 结构对齐现有频道里的发布贴：标题 LATEST + 版本、发布时间、更新条目、官网/备用站。
  */
+export const 是否启用Webhook通知 = (参数 = [], 环境变量 = {}, 本地配置 = {}) => (
+    参数.includes('--enable-webhook-notify')
+    || String(环境变量.DISCORD_NOTIFY_ENABLED ?? 本地配置.DISCORD_NOTIFY_ENABLED ?? '').trim() === '1'
+);
+
 export const 构建发布消息 = (releaseConfig, options = {}) => {
     const 版本号 = String(releaseConfig?.versionName || '').trim() || '未知版本';
     const 条目来源 = Array.isArray(releaseConfig?.releaseNotes) && releaseConfig.releaseNotes.length > 0
@@ -265,8 +267,14 @@ const 主流程 = () => {
         return 位置 >= 0 ? String(参数[位置 + 1] || '').trim() : '';
     })();
 
-    const 发布配置 = JSON.parse(fs.readFileSync(发布配置路径, 'utf8'));
     const 本地配置 = 读取本地配置();
+    const 通知已启用 = 是否启用Webhook通知(参数, process.env, 本地配置);
+    if (!通知已启用 && !预演) {
+        console.log('[discord] 跳过 webhook 通知：默认禁用，未发送任何请求。发布公告请发到墨色江湖 Discord 帖子。如需显式启用：--enable-webhook-notify 或 DISCORD_NOTIFY_ENABLED=1。');
+        return;
+    }
+
+    const 发布配置 = JSON.parse(fs.readFileSync(发布配置路径, 'utf8'));
     const 版本号 = String(发布配置.versionName || '');
 
     const 消息 = 构建发布消息(发布配置, {
@@ -275,7 +283,7 @@ const 主流程 = () => {
     const 消息文本 = JSON.stringify(消息, null, 2);
 
     if (预演) {
-        console.log(`[discord] 预演：v${版本号} 的消息体如下（未发送）`);
+        console.log(`[discord] 预演：v${版本号} 的消息体如下（${通知已启用 ? '已显式启用，但预演不发送' : '通知未启用，不发送'}）`);
         console.log(消息文本);
         const 预演目标 = 解析发送目标({
             webhookUrl: 读取配置项('DISCORD_WEBHOOK_URL', 本地配置),

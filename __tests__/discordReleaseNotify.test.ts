@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { 构建发布消息, 解析发送目标, 筛出待发送目标 } from '../scripts/notify-discord.mjs';
+import { 构建发布消息, 解析发送目标, 筛出待发送目标, 是否启用Webhook通知 } from '../scripts/notify-discord.mjs';
 
 const 基础配置 = (patch = {}) => ({
     versionName: '1.0.698',
@@ -125,5 +125,18 @@ describe('Discord 重复发送去重', () => {
 
     it('没有历史状态时全部发送', () => {
         expect(筛出待发送目标(目标, null, '1.0.698')).toHaveLength(2);
+    });
+});
+
+describe('webhook 通知默认禁用', () => {
+    it('无显式启用时不启用（即使配了 webhook 也不自动启用）', () => {
+        expect(是否启用Webhook通知([], {}, {})).toBe(false);
+        expect(是否启用Webhook通知(['--force'], {}, { DISCORD_WEBHOOK_URL: 'https://discord.com/api/webhooks/1/a' })).toBe(false);
+        expect(是否启用Webhook通知([], { DISCORD_NOTIFY_ENABLED: '0' }, { DISCORD_NOTIFY_ENABLED: '1' })).toBe(false);
+    });
+    it('显式开关或 DISCORD_NOTIFY_ENABLED=1 才启用', () => {
+        expect(是否启用Webhook通知(['--enable-webhook-notify'], {}, {})).toBe(true);
+        expect(是否启用Webhook通知([], { DISCORD_NOTIFY_ENABLED: '1' }, {})).toBe(true);
+        expect(是否启用Webhook通知([], {}, { DISCORD_NOTIFY_ENABLED: '1' })).toBe(true);
     });
 });
