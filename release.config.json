@@ -2652,6 +2652,6 @@
   ],
   "notes": "【预设】酒馆宏引擎补全：setvar/getvar/addvar、random/roll、trim、日期时间等常用宏正确求值，Izumi/双人成行等预设效果恢复；导入时报告未支持宏与酒馆助手脚本。\n官网：https://msjh.loc.cc/",
   "releasePublishedAt": "2027-01-02T02:43:44.066048Z",
-  "apkSize": 6576785,
-  "apkSha256": "afb59f8f703c88503f44c7cdbb7d81a25e9afd0908ca4b07fcda3547127c9bdb"
+  "apkSize": 6580952,
+  "apkSha256": "db12e6cd05a62d2559305ab920405141428a63a58ca9ceb779804cef3da580a2"
 }
