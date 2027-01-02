@@ -146,3 +146,16 @@ describe('定向补写实际 HTTP 消息与输出', () => {
         expect(JSON.stringify(messages)).not.toContain('不应曝光的思考');
     });
 });
+
+describe('天气字符串类型错误补写路径', () => {
+    it('基态天气为对象而模型给字符串时展开叶子路径', () => {
+        const target = createOpeningVariableRepairTarget({
+            entry: { index: 1, command: { action: 'set', key: '环境.天气', value: '晴' } },
+            issues: [{ source: 'basic', code: 'typeError', reason: 'set 的目标需要对象，但 AI 返回了文本。' }],
+            baseState: { 环境: { 时间: '1:1:1:8:0', 天气: { 天气: '', 结束日期: '1:1:1:8:0' } } },
+            storyCommands: [], accepted: []
+        } as any);
+        expect(target.paths).toContain('gameState.环境.天气.天气');
+        expect(target.paths).toContain('gameState.环境.天气.结束日期');
+    });
+});

@@ -574,6 +574,13 @@ export const createOpeningVariableRepairTarget = (input: {
             if (/^[^.\s\[\]]+$/u.test(field) && hasOwn(parent, field)) add(`${originalKey}.${field}`);
         }
     }
+    if (path && command.action === 'set' && !isRecord(command.value) && !rewardOnly) {
+        // 基态是对象而模型给了标量（如天气字符串）时，展开基态子字段让补写可只写叶子。
+        const parent = readOwnPathValue(baseState, path);
+        if (isRecord(parent)) for (const field of Object.keys(parent)) {
+            if (/^[^.\s\[\]]+$/u.test(field)) add(`${originalKey}.${field}`);
+        }
+    }
 
     if (issues.some(issue => issue.code === 'unregisteredPath') && !rewardOnly) {
         if (path && readOwnPathValue(baseState, path) === undefined) {

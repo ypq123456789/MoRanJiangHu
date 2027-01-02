@@ -78,6 +78,14 @@ export function normalizeStepCommand(command: TavernCommand, state: 变量模型
             return { ...command, value: same ? state.世界.性别比例 : `${男}:${女}` };
         }
     }
+    // 弱模型常把天气写成纯文本，基态是对象时机械包装，避免严格类型校验整步失败。
+    if (command.action === 'set' && normalizeStateCommandKey(command.key) === 'gameState.环境.天气'
+        && typeof command.value === 'string' && command.value.trim()) {
+        const baseWeather = state.环境?.天气;
+        if (baseWeather && typeof baseWeather === 'object' && !Array.isArray(baseWeather)) {
+            return { ...command, value: { 天气: command.value.trim(), 结束日期: baseWeather.结束日期 || state.环境?.时间 || '' } };
+        }
+    }
     if (command.action !== 'push') return command;
     const key = normalizeStateCommandKey(command.key).replace(/^gameState\./u, '').replace(/\[\d+\]$/u, '');
     const value = command.value;
