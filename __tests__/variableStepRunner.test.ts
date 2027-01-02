@@ -331,3 +331,19 @@ describe('分步变量实际请求与结算', () => {
     });
 
 });
+
+describe('normalizeStepCommand 天气字符串包装', () => {
+    const state = { 环境: { 时间: '1:1:1:8:0', 天气: { 天气: '阴', 结束日期: '1:1:2:8:0' } } } as any;
+    it('非空字符串包装为对象并保留结束日期', () => {
+        expect(normalizeStepCommand({ action: 'set', key: '环境.天气', value: ' 晴 ' } as any, state))
+            .toEqual({ action: 'set', key: '环境.天气', value: { 天气: '晴', 结束日期: '1:1:2:8:0' } });
+    });
+    it('空白字符串不包装', () => {
+        const cmd = { action: 'set', key: '环境.天气', value: '  ' } as any;
+        expect(normalizeStepCommand(cmd, state)).toBe(cmd);
+    });
+    it('基态天气非对象不包装', () => {
+        const cmd = { action: 'set', key: '环境.天气', value: '晴' } as any;
+        expect(normalizeStepCommand(cmd, { 环境: { 天气: '阴' } } as any)).toBe(cmd);
+    });
+});

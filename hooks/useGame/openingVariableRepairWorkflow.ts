@@ -84,6 +84,8 @@ const 构建反馈 = (items: readonly OpeningVariableRepairTarget[], baseState: 
         index: index + 1,
         原命令: { action: command.action, key: command.key, 原值摘要: 摘要(command.value) },
         原因: [...new Set(issues.map(issue => issue.reason))].map(reason => reason.slice(0, 650)),
+        ...(issues.some(issue => issue.code === 'typeError') && /(?:^|\.)环境\.天气$/u.test(normalizeStateCommandKey(command.key))
+            ? { 目标结构示例: '{"天气":"晴","结束日期":"年:月:日:时:分"}' } : {}),
         ...(exact ? { 类型: '指定单字段修正', key: exact.key, 基态值: 摘要(exact.currentValue, 160),
             要求: exact.kind === 'numericPath' ? '只修路径，值与原值相同'
                 : exact.kind === 'reputation' ? '只修值，声望为 -100 至 100 的整数'

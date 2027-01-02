@@ -1016,7 +1016,8 @@ export const 执行变量模型校准工作流 = async (
                     const writeOwners = new Map<string, number>();
                     const merged = [...accepted];
                     for (const [index, replacements] of [...repairs].sort(([left], [right]) => left - right)) {
-                        for (const command of replacements) {
+                        for (const replacement of replacements) {
+                            const command = normalizeStepCommand(replacement, params.baseState);
                             const validation = validateVariableCommandBasics(command, params.baseState, true);
                             if (validation) {
                                 addIssue(failedAgain, index, { ...validation, source: 'basic' });
