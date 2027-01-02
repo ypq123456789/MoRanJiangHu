@@ -1232,6 +1232,9 @@ export interface 酒馆预设兼容性结构 {
     危险跳过脚本数: number;
     说明: string[];
     已分类脚本列表?: 酒馆正则脚本分类条目[];
+    未支持宏?: string[];
+    助手脚本数?: number;
+    助手变量数?: number;
 }
 
 export interface 酒馆预设结构 {

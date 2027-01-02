@@ -16,6 +16,7 @@ import {
     酒馆正则脚本执行状态,
 } from '../models/system';
 import { 规范化正则脚本, 分类正则脚本, 提取并分类正则脚本 } from './tavernRegexEngine';
+import { 构建预设兼容诊断 } from './tavernMacroEngine';
 
 const 读取文本 = (value: unknown): string => (typeof value === 'string' ? value : '');
 const 读取布尔 = (value: unknown): boolean => value === true;
@@ -115,9 +116,11 @@ const 安全类型到执行状态 = (safetyType: 酒馆正则脚本安全类型)
     }
 };
 
-const 构建酒馆兼容性 = (extensions: Record<string, unknown> | undefined): 酒馆预设兼容性结构 | undefined => {
+const 构建酒馆兼容性 = (
+    extensions: Record<string, unknown> | undefined,
+    prompts: 酒馆预设提示词结构[] = []
+): 酒馆预设兼容性结构 => {
     const scripts = 读取正则脚本列表(extensions);
-    if (scripts.length === 0) return undefined;
 
     const optionRenderScripts = scripts.filter(是否选项渲染脚本);
     const dangerousScripts = scripts.filter(是否危险脚本);
@@ -129,9 +132,9 @@ const 构建酒馆兼容性 = (extensions: Record<string, unknown> | undefined):
         !是否选项渲染脚本(script) && !是否安全清理脚本(script) && !是否危险脚本(script) && !是否包含HTML渲染(script)
     ));
 
-    const 说明: string[] = [
-        `已保留 ${scripts.length} 个 regex_scripts 扩展。`,
-    ];
+    const 说明: string[] = scripts.length > 0
+        ? [`已保留 ${scripts.length} 个 regex_scripts 扩展。`]
+        : [];
 
     // 构建分类脚本列表
     const 已分类脚本列表: 酒馆正则脚本分类条目[] = scripts.map(script => {
@@ -159,9 +162,20 @@ const 构建酒馆兼容性 = (extensions: Record<string, unknown> | undefined):
     if (metadataOnlyScripts.length > 0) {
         说明.push(`📋 有 ${metadataOnlyScripts.length} 个脚本仅保留元数据，不直接执行。`);
     }
-    说明.push('沙箱 iframe 隔离执行 JS 交互; 不可桥接的外部脚本和网络能力仍跳过; 选项栏转为本项目安全按钮。');
+    if (scripts.length > 0) {
+        说明.push('沙箱 iframe 隔离执行 JS 交互; 不可桥接的外部脚本和网络能力仍跳过; 选项栏转为本项目安全按钮。');
+    }
+    const 诊断 = 构建预设兼容诊断({
+        prompts,
+        extensions: extensions ?? null,
+        已跳过正则数: stillSkippedScripts.length,
+    });
+    说明.push(...诊断.说明);
 
     return {
+        未支持宏: 诊断.未支持宏,
+        助手脚本数: 诊断.助手脚本数,
+        助手变量数: 诊断.助手变量数,
         正则脚本总数: scripts.length,
         安全清理脚本数: safeCleanupScripts.length,
         选项渲染脚本数: optionRenderScripts.length,
@@ -444,7 +458,7 @@ export const 规范化酒馆预设 = (raw: unknown): 酒馆预设结构 | null =
     if (prompts.length === 0 || prompt_order.length === 0) return null;
 
     const extensions = 深拷贝JSON对象(source.extensions);
-    const 兼容性 = 构建酒馆兼容性(extensions);
+    const 兼容性 = 构建酒馆兼容性(extensions, prompts);
 
     // 提取 Instruct / Context / Sysprompt / Reasoning（支持直传和 Master 两种来源）
     const instruct = 规范化Instruct模板(source.instruct || source._master_instruct);

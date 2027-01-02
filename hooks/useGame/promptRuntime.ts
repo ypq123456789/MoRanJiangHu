@@ -22,6 +22,7 @@ import { 写作_防全知, 构建防全知协议 } from '../../prompts/writing/a
 import { 写作_风格, 经典参考文风 } from '../../prompts/writing/style';
 import { 是否内置提示词原文 } from '../../utils/builtinPromptSync';
 import { 获取酒馆预设顺序, 获取预设已分类正则脚本 } from '../../utils/tavernPreset';
+import { 酒馆宏引擎 } from '../../utils/tavernMacroEngine';
 import { 对世界书执行酒馆正则, 对用户输入执行酒馆正则 } from '../../utils/tavernRegexEngine';
 import {
     系统提示词模板有效,
@@ -510,6 +511,7 @@ const 替换酒馆预设变量 = (params: {
     charCardDescription?: string;
     cotPrompt?: string;
     formatPrompt?: string;
+    引擎?: 酒馆宏引擎;
 }): { content: string; usedLatestInput: boolean } => {
     const source = typeof params.content === 'string' ? params.content : '';
     const latestUserInput = (params.latestUserInput || '').trim();
@@ -528,7 +530,8 @@ const 替换酒馆预设变量 = (params: {
         /<\s*input\s*>/gi
     ];
 
-    let resolved = source;
+    let resolved = params.引擎 ? params.引擎.求值(source) : source;
+    if (/\{\{\s*(input|userinput|lastinput|lastusermessage)\s*\}\}/i.test(source)) usedLatestInput = true;
     inputPatterns.forEach((pattern) => {
         if (pattern.test(resolved)) {
             usedLatestInput = true;
@@ -955,15 +958,32 @@ export const 构建酒馆预设消息链 = (params: {
     const hasContext = Boolean(contextTemplate);
     const hasReasoning = Boolean(reasoningTemplate?.prefix && reasoningTemplate?.suffix);
 
+    // ─── 酒馆宏引擎：同一实例按提示词顺序共享变量表 ───
+    const 宏引擎 = new 酒馆宏引擎({
+        user: playerName,
+        char: charCardDescription,
+        input: latestInput,
+        lastUserMessage: latestInput,
+        lastCharMessage: [...historyMessages].reverse().find((m) => m.role === 'assistant')?.content || '',
+        lastChatMessage: historyMessages[historyMessages.length - 1]?.content || latestInput,
+        cot: resolvedCotPrompt,
+        format: params.context.contextPieces.格式提示词,
+        scenario: params.context.contextPieces.worldPrompt || '',
+        personality: charCardDescription,
+        description: charCardDescription,
+        persona: playerProfile,
+    });
+    const 宏求值 = (text: string): string => (text ? 宏引擎.求值(text) : text);
+
     // ─── Sysprompt: 主系统提示词和 post_history ───
-    const syspromptMain = hasSysprompt ? 获取主系统提示词(sysprompt) : '';
-    const syspromptPostHistory = hasSysprompt ? 获取PostHistory提示词(sysprompt) : '';
+    const syspromptMain = hasSysprompt ? 宏求值(获取主系统提示词(sysprompt)) : '';
+    const syspromptPostHistory = hasSysprompt ? 宏求值(获取PostHistory提示词(sysprompt)) : '';
 
     // ─── Context Template: 故事字符串与 chat_start ───
     let contextStoryString = '';
     let contextChatStart = '';
     if (hasContext && contextTemplate) {
-        contextStoryString = 使用Context模板构建故事字符串({
+        contextStoryString = 宏求值(使用Context模板构建故事字符串({
             context: contextTemplate,
             vars: {
                 persona: playerProfile || '',
@@ -972,8 +992,8 @@ export const 构建酒馆预设消息链 = (params: {
                 userName: playerName,
                 charName: charCardDescription,
             },
-        });
-        contextChatStart = 获取ChatStart文本(contextTemplate);
+        }));
+        contextChatStart = 宏求值(获取ChatStart文本(contextTemplate));
     }
 
     // ─── Reasoning: 解析历史消息中可能存在的推理块 ───
@@ -1041,7 +1061,8 @@ export const 构建酒馆预设消息链 = (params: {
                 playerName,
                 charCardDescription,
                 cotPrompt: resolvedCotPrompt,
-                formatPrompt: params.context.contextPieces.格式提示词
+                formatPrompt: params.context.contextPieces.格式提示词,
+                引擎: 宏引擎
             });
             const content = resolved.content;
             if (content) {
@@ -1066,7 +1087,8 @@ export const 构建酒馆预设消息链 = (params: {
                 playerName,
                 charCardDescription,
                 cotPrompt: resolvedCotPrompt,
-                formatPrompt: params.context.contextPieces.格式提示词
+                formatPrompt: params.context.contextPieces.格式提示词,
+                引擎: 宏引擎
             });
             const content = resolved.content;
             if (content) {
@@ -1112,7 +1134,7 @@ export const 构建酒馆预设消息链 = (params: {
                 const prompt = promptMap.get(identifier);
                 const role = prompt?.role === 'user' || prompt?.role === 'assistant' ? prompt.role : 'system';
                 // 优先使用预设中自带的 content
-                const presetContent = typeof prompt?.content === 'string' ? prompt.content.trim() : '';
+                const presetContent = typeof prompt?.content === 'string' ? 宏求值(prompt.content).trim() : '';
                 const content = presetContent || charCardDescription;
                 if (content) messages.push({ role, content, source: 'preset' });
             }
@@ -1130,7 +1152,7 @@ export const 构建酒馆预设消息链 = (params: {
                 return;
             }
             // 使用预设自带内容
-            const presetContent = typeof promptMap.get(identifier)?.content === 'string' ? promptMap.get(identifier)!.content.trim() : '';
+            const presetContent = typeof promptMap.get(identifier)?.content === 'string' ? 宏求值(promptMap.get(identifier)!.content).trim() : '';
             if (presetContent) {
                 const prompt = promptMap.get(identifier)!;
                 const role = prompt.role === 'user' || prompt.role === 'assistant' ? prompt.role : 'system';
@@ -1185,7 +1207,8 @@ export const 构建酒馆预设消息链 = (params: {
             playerName,
             charCardDescription,
             cotPrompt: resolvedCotPrompt,
-            formatPrompt: params.context.contextPieces.格式提示词
+            formatPrompt: params.context.contextPieces.格式提示词,
+            引擎: 宏引擎
         });
         const content = resolved.content;
         if (!content) return;
