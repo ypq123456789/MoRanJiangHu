@@ -2651,7 +2651,7 @@
     "官网：https://msjh.loc.cc/"
   ],
   "notes": "【插件】新增插件功能：默认安全模式沙箱隔离运行（断网、读不到密钥与存档），支持能力API与请求改写；专家模式可选（默认关，打字确认后同源运行酒馆助手脚本，风险自担）。设置→插件导入。\n官网：https://msjh.loc.cc/",
-  "releasePublishedAt": "2027-01-02T03:11:53.402180Z",
-  "apkSize": 6580952,
-  "apkSha256": "db12e6cd05a62d2559305ab920405141428a63a58ca9ceb779804cef3da580a2"
+  "releasePublishedAt": "2027-01-02T03:16:20.318251Z",
+  "apkSize": 6592406,
+  "apkSha256": "0497a028580515d3b972dac853ad27aab2afee437da9e764a4da503a5dc37899"
 }
