@@ -311,6 +311,7 @@ const MobileCharacter = 创建可重建懒组件('mobile-character', () => impor
 const NewGameWizard = 创建可重建懒组件('new-game-wizard', () => import('./components/features/NewGame/NewGameWizard'));
 const MobileNewGameWizard = 创建可重建懒组件('mobile-new-game-wizard', () => import('./components/features/NewGame/mobile/MobileNewGameWizard'));
 const SettingsModal = 创建可重建懒组件('settings-modal', () => import('./components/features/Settings/SettingsModal'));
+const PluginHost = 创建可重建懒组件('plugin-host', () => import('./components/features/Plugin/PluginHost'));
 const MobileSettingsModal = 创建可重建懒组件('mobile-settings-modal', () => import('./components/features/Settings/mobile/MobileSettingsModal'));
 const InventoryModal = 创建可重建懒组件('inventory-modal', () => import('./components/features/Inventory/InventoryModal'));
 const MobileInventoryModal = 创建可重建懒组件('mobile-inventory-modal', () => import('./components/features/Inventory/MobileInventoryModal'));
@@ -2977,6 +2978,7 @@ const App: React.FC = () => {
         <MusicProvider visualConfig={effectiveVisualConfig} onSaveVisual={actions.saveVisualSettings}>
             <div className={`h-dvh w-screen max-w-full min-w-0 bg-ink-black relative flex flex-col transition-colors duration-500 ${state.view === 'home' ? 'overflow-x-hidden overflow-y-auto' : state.view === 'new_game' ? 'overflow-x-hidden' : 'overflow-hidden'} ${isMobile ? 'p-0' : 'p-3'}`} style={appRootStyleVars}>
                 {fontFaceStyleText && <style>{fontFaceStyleText}</style>}
+                <PluginHost apiSettings={state.apiConfig} />
                 {legacyImageMigrationNoticeVisible && (
                     <旧图迁移提示条
                         status={legacyImageMigrationStatus}

@@ -45,6 +45,7 @@ export const SandboxedCard: React.FC<SandboxedCardProps> = ({
     maxHeight,
 }) => {
     const iframeRef = useRef<HTMLIFrameElement>(null);
+    const lastSendAtRef = useRef(0);
     const [iframeHeight, setIframeHeight] = useState<number>(60);
     const [isReady, setIsReady] = useState(false);
 
@@ -74,6 +75,13 @@ export const SandboxedCard: React.FC<SandboxedCardProps> = ({
             switch (data.action) {
                 case 'inject_text':
                 case 'send_text':
+                    // send_text 必须来自垫片确认的真实点击且限频，防脚本自动发消息烧额度
+                    if (data.action === 'send_text') {
+                        if ((data as { gesture?: unknown }).gesture !== true) break;
+                        const now = Date.now();
+                        if (now - lastSendAtRef.current < 2000) break;
+                        lastSendAtRef.current = now;
+                    }
                     if (typeof data.value === 'string' && data.value.trim()) {
                         onAction({
                             type: 'tavern_sandbox',

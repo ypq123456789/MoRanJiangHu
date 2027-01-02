@@ -21,6 +21,7 @@ const WorldSettings = 创建可重建懒组件('settings-world', () => import('.
 const GameSettings = 创建可重建懒组件('settings-game', () => import('./GameSettings'));
 const RealitySettings = 创建可重建懒组件('settings-reality', () => import('./RealitySettings'));
 const TavernPresetSettings = 创建可重建懒组件('settings-tavern-preset', () => import('./TavernPresetSettings'));
+const PluginSettings = 创建可重建懒组件('settings-plugins', () => import('./PluginSettings'));
 const MemorySettings = 创建可重建懒组件('settings-memory', () => import('./MemorySettings'));
 const HistoryViewer = 创建可重建懒组件('settings-history-viewer', () => import('./HistoryViewer'));
 const ContextViewer = 创建可重建懒组件('settings-context-viewer', () => import('./ContextViewer'));
@@ -290,6 +291,7 @@ const SettingsModal: React.FC<Props> = ({
         if (activeTab === 'game' && gameConfig && onSaveGame) return <GameSettings settings={gameConfig} onSave={onSaveGame} gameInitialTime={gameInitialTime} currentGameTime={currentGameTime} journeyDayCount={journeyDayCount} onRepairGameInitialTime={onRepairGameInitialTime} requestConfirm={requestConfirm} 当前性别比例={(runtimeState?.世界 as any)?.性别比例} 叙事平静值配置预设={openingConfig?.modeRuntimeProfile?.叙事平静值配置 ?? null} 当前叙事平静值={当前叙事平静值} />;
         if (activeTab === 'reality' && gameConfig && onSaveGame) return <RealitySettings settings={gameConfig} onSave={onSaveGame} />;
         if (activeTab === 'tavern_preset' && gameConfig && onSaveGame) return <TavernPresetSettings settings={gameConfig} onSave={onSaveGame} apiConfig={apiConfig} onSaveApi={onSaveApi} />;
+        if (activeTab === 'plugins') return <PluginSettings />;
         if (activeTab === 'memory' && memoryConfig && onSaveMemory) return <MemorySettings settings={memoryConfig} onSave={onSaveMemory} />;
         return null;
     };

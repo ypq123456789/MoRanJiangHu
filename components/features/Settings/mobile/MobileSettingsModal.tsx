@@ -18,6 +18,7 @@ const WorldSettings = 创建可重建懒组件('mobile-settings-world', () => im
 const GameSettings = 创建可重建懒组件('mobile-settings-game', () => import('../GameSettings'));
 const RealitySettings = 创建可重建懒组件('mobile-settings-reality', () => import('../RealitySettings'));
 const TavernPresetSettings = 创建可重建懒组件('mobile-settings-tavern-preset', () => import('../TavernPresetSettings'));
+const PluginSettings = 创建可重建懒组件('mobile-settings-plugins', () => import('../PluginSettings'));
 const MemorySettings = 创建可重建懒组件('mobile-settings-memory', () => import('../MemorySettings'));
 const HistoryViewer = 创建可重建懒组件('mobile-settings-history-viewer', () => import('../HistoryViewer'));
 const ContextViewer = 创建可重建懒组件('mobile-settings-context-viewer', () => import('../ContextViewer'));
@@ -38,7 +39,7 @@ const MusicSettings = 创建可重建懒组件('mobile-settings-music', () => im
 const NpcManager = 创建可重建懒组件('mobile-settings-npc-manager', () => import('../NpcManager'));
 const VariableManager = 创建可重建懒组件('mobile-settings-variable-manager', () => import('../VariableManager'));
 
-type SettingsTab = 'api' | 'workflow_graph' | 'image_generation' | 'recall' | 'memory_summary_model' | 'memory_refine_model' | 'map_model' | 'polish' | 'role_chat' | 'world_evolution' | 'variable_model' | 'planning_model' | 'independent_api_gpt' | 'novel_decomposition' | 'novel_decomposition_runtime' | 'prompt' | 'storage' | 'theme' | 'visual' | 'world' | 'game' | 'reality' | 'tavern_preset' | 'memory' | 'history' | 'context' | 'logs' | 'music' | 'npc_management' | 'variable_manager';
+type SettingsTab = 'api' | 'workflow_graph' | 'image_generation' | 'recall' | 'memory_summary_model' | 'memory_refine_model' | 'map_model' | 'polish' | 'role_chat' | 'world_evolution' | 'variable_model' | 'planning_model' | 'independent_api_gpt' | 'novel_decomposition' | 'novel_decomposition_runtime' | 'prompt' | 'storage' | 'theme' | 'visual' | 'world' | 'game' | 'reality' | 'tavern_preset' | 'plugins' | 'memory' | 'history' | 'context' | 'logs' | 'music' | 'npc_management' | 'variable_manager';
 type RuntimeStateSections = Record<'角色' | '环境' | '社交' | '世界' | '战斗' | '剧情' | '剧情规划' | '女主剧情规划' | '玩家门派' | '任务列表' | '约定列表' | '记忆系统', unknown>;
 type 游戏初始时间修复结果 = { ok: boolean; message: string; value?: string };
 
@@ -129,6 +130,7 @@ const MobileSettingsModal: React.FC<Props> = ({
         { id: 'game', label: '游戏' },
         { id: 'reality', label: '真实' },
         { id: 'tavern_preset', label: '酒馆' },
+        { id: 'plugins', label: '插件' },
         { id: 'world', label: '世界' },
         { id: 'memory', label: '记忆' },
         { id: 'visual', label: '视觉' },
@@ -253,6 +255,7 @@ const MobileSettingsModal: React.FC<Props> = ({
         if (activeTab === 'game' && gameConfig && onSaveGame) return <GameSettings settings={gameConfig} onSave={onSaveGame} gameInitialTime={gameInitialTime} currentGameTime={currentGameTime} journeyDayCount={journeyDayCount} onRepairGameInitialTime={onRepairGameInitialTime} requestConfirm={requestConfirm} 当前性别比例={(runtimeState?.世界 as any)?.性别比例} 叙事平静值配置预设={openingConfig?.modeRuntimeProfile?.叙事平静值配置 ?? null} 当前叙事平静值={当前叙事平静值} />;
         if (activeTab === 'reality' && gameConfig && onSaveGame) return <RealitySettings settings={gameConfig} onSave={onSaveGame} />;
         if (activeTab === 'tavern_preset' && gameConfig && onSaveGame) return <TavernPresetSettings settings={gameConfig} onSave={onSaveGame} apiConfig={apiConfig} onSaveApi={onSaveApi} />;
+        if (activeTab === 'plugins') return <PluginSettings />;
         if (activeTab === 'memory' && memoryConfig && onSaveMemory) return <MemorySettings settings={memoryConfig} onSave={onSaveMemory} />;
         return null;
     };
