@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
     server: {
         androidScheme: 'https',
         cleartext: true,
-        allowNavigation: ['*']
+        allowNavigation: ['https://msjh.loc.cc/*', 'https://msjh.bacon.de5.net/*', 'https://msjh.bacon159.pp.ua/*']
     },
     android: {
         backgroundColor: '#000000',

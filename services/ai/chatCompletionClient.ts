@@ -10,6 +10,7 @@ import { 从残片抢救文本, 终局宽限毫秒, type 流活动种类 } from 
 import { 构建http本地服务提示 } from '../../utils/httpLocalServiceHint';
 import { 合并请求头, 构建内置补充请求头, 解析自定义请求头 } from '../../utils/customRequestHeaders';
 import { 确保Nova令牌已就绪 } from '../../utils/novaClientToken';
+import { 应用请求改写钩子, 广播插件事件 } from '../../utils/pluginHost';
 import {
     构建Anthropic端点,
     构建Anthropic请求体,
@@ -3399,7 +3400,10 @@ export const 请求模型文本 = async (
         ),
         apiConfig
     );
-    const { injectedMessages, checkTag, messageCount, totalChars } = 注入上下文完整性校验标记(normalizedMessages, apiConfig);
+    // 插件请求改写钩子：只见 messages，鉴权头在发送时才加，插件接触不到密钥。
+    const pluginMessages = await 应用请求改写钩子('main', normalizedMessages) as 通用消息[];
+    广播插件事件('request:start', { kind: 'main' });
+    const { injectedMessages, checkTag, messageCount, totalChars } = 注入上下文完整性校验标记(pluginMessages, apiConfig);
     const 发送文本请求 = (
         requestMessages: 通用消息[],
         signal: AbortSignal | undefined,

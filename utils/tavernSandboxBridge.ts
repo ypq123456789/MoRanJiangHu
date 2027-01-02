@@ -208,7 +208,7 @@ const BRIDGE_SHIM_JS = `
             sendButtons[j].addEventListener('click', function(e) {
                 e.preventDefault();
                 var value = this.getAttribute('data-value') || this.getAttribute('data-option-text') || this.textContent || '';
-                if (value) sendMessage({ type: 'tavern_sandbox', action: 'send_text', value: value.trim() });
+                if (value && e.isTrusted) sendMessage({ type: 'tavern_sandbox', action: 'send_text', value: value.trim(), gesture: true });
             });
         }
     }
@@ -375,6 +375,7 @@ export const 生成沙箱HTML文档 = (htmlContent: string, theme: 主题快照)
 <html data-theme="${theme.dataTheme}">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data: blob: https:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
 :root {

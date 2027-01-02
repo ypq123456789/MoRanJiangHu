@@ -12,7 +12,7 @@ export type SettingsTab =
     | 'polish' | 'role_chat' | 'world_evolution' | 'variable_model' | 'planning_model'
     | 'independent_api_gpt' | 'novel_decomposition' | 'novel_decomposition_runtime'
     | 'prompt' | 'storage' | 'theme' | 'visual' | 'world' | 'game' | 'reality'
-    | 'tavern_preset' | 'memory' | 'history' | 'context' | 'logs' | 'music'
+    | 'tavern_preset' | 'plugins' | 'memory' | 'history' | 'context' | 'logs' | 'music'
     | 'npc_management' | 'variable_manager';
 
 export type 设置项 = { id: SettingsTab; label: string };
@@ -65,6 +65,7 @@ export const 设置导航分组: 设置组[] = [
             { id: 'game', label: '游戏设定' },
             { id: 'reality', label: '真实世界' },
             { id: 'tavern_preset', label: '酒馆预设' },
+            { id: 'plugins', label: '插件' },
             { id: 'world', label: '世界设定' },
         ],
     },
