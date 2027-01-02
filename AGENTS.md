@@ -28,14 +28,9 @@
 
 ## Discord Release Notification Rule
 
-- After publishing a new version, post the release notes to the Discord announcement channel with `npm run notify:discord`.
-- Do not post through an MCP / bot chat session: releases run as unattended local scripts, so a Discord Webhook is the only path that works without a human in the loop.
-- Configuration lives in `.dev.vars` (or the environment): `DISCORD_WEBHOOK_URL` (required), `DISCORD_MENTION` (optional role/user ping such as `<@&1234567890>`), `DISCORD_PROXY` (optional, only used when a direct connection fails). Get the URL from Channel Settings → Integrations → Webhooks.
-- Message content is generated from `release.config.json` (version, publish time, release notes, primary/backup site, APK size). `官网：…` / `备用站：…` lines are moved into embed fields instead of being repeated in the body.
-- Preview the payload with `npm run notify:discord -- --dry-run`. Each version is posted once by default; use `--force` to re-send.
-- If `DISCORD_WEBHOOK_URL` is missing, the script skips with a hint — do not block the release, but state in the final report that the Discord notice was not sent.
-- **When the channel is not yours**: creating a Webhook needs the "Manage Webhooks" permission, which only the channel owner/admin can grant. In that case use the bot path instead: ask the owner to invite your bot with "View Channels" + "Send Messages" into that channel, then set `DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID` (comma-separated for several channels). The same script handles both; the Webhook wins when both are configured.
-- Never try to work around channel permissions: without either grant, no client can post into someone else's channel. Ask the admin, or post in a channel you own.
+- Release announcements go ONLY to the MoRanJiangHu Discord thread (see Release Order Rule below). Do NOT post to the user's own bacon159 channel.
+- `npm run notify:discord` (webhook/bot) is DISABLED by default since 2027-01-02 (user instruction): running it prints a skip message, exits 0, and sends nothing. Do not run it in the release pipeline, and do not pass `--enable-webhook-notify` / `DISCORD_NOTIFY_ENABLED=1` unless the user explicitly asks for that channel again.
+- `--dry-run` still previews the payload without sending.
 
 ## Admin/Internal Changelog Rule
 
@@ -129,8 +124,8 @@
 - Fixed order for every release: **build first → local end-to-end test → PR → CodeRabbit → publish → announcement**.
 - Local E2E means local preview with a real run of the changed feature plus one real game turn; publish only after it passes. Never publish first and E2E after.
 - After local tests pass, open the PR and read CodeRabbit's review; as long as CodeRabbit quota is not cooling, fix its valid findings, then publish the new version directly. Quota cooling/skipped is recorded and does not block.
-- After publishing, post the announcement to the Discord thread (https://discord.com/channels/1380075940285124724/1507996890304872630, via a logged-in browser session — webhooks cannot post into threads, and `npm run notify:discord` only sends to its configured webhook/bot channel target, which is a different place) and confirm it is visible in the thread; if the release fixes a player's bug, reply to that player in the thread.
-- If webhook/bot credentials are missing, `notify:discord` may be skipped (with the reason stated in the release report) and its visibility check does not apply; the thread announcement is still required whenever thread access is available, and if it is not, state that in the report instead of claiming it was posted.
+- After publishing, post the announcement to the Discord thread (https://discord.com/channels/1380075940285124724/1507996890304872630, via a logged-in browser session) and confirm it is visible in the thread; if the release fixes a player's bug, reply to that player in the thread. Do NOT run `notify:discord` — its webhook target is the user's own bacon159 channel, disabled by user instruction 2027-01-02.
+- The thread announcement is required whenever thread access is available; if it is not, state that in the report instead of claiming it was posted.
 
 ## Deploy Report Rule
 
