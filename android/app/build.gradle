@@ -13,8 +13,8 @@ android {
         applicationId "com.moranjianghu.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 790
-        versionName "2.0.71"
+        versionCode 791
+        versionName "2.0.72"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
