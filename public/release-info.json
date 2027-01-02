@@ -2654,7 +2654,7 @@
     "【兼容】开局400漏网形态补修：预设尾部系统指令、Anthropic协议渠道与工具回合也能自动修正 model turn 结尾，开局失败提示带版本号。",
     "官网：https://msjh.loc.cc/"
   ],
-  "releasePublishedAt": "2027-01-02T02:35:17.306624Z",
-  "apkSize": 6576363,
-  "apkSha256": "0a954b70fc4f2eeb3247fc12979eab16789a834a5bd18e7ac6d3b0bf8249094f"
+  "releasePublishedAt": "2027-01-02T02:38:57.287280Z",
+  "apkSize": 6576785,
+  "apkSha256": "afb59f8f703c88503f44c7cdbb7d81a25e9afd0908ca4b07fcda3547127c9bdb"
 }
