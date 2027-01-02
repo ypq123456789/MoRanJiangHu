@@ -585,8 +585,12 @@ const 强制尾部Assistant转续写基准 = (messages: 通用消息[]): 通用�
     ) {
         normalized.pop();
     }
+    let leadingSystemEnd = 0;
+    while (leadingSystemEnd < normalized.length && normalized[leadingSystemEnd].role === 'system') {
+        leadingSystemEnd++;
+    }
     let trailingStart = normalized.length;
-    while (trailingStart > 0) {
+    while (trailingStart > leadingSystemEnd) {
         const role = normalized[trailingStart - 1].role;
         if (role !== 'assistant' && role !== 'system') break;
         trailingStart--;
@@ -3383,7 +3387,7 @@ export const 请求模型文本 = async (
         || 响应格式疑似不受支持(apiConfig.baseUrl, apiConfig.model);
     const effectiveResponseFormat = shouldSkipResponseFormat ? undefined : options.responseFormat;
     const normalizedMessages = 应用Claude兼容末尾User修正(
-        应用Gemini尾部Model回合修正(
+        isAnthropic ? 应用Gemini尾部Model回合修正(messages, apiConfig) : 应用Gemini尾部Model回合修正(
             应用GLM消息兼容修正(
                 应用DeepSeek消息兼容修正(
                     应用强制JSON消息修正(messages, effectiveResponseFormat),
