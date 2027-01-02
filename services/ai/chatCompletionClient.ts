@@ -576,21 +576,38 @@ const 解析请求协议类型 = (apiConfig: 当前可用接口结构): 请求�
 // 确保两条路径生成的请求结构一致，且不修改调用方持有的消息数组。
 const 强制尾部Assistant转续写基准 = (messages: 通用消息[]): 通用消息[] | null => {
     const normalized = [...messages];
-    const trailingAssistant: string[] = [];
-    let removedTrailingAssistant = false;
-    while (normalized.length > 0) {
-        const tail = normalized[normalized.length - 1];
-        if (tail.role !== 'assistant') break;
-        const content = tail.content.trim();
-        if (content) trailingAssistant.unshift(content);
+    const lastMessage = normalized[normalized.length - 1];
+    const precedingRole = normalized[normalized.length - 2]?.role;
+    if (
+        lastMessage?.role === 'user'
+        && lastMessage.content.trim() === '请根据以上全部上下文和任务要求继续执行，并直接输出本次任务的最终结果。'
+        && (precedingRole === 'assistant' || precedingRole === 'system')
+    ) {
         normalized.pop();
-        removedTrailingAssistant = true;
     }
+    let leadingSystemEnd = 0;
+    while (leadingSystemEnd < normalized.length && normalized[leadingSystemEnd].role === 'system') {
+        leadingSystemEnd++;
+    }
+    let trailingStart = normalized.length;
+    while (trailingStart > leadingSystemEnd) {
+        const role = normalized[trailingStart - 1].role;
+        if (role !== 'assistant' && role !== 'system') break;
+        trailingStart--;
+    }
+    const trailingBlock = normalized.slice(trailingStart);
+    // 只有尾部系统指令时保持原样；存在 assistant 时整体折叠，保留预设顺序。
+    if (!trailingBlock.some(message => message.role === 'assistant')) return null;
+    normalized.splice(trailingStart);
+    const trailingContent = trailingBlock.flatMap(message => {
+        const content = message.content.trim();
+        if (!content) return [];
+        return [message.role === 'system' ? `【尾部系统指令】\n${content}` : content];
+    });
     // 空白 assistant 尾回合虽不产生续写基准，但同样必须从请求中移除，
     // 否则 Gemini 仍会收到以 model 回合结尾的请求。
-    if (!removedTrailingAssistant) return null;
-    if (trailingAssistant.length === 0) return normalized;
-    const anchor = trailingAssistant.join('\n\n');
+    if (trailingContent.length === 0) return normalized;
+    const anchor = trailingContent.join('\n\n');
     normalized.push({
         role: 'user',
         content: [
@@ -603,7 +620,14 @@ const 强制尾部Assistant转续写基准 = (messages: 通用消息[]): 通用�
 };
 
 const 是否Model回合结尾错误文本 = (text: string): boolean =>
-    /ending with a model turn/i.test(text || '');
+    /model\s+turn/i.test(text || '')
+    && /not\s+supported|ending|ends?\s+with/i.test(text || '');
+
+const 读取Model回合结尾错误文本 = (error: unknown): string => {
+    if (typeof error === 'string') return error;
+    const detail = (error as any)?.detail;
+    return [读取错误消息(error), typeof detail === 'string' ? detail : ''].join('\n');
+};
 
 export const 是否Gemini系模型 = (model: string): boolean => /gemini/i.test(标准化模型名(model));
 
@@ -616,7 +640,7 @@ export const 应用Gemini尾部Model回合修正 = (
     messages: 通用消息[],
     apiConfig: 当前可用接口结构
 ): 通用消息[] => {
-    if (解析请求协议类型(apiConfig) !== 'openai') return messages;
+    if (解析请求协议类型(apiConfig) !== 'openai' && !是否Anthropic原生接口配置(apiConfig)) return messages;
     // 是否Gemini接口地址 的定义在本函数之后，这里内联同样的地址判定，避免依赖声明顺序。
     const baseUrl = (apiConfig.baseUrl || '').toLowerCase();
     const isGeminiEndpoint = (() => {
@@ -2734,9 +2758,9 @@ const 请求OpenAI家族文本 = async (
 
     let 已尝试Model回合结尾兜底 = false;
     const 尝试Model回合结尾兜底 = (error: unknown): boolean => {
-        // continuation 有固定序列化载荷，变量审查也沿用既有的不自动重发约束。
-        if (continuation || requestOptions?.variableReviewSampling || 已尝试Model回合结尾兜底) return false;
-        const text = typeof error === 'string' ? error : 读取错误消息(error);
+        // continuation 有固定序列化载荷，不改写；变量审查允许修正确定性的结构错误。
+        if (continuation || 已尝试Model回合结尾兜底) return false;
+        const text = 读取Model回合结尾错误文本(error);
         if (!是否Model回合结尾错误文本(text)) return false;
         const normalized = 强制尾部Assistant转续写基准(requestMessages);
         if (!normalized) return false;
@@ -3080,6 +3104,18 @@ const 请求Anthropic原生文本 = async (
 
     const enableStream = !!streamOptions?.stream;
     const continuation = requestOptions?.continuation;
+    let requestMessages = messages;
+    let 已尝试Model回合结尾兜底 = false;
+    const 尝试Model回合结尾兜底 = (error: unknown): boolean => {
+        if (continuation || 已尝试Model回合结尾兜底) return false;
+        const text = typeof error === 'string' ? error : 读取Model回合结尾错误文本(error);
+        if (!是否Model回合结尾错误文本(text)) return false;
+        已尝试Model回合结尾兜底 = true;
+        const correctedMessages = 强制尾部Assistant转续写基准(requestMessages);
+        if (!correctedMessages) return false;
+        requestMessages = correctedMessages;
+        return true;
+    };
     const callerOnStreamEnd = streamOptions?.onStreamEnd;
     let deferredStreamEnd: 通用流式结束信息 | null = null;
     const effectiveStreamOptions: 通用流式选项 = callerOnStreamEnd
@@ -3106,7 +3142,7 @@ const 请求Anthropic原生文本 = async (
     let useStream = enableStream;
     let downgradedFromStream = false;
 
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
         const built = continuation ? {
             body: {
                 model: requestModel,
@@ -3117,7 +3153,7 @@ const 请求Anthropic原生文本 = async (
             },
             commitPlan: null,
             breakpointCount: 0
-        } : 构建Anthropic请求体(messages, {
+        } : 构建Anthropic请求体(requestMessages, {
             model: requestModel,
             maxTokens: maxOutputTokens,
             temperature: safeTemperature,
@@ -3126,7 +3162,7 @@ const 请求Anthropic原生文本 = async (
             cacheScopeKey: `anthropic:${apiConfig.baseUrl || ''}:${requestModel}`
         });
         const serialized = { messages: built.body.messages as readonly unknown[], system: built.body.system };
-        const 完成请求 = (text: string): 文本请求结果 => ({ text, messages, serialized });
+        const 完成请求 = (text: string): 文本请求结果 => ({ text, messages: requestMessages, serialized });
         const requestBody = JSON.stringify(built.body);
 
         if (useStream && 支持原生流式请求()) {
@@ -3151,6 +3187,7 @@ const 请求Anthropic原生文本 = async (
                 提交滚动缓存锚点(built.commitPlan);
                 return 完成请求(收尾流式结果(nativeText));
             } catch (error) {
+                if (尝试Model回合结尾兜底(error)) continue;
                 if (错误疑似原生插件未实现(error)) {
                     原生流式插件判定不可用 = true;
                 } else if (!requestOptions?.variableReviewSampling && !downgradedFromStream
@@ -3187,6 +3224,7 @@ const 请求Anthropic原生文本 = async (
                 提交滚动缓存锚点(built.commitPlan);
                 return 完成请求(收尾流式结果(xhrText));
             } catch (error) {
+                if (尝试Model回合结尾兜底(error)) continue;
                 if (!requestOptions?.variableReviewSampling && 可以安全改走中转(error) && 中转可用()) {
                     const 中转地址 = 构建AI中转地址(endpoint);
                     try {
@@ -3194,6 +3232,7 @@ const 请求Anthropic原生文本 = async (
                         提交滚动缓存锚点(built.commitPlan);
                         return 完成请求(收尾流式结果(relayedText));
                     } catch (relayError) {
+                        if (尝试Model回合结尾兜底(relayError)) continue;
                         const 友好提示 = relayError instanceof 协议请求错误
                             ? 翻译跨域中转拒绝(relayError.status, relayError.detail || 读取错误消息(relayError))
                             : null;
@@ -3226,6 +3265,7 @@ const 请求Anthropic原生文本 = async (
 
         if (!response.ok) {
             const detail = await 读取失败详情文本(response, errorDetailLimit);
+            if (尝试Model回合结尾兜底(detail)) continue;
             const 中转拒绝提示 = viaRelay ? 翻译跨域中转拒绝(response.status, detail) : null;
             if (中转拒绝提示) throw new Error(中转拒绝提示);
             const 网关超时提示 = 翻译网关超时提示(response.status, detail);
@@ -3273,6 +3313,7 @@ const 请求Anthropic原生文本 = async (
             提交滚动缓存锚点(built.commitPlan);
             return 完成请求(收尾流式结果(streamText));
         } catch (error) {
+            if (尝试Model回合结尾兜底(error)) continue;
             if (!requestOptions?.variableReviewSampling && !downgradedFromStream && 错误疑似不支持流式(error)) {
                 useStream = false;
                 downgradedFromStream = true;
@@ -3346,7 +3387,7 @@ export const 请求模型文本 = async (
         || 响应格式疑似不受支持(apiConfig.baseUrl, apiConfig.model);
     const effectiveResponseFormat = shouldSkipResponseFormat ? undefined : options.responseFormat;
     const normalizedMessages = 应用Claude兼容末尾User修正(
-        isAnthropic ? messages : 应用Gemini尾部Model回合修正(
+        isAnthropic ? 应用Gemini尾部Model回合修正(messages, apiConfig) : 应用Gemini尾部Model回合修正(
             应用GLM消息兼容修正(
                 应用DeepSeek消息兼容修正(
                     应用强制JSON消息修正(messages, effectiveResponseFormat),
@@ -3751,40 +3792,56 @@ const 请求Anthropic工具轮次 = async (
     const headers = 构建Anthropic请求头(apiConfig);
     const safeTemperature = 约束数值范围(计算请求温度(apiConfig, options.temperature ?? 0.7), 0, 1);
 
-    const built = 构建Anthropic请求体(messages, {
-        model: requestModel,
-        maxTokens: maxOutputTokens,
-        temperature: safeTemperature,
-        stream: Boolean(options.stream),
-        tools: options.tools,
-        toolChoice: options.toolChoice || 'auto',
-        enableCacheBreakpoints: true,
-        cacheScopeKey: `anthropic-tools:${apiConfig.baseUrl || ''}:${requestModel}`
-    });
+    let requestMessages = 应用Gemini尾部Model回合修正(messages, apiConfig);
+    let 已尝试 = false;
+    let response!: Response;
+    for (let pass = 0; pass < 2; pass++) {
+        const built = 构建Anthropic请求体(requestMessages, {
+            model: requestModel,
+            maxTokens: maxOutputTokens,
+            temperature: safeTemperature,
+            stream: Boolean(options.stream),
+            tools: options.tools,
+            toolChoice: options.toolChoice || 'auto',
+            enableCacheBreakpoints: true,
+            cacheScopeKey: `anthropic-tools:${apiConfig.baseUrl || ''}:${requestModel}`
+        });
 
-    const res = await fetchWithCorsRelay(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(built.body),
-        signal: options.signal
-    });
+        const res = await fetchWithCorsRelay(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(built.body),
+            signal: options.signal
+        });
 
-    if (!res.response.ok) {
-        const detail = await res.response.text().catch(() => '');
-        const err = new 协议请求错误(`API Error: ${res.response.status}${detail ? ` - ${detail.slice(0, 300)}` : ''}`, res.response.status, detail);
-        if (错误疑似不支持工具调用(err)) {
-            (err as any).不支持工具调用 = true;
+        if (!res.response.ok) {
+            const detail = await res.response.text().catch(() => '');
+            if (!已尝试 && 是否Model回合结尾错误文本(detail)) {
+                const corrected = 强制尾部Assistant转续写基准(requestMessages);
+                if (corrected !== null) {
+                    requestMessages = corrected;
+                    已尝试 = true;
+                    continue;
+                }
+            }
+            const err = new 协议请求错误(`API Error: ${res.response.status}${detail ? ` - ${detail.slice(0, 300)}` : ''}`, res.response.status, detail);
+            if (错误疑似不支持工具调用(err)) {
+                (err as any).不支持工具调用 = true;
+            }
+            throw err;
         }
-        throw err;
+
+        提交滚动缓存锚点(built.commitPlan);
+        response = res.response;
+        break;
     }
 
-    提交滚动缓存锚点(built.commitPlan);
-    const contentType = (res.response.headers.get('content-type') || '').toLowerCase();
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
     if (options.stream && contentType.includes('text/event-stream')) {
-        return 聚合AnthropicSSE工具调用流(res.response, options.onDelta);
+        return 聚合AnthropicSSE工具调用流(response, options.onDelta);
     }
 
-    const rawText = await res.response.text();
+    const rawText = await response.text();
     const json = 解析可能是JSON字符串(rawText);
     if (!json) {
         throw new 协议请求错误('工具轮次接口返回了无法解析的响应体');
@@ -3823,31 +3880,31 @@ export const 请求模型工具轮次 = async (
     const endpoint = 构建OpenAI端点(apiConfig.baseUrl, apiConfig.供应商, requestModel, { protocol, prefixMode: false });
     if (!endpoint) throw new Error('Missing API Base URL');
 
-    const serializedMessages = messages.map((msg) => {
-        const out: Record<string, unknown> = {
-            role: msg.role,
-            content: msg.content ?? ''
-        };
-        if (msg.tool_call_id) out.tool_call_id = msg.tool_call_id;
-        if (msg.name) out.name = msg.name;
-        if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) out.tool_calls = msg.tool_calls;
-        return out;
-    });
-
+    let requestMessages = 应用Gemini尾部Model回合修正(messages, apiConfig);
+    let 已尝试Model回合兜底 = false;
     const useOpenRouterCache = 是否支持OpenRouterCacheControl(apiConfig);
-    const openRouterPlan = useOpenRouterCache
-        ? 注入OpenRouter缓存断点(
-            serializedMessages as any,
-            `openrouter-tools:${apiConfig.baseUrl || ''}:${requestModel || apiConfig.model}`
-        )
-        : null;
-    const finalMessages = openRouterPlan ? openRouterPlan.messages : serializedMessages;
-
     const maxOutputTokens = 计算最大输出Token(apiConfig);
     const headers = 构建OpenAI家族请求头(apiConfig);
     let includeStreamUsage = Boolean(options.stream);
     let response: Response | null = null;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
+        const serializedMessages = requestMessages.map((msg) => {
+            const out: Record<string, unknown> = {
+                role: msg.role,
+                content: msg.content ?? ''
+            };
+            if (msg.tool_call_id) out.tool_call_id = msg.tool_call_id;
+            if (msg.name) out.name = msg.name;
+            if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) out.tool_calls = msg.tool_calls;
+            return out;
+        });
+        const openRouterPlan = useOpenRouterCache
+            ? 注入OpenRouter缓存断点(
+                serializedMessages as any,
+                `openrouter-tools:${apiConfig.baseUrl || ''}:${requestModel || apiConfig.model}`
+            )
+            : null;
+        const finalMessages = openRouterPlan ? openRouterPlan.messages : serializedMessages;
         const body: Record<string, unknown> = {
             model: requestModel || apiConfig.model,
             messages: finalMessages,
@@ -3872,9 +3929,17 @@ export const 请求模型工具轮次 = async (
             break;
         }
         const detail = await res.response.text().catch(() => '');
-        if (options.stream && includeStreamUsage && pass === 0 && /stream_options|include_usage/i.test(detail)) {
+        if (options.stream && includeStreamUsage && pass < 2 && /stream_options|include_usage/i.test(detail)) {
             includeStreamUsage = false;
             continue;
+        }
+        if (pass < 2 && !已尝试Model回合兜底 && 是否Model回合结尾错误文本(detail)) {
+            const fallbackMessages = 强制尾部Assistant转续写基准(requestMessages);
+            if (fallbackMessages !== null) {
+                已尝试Model回合兜底 = true;
+                requestMessages = fallbackMessages;
+                continue;
+            }
         }
         const err = new 协议请求错误(`API Error: ${res.response.status}${detail ? ` - ${detail.slice(0, 300)}` : ''}`, res.response.status, detail);
         if (错误疑似不支持工具调用(err)) {

@@ -129,7 +129,7 @@ describe('开局世界生成重试', () => {
         generate.mockRejectedValueOnce(new Error('HTTP 429')).mockResolvedValueOnce(world);
         await session.start();
         expect(session.history.map(item => item.content)).toEqual([
-            '【生成失败】HTTP 429', expect.stringContaining('[开局生成失败] HTTP 429')
+            '【生成失败】HTTP 429', expect.stringMatching(/\[开局生成失败\]（v[^）]+）HTTP 429/)
         ]);
         session.deps.apiConfig.configs[0].model = 'new';
         await session.flow.handleQuickRestart('world_only');

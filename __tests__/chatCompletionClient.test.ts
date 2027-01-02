@@ -928,6 +928,50 @@ describe('chatCompletionClient Gemini trailing model turn normalization', () => 
         expect(secondBody.messages.at(-1)?.content).toContain(originalAssistant);
     });
 
+    it('moves a trailing system instruction and pseudo-history into a Gemini user turn', () => {
+        const originalAssistant = '<thinking>\n伪历史\n</thinking>';
+        const messages: 通用消息[] = [
+            { role: 'user', content: '生成世界观' },
+            { role: 'assistant', content: originalAssistant, prefix: true },
+            { role: 'system', content: '尾部指令' }
+        ];
+        const corrected = 应用Gemini尾部Model回合修正(messages, {...baseConfig, model:'gemini-2.5-pro'});
+        expect(corrected.at(-1)?.role).toBe('user');
+        expect(corrected.at(-1)?.content).toContain('【尾部系统指令】');
+        expect(corrected.at(-1)?.content).toContain('尾部指令');
+        expect(corrected.at(-1)?.content).toContain(originalAssistant);
+        expect(corrected.some(message => message.role === 'assistant')).toBe(false);
+    });
+
+    it('retries an Anthropic trailing model turn error with a continuation user turn', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                error: { message: 'Requests ending with a model turn are not supported.' }
+            }), { status: 400, headers: { 'content-type': 'application/json' } }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({
+                content: [{ type: 'text', text: '生成成功' }]
+            }), { status: 200, headers: { 'content-type': 'application/json' } }));
+        const result = await 请求模型文本(
+            {
+                ...baseConfig,
+                model: 'hydrogen-3.8',
+                协议覆盖: 'claude',
+                baseUrl: 'https://example.com/v1'
+            },
+            [
+                { role: 'user', content: '生成世界观' },
+                { role: 'assistant', content: '<thinking>\n伪历史\n</thinking>', prefix: true }
+            ],
+            { temperature: 0.7, streamOptions: { stream: false } }
+        );
+
+        expect(result).toContain('生成成功');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as { messages: 通用消息[] };
+        expect(secondBody.messages.at(-1)?.role).toBe('user');
+        expect(JSON.stringify(secondBody.messages.at(-1))).toContain('【续写基准】');
+    });
+
     it('fires onStreamEnd exactly once with final info when an empty stream attempt is retried', async () => {
         const emptySse = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
         const goodSse = 'data: {"choices":[{"delta":{"content":"世界正文"}}]}\n\ndata: [DONE]\n\n';
