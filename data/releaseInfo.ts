@@ -2648,13 +2648,13 @@ export const RELEASE_INFO = {
     "multiDeviceSyncGuideUrl": "https://msjh.loc.cc/tutorials.html#sync",
     "tutorialsUrl": "https://msjh.loc.cc/tutorials.html",
     "changes": [
-        "【插件】新增插件功能：默认安全模式沙箱隔离运行（断网、读不到密钥与存档），支持能力API与请求改写；专家模式可选（默认关，打字确认后同源运行酒馆助手脚本，风险自担）。设置→插件导入。",
+        "【变量】天气字符串自动包装：弱模型把天气写成纯文本时自动规整为对象，开局变量不再卡在补写循环。",
         "官网：https://msjh.loc.cc/"
     ],
-    "notes": "【插件】新增插件功能：默认安全模式沙箱隔离运行（断网、读不到密钥与存档），支持能力API与请求改写；专家模式可选（默认关，打字确认后同源运行酒馆助手脚本，风险自担）。设置→插件导入。\n官网：https://msjh.loc.cc/",
-    "releasePublishedAt": "2027-01-02T03:16:20.318251Z",
-    "apkSize": 6592406,
-    "apkSha256": "0497a028580515d3b972dac853ad27aab2afee437da9e764a4da503a5dc37899"
+    "notes": "【变量】天气字符串自动包装：弱模型把天气写成纯文本时自动规整为对象，开局变量不再卡在补写循环。\n官网：https://msjh.loc.cc/",
+    "releasePublishedAt": "2027-01-02T07:20:33.330744Z",
+    "apkSize": 6592620,
+    "apkSha256": "d7f09a19cee048ec2113c5da90ccfc870370df90088af464a2ca87f67fe7e384"
 } as const;
 
 export type ReleaseInfo = typeof RELEASE_INFO;
